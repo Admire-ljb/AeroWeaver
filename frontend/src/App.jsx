@@ -18,6 +18,11 @@ import {
   trajectoryJson,
 } from './trajectory'
 import './App.css'
+import './missionPresentation.css'
+import MissionBriefing, { TeamRoster } from './components/MissionBriefing'
+import MapUavLabels from './components/MapUavLabels'
+import RoleCapabilities, { CapabilityRangeOverlay, CapabilityRangeLegend } from './components/RoleCapabilities'
+import { isFleetRole, markerColor, ROLE_TAGS, teamFor, TEAM_COLORS } from './missionPresentation'
 
 const API_BASE = window.location.protocol + '//' + window.location.host
 const DEFAULT_LANGUAGE = 'en'
@@ -446,7 +451,9 @@ function buildUavMarkers(worldState, missionUavCount = 0, desiredUavCount = DEFA
         status: robot?.status || 'idle',
         battery: robot?.battery,
         groundClearance: robot?.ground_clearance,
-        role: worldState?.mock_task?.roles?.[id],
+        role: robot?.role || worldState?.mock_task?.roles?.[id],
+        // A platform the simulation no longer has (AFSIM SEAD reports it) leaves the map.
+        alive: robot?.alive !== false,
       }
     })
 
@@ -779,6 +786,10 @@ function MissionMap({
   const t = makeTranslator(language)
   const selectedUav = uavs.find((uav) => uav.id === selectedUavId)
   const visibleUavCount = uavs.length
+  // Only aircraft still in the simulation are drawn and listed.
+  const activeUavs = uavs.filter((uav) => uav.alive)
+  const lostUavCount = uavs.length - activeUavs.length
+  const anyUav = selectedUav || activeUavs[0] || uavs[0]
   const activeFpvLabel = sensorOptions.find((sensor) => sensor.key === activeFpv?.sensor)?.label
   const measuredDistance = measurementPoints.length >= 2
     ? Math.hypot(
@@ -792,6 +803,9 @@ function MissionMap({
   const suppressClickRef = useRef(false)
   const [viewport, setViewport] = useState({ scale: 1, x: 0, y: 0 })
   const [mapSize, setMapSize] = useState({ width: 0, height: 0 })
+  const [showCapabilityRanges, setShowCapabilityRanges] = useState(true)
+  const [showCommunicationRange, setShowCommunicationRange] = useState(false)
+  const rangeUav = selectedUav || uavs.find(uav => uav.role === 'leader' && uav.alive) || activeUavs[0] || uavs[0]
   const [areaDraft, setAreaDraft] = useState(null)
   const [isPanning, setIsPanning] = useState(false)
 
@@ -968,17 +982,25 @@ function MissionMap({
         <button className="panel-icon" aria-label={t('全屏地图', 'Fullscreen map')}>□</button>
       </div>
 
+      <MissionBriefing task={mockTask} language={language} />
+      <RoleCapabilities task={mockTask} language={language} />
+      <CapabilityRangeLegend task={mockTask} uavs={uavs} uav={rangeUav} language={language}
+        visible={showCapabilityRanges} onToggle={() => setShowCapabilityRanges(value => !value)}
+        communicationVisible={showCommunicationRange} onToggleCommunication={() => setShowCommunicationRange(value => !value)} />
       <div className="map-stage">
         <div className="map-mode-bar">
           <button className={!sceneMode ? 'active' : ''} onClick={() => onSetSceneMode(false)}>{t('战术图', 'Tactical')}</button>
           <button className={sceneMode ? 'active' : ''} onClick={() => onSetSceneMode(true)}>{t('环境俯视', 'Aerial View')}</button>
-          <span className="uav-count-chip">UAV × {uavs.length}</span>
+          <span className="uav-count-chip">UAV × {activeUavs.length}{lostUavCount > 0 && (
+            <em title={t('已损失或已完成撞击的无人机不再显示', 'Lost or expended aircraft are no longer shown')}>
+              {t(`（已损失 ${lostUavCount}）`, ` (${lostUavCount} lost)`)}
+            </em>)}</span>
         </div>
 
         <div className="map-tool-strip">
-          <button className={showPayloadMenu || showFpv ? 'active' : ''} onClick={() => onOpenSensorMenu(selectedUav || uavs[0])}>{t('传感器', 'Sensors')}</button>
+          <button className={showPayloadMenu || showFpv ? 'active' : ''} onClick={() => onOpenSensorMenu(anyUav)}>{t('传感器', 'Sensors')}</button>
           <button onClick={() => onOpenCockpit(activeFpv?.sensor || 'front')}>{t('驾驶舱', 'Cockpit')}</button>
-          <button className={skillPanelOpen ? 'active' : ''} onClick={() => onOpenSkillPanel(selectedUav || uavs[0])}>{t('可视化Skill', 'Visualize Skill')}</button>
+          <button className={skillPanelOpen ? 'active' : ''} onClick={() => onOpenSkillPanel(anyUav)}>{t('可视化Skill', 'Visualize Skill')}</button>
           <button className={layerOptions.routes || tracksWorkspaceOpen ? 'active' : ''} onClick={onOpenTracks}>{t('航迹', 'Tracks')}</button>
           <button className={mapTools.measure ? 'active' : ''} onClick={() => onToggleMapTool('measure')}>{t('测距', 'Measure')}</button>
           <button className={mapTools.area ? 'active' : ''} onClick={() => onToggleMapTool('area')} title={t('框选任务区域', 'Select mission area')}>{t('框选区域', 'Select Area')}</button>
@@ -1073,7 +1095,9 @@ function MissionMap({
                 </text>
               </>
             )}
-            <MockTaskOverlay task={mockTask} />
+            <CapabilityRangeOverlay task={mockTask} uavs={uavs} uav={rangeUav}
+              showSensing={showCapabilityRanges} showCommunication={showCommunicationRange} />
+            <MockTaskOverlay task={mockTask} language={language} />
             {layerOptions.routes && trajectorySeries.map((series) => {
               const mapPoints = series.samples.map((sample) => ({
                 ...worldToMapPercent(sample.north_m, sample.east_m),
@@ -1092,13 +1116,13 @@ function MissionMap({
                   <polyline
                     className="recorded-track"
                     points={mapPoints.map((point) => `${point.x},${point.y}`).join(' ')}
-                    style={{ stroke: series.color }}
+                    style={{ stroke: mockTask ? TEAM_COLORS[teamFor(mockTask, uavs.find(uav => uav.id === series.vehicleId)?.role)] : series.color }}
                   />
-                  {firstPoint && <circle className="track-start" cx={firstPoint.x} cy={firstPoint.y} r="0.8" style={{ fill: series.color }} />}
+                  {firstPoint && <circle className="track-start" cx={firstPoint.x} cy={firstPoint.y} r="0.8" style={{ fill: mockTask ? TEAM_COLORS[teamFor(mockTask, uavs.find(uav => uav.id === series.vehicleId)?.role)] : series.color }} />}
                   {lastPoint && (
                     <>
-                      <circle className="track-end" cx={lastPoint.x} cy={lastPoint.y} r="1.15" style={{ stroke: series.color }} />
-                      <text className="track-end-label" x={lastPoint.x + labelOffset.x} y={lastPoint.y + labelOffset.y}>{series.vehicleId}</text>
+                      <circle className="track-end" cx={lastPoint.x} cy={lastPoint.y} r="1.15" style={{ stroke: mockTask ? TEAM_COLORS[teamFor(mockTask, uavs.find(uav => uav.id === series.vehicleId)?.role)] : series.color }} />
+                      {!mockTask && <text className="track-end-label" x={lastPoint.x + labelOffset.x} y={lastPoint.y + labelOffset.y}>{series.vehicleId}</text>}
                     </>
                   )}
                 </g>
@@ -1136,22 +1160,24 @@ function MissionMap({
             </div>
           )}
 
-          {uavs.map((uav) => (
+          {activeUavs.map((uav) => (
             <MotionMarker
               key={uav.id}
               x={uav.x}
               y={uav.y}
               type="button"
-              className={`uav-marker ${uav.id === selectedUavId ? 'selected' : ''} ${activeFpv?.uavId === uav.id && showFpv ? 'has-fpv' : ''} ${uav.canExecute ? '' : 'virtual'}`}
-              style={{ '--uav-color': trajectoryColor(uav.id) }}
+              className={`uav-marker team-marker ${teamFor(mockTask, uav.role)} ${isFleetRole(uav.role) ? `role-${uav.role}` : ''} ${uav.id === selectedUavId ? 'selected' : ''} ${activeFpv?.uavId === uav.id && showFpv ? 'has-fpv' : ''} ${uav.canExecute ? '' : 'virtual'}`}
+              style={{ '--uav-color': markerColor(mockTask, uav.role) }}
               onClick={() => onSelectUav(uav)}
               aria-label={t(`选择 ${uav.id}`, `Select ${uav.id}`)}
             >
-              {layerOptions.labels && <span className="uav-label">{uav.id}{uav.role && <small className="mock-role-label">{uav.role.replaceAll('_', ' ')}</small>}</span>}
-              <span className="uav-dot" />
+              <span className="uav-dot">{ROLE_TAGS[uav.role] && <b className="uav-role-tag">{ROLE_TAGS[uav.role]}</b>}</span>
             </MotionMarker>
           ))}
           </div>
+
+          {layerOptions.labels && <MapUavLabels uavs={activeUavs} task={mockTask} language={language}
+            viewport={viewport} mapSize={mapSize} selectedUavId={selectedUavId} onSelectUav={onSelectUav} />}
 
           <div className="map-scale-indicator" aria-label={t(`比例尺 ${formatScaleDistance(scaleBar.meters)}`, `Map scale ${formatScaleDistance(scaleBar.meters)}`)}>
             <span className="map-scale-rule" style={{ width: `${scaleBar.pixels}px` }} />
@@ -1162,23 +1188,6 @@ function MissionMap({
             <button type="button" onClick={() => zoomMap(1 / 1.25)} aria-label={t('缩小地图', 'Zoom out')} title={t('缩小', 'Zoom out')}>−</button>
             <button type="button" className="map-zoom-level" onClick={resetMapViewport} title={t('重置地图视图', 'Reset map view')}>{Math.round(viewport.scale * 100)}%</button>
             <button type="button" onClick={() => zoomMap(1.25)} aria-label={t('放大地图', 'Zoom in')} title={t('放大', 'Zoom in')}>+</button>
-          </div>
-
-          <div className={`uav-legend ${layerOptions.labels ? '' : 'compact'}`}>
-            {uavs.map((uav) => (
-              <button
-                key={uav.id}
-                type="button"
-                className={`uav-legend-item ${uav.id === selectedUavId ? 'active' : ''} ${uav.canExecute ? '' : 'virtual'}`}
-                style={{ '--uav-color': trajectoryColor(uav.id) }}
-                onClick={() => onSelectUav(uav)}
-                aria-label={t(`选择 ${uav.id}`, `Select ${uav.id}`)}
-                title={t(`选择 ${uav.id}`, `Select ${uav.id}`)}
-              >
-                <span aria-hidden="true" />
-                <strong>{uav.id}</strong>
-              </button>
-            ))}
           </div>
 
           {showPayloadMenu && selectedUav && (
@@ -1200,6 +1209,8 @@ function MissionMap({
           )}
         </div>
       </div>
+      <TeamRoster uavs={activeUavs} task={mockTask} language={language} selectedUavId={selectedUavId} onSelectUav={onSelectUav}
+        total={uavs.length} fleet={uavs.some((uav) => isFleetRole(uav.role))} />
     </section>
   )
 }
@@ -2689,7 +2700,9 @@ function DeviceWorkspace({ language, connected }) {
   )
 }
 
-function TaskComposer({ language, disabled, taskActive, onSubmit, onStop, taskArea, onClearTaskArea, targetAgentId }) {
+const SEAD_QUICK_ORDERS = ['清场', '暂停', '汇报战况', '返航']
+
+function TaskComposer({ language, disabled, taskActive, onSubmit, onStop, taskArea, onClearTaskArea, targetAgentId, quickCommands }) {
   const t = makeTranslator(language)
   const [value, setValue] = useState('')
   const [mode, setMode] = useState('auto')
@@ -2755,6 +2768,23 @@ function TaskComposer({ language, disabled, taskActive, onSubmit, onStop, taskAr
           {disabled ? t('不可用', 'Unavailable') : t('发送', 'Send')}
         </button>
       </div>
+      {quickCommands && quickCommands.length > 0 && (
+        <div className="quick-commands">
+          <span>{t('快捷指令', 'Quick orders')}</span>
+          {quickCommands.map((item) => (
+            <button
+              key={item.label}
+              type="button"
+              className={`quick-command ${item.state || ''}`}
+              disabled={disabled || item.disabled}
+              title={item.title}
+              onClick={() => item.onSelect()}
+            >
+              {item.label}{item.note ? ` · ${item.note}` : ''}
+            </button>
+          ))}
+        </div>
+      )}
     </section>
   )
 }
@@ -2931,7 +2961,8 @@ export default function App() {
   }, [trajectoryRecording, trajectorySessionId, worldState])
 
   useEffect(() => {
-    if (selectedUavId && !uavs.some((uav) => uav.id === selectedUavId)) {
+    // Also clears the selection when the selected aircraft is no longer in the simulation.
+    if (selectedUavId && !uavs.some((uav) => uav.id === selectedUavId && uav.alive)) {
       setSelectedUavId(null)
       setShowPayloadMenu(false)
       setShowFpv(false)
@@ -2958,6 +2989,47 @@ ${areaContext}` : text
       : null
     sendChat(preparedText, inputMode, text, 'COMMANDER', { task_area: taskArea })
   }
+
+  // SEAD rules of engagement are orders like any other: the buttons send the same words
+  // through the same deterministic keyword channel as typing them.  Their state is read
+  // back from the operator-visible transcript; a mission starts with the commander's
+  // task report or with a new operator order, whichever is later.
+  const seadMode = String(systemStatus?.sim_adapter || '') === 'afsim'
+  const [seadClearance, setSeadClearance] = useState({ requested: false, granted: false })
+  useEffect(() => {
+    if (!seadMode) return
+    const text = (value) => String(value || '')
+    const rows = chatHistory || []
+    let since = 0
+    for (const row of rows) {
+      if (row.role === 'assistant' && row.intent === 'COMMAND') since = Math.max(since, row.ts || 0)
+      if (row.role === 'user' && !SEAD_QUICK_ORDERS.includes(text(row.content).trim())) since = Math.max(since, row.ts || 0)
+    }
+    const granted = rows.some((row) => row.role === 'assistant' && (row.ts || 0) >= since
+      && (text(row.content).includes('清场指令已下达') || text(row.content).includes('清场许可此前已生效')))
+    const requested = (agentMessages || []).some((row) => (row.ts || 0) >= since
+      && text(row.content).includes('等待指挥官下达'))
+    setSeadClearance((previous) => (previous.granted === granted && previous.requested === requested
+      ? previous : { granted, requested }))
+  }, [seadMode, chatHistory, agentMessages])
+
+  const sendQuickOrder = (label) => {
+    if (label === '返航' && !window.confirm('确认下达返航指令？全体无人机将释放外部航路，恢复场景默认航线。')) return
+    sendChat(label, 'auto', label, 'COMMANDER', { task_area: null })
+  }
+  const seadQuickCommands = !seadMode ? null : [
+    {
+      label: '清场',
+      state: seadClearance.granted ? 'done' : seadClearance.requested ? 'arming' : '',
+      note: seadClearance.granted ? '已下达' : seadClearance.requested ? '卡车已待机' : '',
+      disabled: seadClearance.granted,
+      title: seadClearance.granted ? '清场许可已生效' : '批准炸弹卡车对剩余红方节点开火（等同输入“清场”）',
+      onSelect: () => sendQuickOrder('清场'),
+    },
+    { label: '暂停', title: '炸弹卡车保持待机、不再发射（等同输入“暂停”）', onSelect: () => sendQuickOrder('暂停') },
+    { label: '汇报战况', title: '汇报各节点毁伤与我方状态（等同输入“汇报战况”）', onSelect: () => sendQuickOrder('汇报战况') },
+    { label: '返航', title: '中止任务，全体无人机释放外部航路（等同输入“返航”）', onSelect: () => sendQuickOrder('返航') },
+  ]
 
   const handleSetMode = (nextMode) => {
     if (nextMode === systemStatus.mode) return
@@ -3343,6 +3415,7 @@ ${areaContext}` : text
             taskArea={selectedTaskArea}
             onClearTaskArea={() => setSelectedTaskArea(null)}
             targetAgentId="COMMANDER"
+            quickCommands={seadQuickCommands}
           />
         </aside>
       </main>

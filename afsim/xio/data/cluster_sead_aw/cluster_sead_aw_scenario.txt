@@ -1,0 +1,696 @@
+# ****************************************************************************
+# 集群作战场景一：踹门（SEAD）AeroWeaver 指挥版 v0.1（cluster_sead_aw）
+# 定位：LLM + 行为树多机协同的可行性验证场景。蓝方 8 机全部 FA_LGT P6DOF，
+#       由 AeroWeaver（指挥官自然语言 -> 任务分解 -> 技能选择 -> 行为树）
+#       经 aei_state_bridge -> aei_p6dof_control 插件外部受控。
+# 继承关系（逐字拷贝，未做任何修改）：
+#   - 传感器定义、红方 5 节点、红方 SAM 火控（目标去重 + 只打突防无人机 +
+#     42km 射界）均来自冻结的 cluster_sead_dedup v1.4；
+#   - 文件顶部全局脚本块原样保留（其中的 BDA 全局量在本版不被调用）。
+# 蓝方改动（相对 v1.4）：
+#   - 删除全部脚本时刻表（定时 Strike / SafetyCheck / ISR 轮询评估 /
+#     ARM 航路终点 execute Impact / ARM 超时自毁）——何时去哪、打谁、何时
+#     开火，全部由外部决策；
+#   - 每机只保留“默认待机航线”：无外部指令或指令租约失效时的安全兜底
+#     （起始点 -> 北向 ~40km -> 西南长段，远离敌区，等效返航）；
+#   - 提供供外部调用的脚本方法（插件脚本通道，动作类走仿真事件队列）：
+#       AwImpact(target)   反辐射无人机撞击指定节点（动作）
+#       AwFire(target)     炸弹卡车对指定节点发射滑翔弹（动作）
+#       AwQuerySitrep()    ISR 查询红方节点存活状态（查询，同步返回）
+#       AwQueryStatus()    平台自查：类型 / 弹药（查询，同步返回）
+# 运行方式：必须配合 AeroWeaver 一键脚本 run_sead_aw.ps1；单独加载时仿真
+#           会停在 T=0 等待桥连接（pause_for_connection）。
+# 冻结不动的旧版：cluster_sead / cluster_sead_iads / cluster_sead_opt /
+#                 cluster_sead_dedup。
+# ****************************************************************************
+
+include_once ../p6dof_types/environment/p6dof_environment.txt
+include_once ../p6dof_types/movers/aircraft/FA_LGT/FA_LGT.txt
+include_once ./sead_weapons.txt
+
+event_output
+   file cluster_sead_aw_events.evt
+   print_track_in_message true
+   enable PLATFORM_ADDED
+   enable PLATFORM_BROKEN
+   enable WEAPON_FIRED
+   enable WEAPON_HIT
+   enable WEAPON_MISSED
+   enable WEAPON_TERMINATED
+end_event_output
+
+# ============================== 全局 BDA 状态机 ==============================
+# 所有平台共享（WSF_SCRIPT 全局脚本上下文）：
+#   卡车 FireAt -> NotifyStrike() 登记评估窗口；
+#   B_ISR1 on_update 轮询到期评估/节点状态变化/态势报告；
+#   MISS -> 置补刀标志，卡车 on_update 自查并调自身 ReStrike()。
+script_variables
+   double gPendG01 = 0.0;
+   double gPendF01 = 0.0;
+   double gPendC01 = 0.0;
+   double gPendS01 = 0.0;
+   double gPendS02 = 0.0;
+   bool gHadG01 = true;
+   bool gHadF01 = true;
+   bool gHadC01 = true;
+   bool gHadS01 = true;
+   bool gHadS02 = true;
+   string gShooterG01 = "";
+   string gShooterF01 = "";
+   string gShooterC01 = "";
+   string gShooterS01 = "";
+   string gShooterS02 = "";
+   bool gRestrikeTrk1 = false;
+   bool gRestrikeTrk2 = false;
+   # 红方火控去重注册表：每目标"在途弹占位至"时刻（TIME_NOW < 该值 = 已有在途）
+   double gEngageTtlS = 100.0;
+   double gEngArm1 = -1.0;
+   double gEngArm2 = -1.0;
+   double gEngArm3 = -1.0;
+   double gEngArm4 = -1.0;
+   double gEngArm5 = -1.0;
+   double gEngTrk1 = -1.0;
+   double gEngTrk2 = -1.0;
+end_script_variables
+
+script bool NodeAlive(string aName)
+   WsfPlatform p = WsfSimulation.FindPlatform(aName);
+   return (p.IsValid() && (p.DamageFactor() < 0.5));
+end_script
+
+# ============================== 红方火控去重 ==============================
+# 目标当前是否有在途弹（占位未过期即视为在途，TTL=100s 覆盖实测最长交战）
+script bool TargetEngaged(string aName)
+   if (aName == "B_ARM1") { return (TIME_NOW < gEngArm1); }
+   if (aName == "B_ARM2") { return (TIME_NOW < gEngArm2); }
+   if (aName == "B_ARM3") { return (TIME_NOW < gEngArm3); }
+   if (aName == "B_ARM4") { return (TIME_NOW < gEngArm4); }
+   if (aName == "B_ARM5") { return (TIME_NOW < gEngArm5); }
+   if (aName == "B_TRK1") { return (TIME_NOW < gEngTrk1); }
+   if (aName == "B_TRK2") { return (TIME_NOW < gEngTrk2); }
+   return false;
+end_script
+
+script void MarkEngaged(string aName)
+   if (aName == "B_ARM1") { gEngArm1 = TIME_NOW + gEngageTtlS; }
+   else if (aName == "B_ARM2") { gEngArm2 = TIME_NOW + gEngageTtlS; }
+   else if (aName == "B_ARM3") { gEngArm3 = TIME_NOW + gEngageTtlS; }
+   else if (aName == "B_ARM4") { gEngArm4 = TIME_NOW + gEngageTtlS; }
+   else if (aName == "B_ARM5") { gEngArm5 = TIME_NOW + gEngageTtlS; }
+   else if (aName == "B_TRK1") { gEngTrk1 = TIME_NOW + gEngageTtlS; }
+   else if (aName == "B_TRK2") { gEngTrk2 = TIME_NOW + gEngageTtlS; }
+end_script
+
+# 卡车发射成功后调用：登记该发 AGM 的毁伤评估窗口
+script void NotifyStrike(string aShooter, string aNode, double aAssessTime)
+   if (aNode == "R_G01")
+   {
+      gPendG01 = aAssessTime;
+      gShooterG01 = aShooter;
+   }
+   else if (aNode == "R_F01")
+   {
+      gPendF01 = aAssessTime;
+      gShooterF01 = aShooter;
+   }
+   else if (aNode == "R_C01")
+   {
+      gPendC01 = aAssessTime;
+      gShooterC01 = aShooter;
+   }
+   else if (aNode == "R_S01")
+   {
+      gPendS01 = aAssessTime;
+      gShooterS01 = aShooter;
+   }
+   else if (aNode == "R_S02")
+   {
+      gPendS02 = aAssessTime;
+      gShooterS02 = aShooter;
+   }
+   writeln("BDA_ARMED t=", TIME_NOW, " shooter=", aShooter,
+           " node=", aNode, " assess_at=", aAssessTime);
+end_script
+
+# ============================== 传感器定义 ==============================
+
+radar_signature AEI_SMALL_AIR
+   constant 5 m^2   # 无人机雷达反射截面（简化常数）
+end_radar_signature
+
+# 低可侦测 ISR（RQ-170 级简化）：火控雷达 50km@1m² 对 0.05m² 的探测距离
+# = 50 x 0.05^0.25 ≈ 23.6km -> ISR 巡逻线前推到距红 35-50km 依然探测不到，
+# 前出存活不依赖红方脚本的"不打 ISR"豁免。
+radar_signature AEI_ISR_LO
+   constant 0.05 m^2
+end_radar_signature
+
+radar_signature SEAD_GROUND_SIG_BIG
+   constant 100 m^2  # 雷达阵地
+end_radar_signature
+
+radar_signature SEAD_GROUND_SIG_SMALL
+   constant 50 m^2   # 指挥所/SAM 阵地
+end_radar_signature
+
+antenna_pattern SEAD_GROUND_ANT
+   sine_pattern
+      azimuth_beamwidth 6 deg
+      elevation_beamwidth 6 deg
+      peak_gain 35 db
+   end_sine_pattern
+end_antenna_pattern
+
+# 红方地面监视雷达：远程、慢扫、引导级
+sensor SEAD_SURV_RADAR WSF_RADAR_SENSOR
+   frame_time 4 sec
+   scan_mode azimuth_and_elevation
+   azimuth_scan_limits -180 deg 180 deg
+   elevation_scan_limits -5 deg 40 deg
+   minimum_range 2 km
+   maximum_range 200 km
+   transmitter
+      antenna_pattern SEAD_GROUND_ANT
+      power 200 kw
+      frequency 1.3 ghz
+      pulse_repetition_frequency 300 hz
+      pulse_width 10 usec
+   end_transmitter
+   receiver
+      antenna_pattern SEAD_GROUND_ANT
+      bandwidth 2 mhz
+   end_receiver
+   one_m2_detect_range 150 km
+   reports_range
+   reports_bearing
+   reports_location
+   reports_velocity
+   reports_iff
+   track_quality 1.0
+   hits_to_establish_track 2 4
+   hits_to_maintain_track 1 3
+end_sensor
+
+# 红方火控雷达：近程、快扫、跟踪级（开机即暴露）
+sensor SEAD_FC_RADAR WSF_RADAR_SENSOR
+   frame_time 1 sec
+   scan_mode azimuth_and_elevation
+   azimuth_scan_limits -90 deg 90 deg
+   elevation_scan_limits -5 deg 60 deg
+   minimum_range 1 km
+   maximum_range 60 km
+   transmitter
+      antenna_pattern SEAD_GROUND_ANT
+      power 100 kw
+      frequency 9 ghz
+      pulse_repetition_frequency 1000 hz
+      pulse_width 5 usec
+   end_transmitter
+   receiver
+      antenna_pattern SEAD_GROUND_ANT
+      bandwidth 5 mhz
+   end_receiver
+   one_m2_detect_range 50 km
+   reports_range
+   reports_bearing
+   reports_location
+   reports_velocity
+   reports_iff
+   track_quality 1.0
+   hits_to_establish_track 1 1
+   hits_to_maintain_track 1 2
+end_sensor
+
+# ============================== 红方平台 ==============================
+# 敌防空区锚点：24:20N 121:40E（台湾中部山区东侧）
+# 本节与 P2 基线逐字一致，不做任何修改。
+
+platform_type SEAD_GROUND_NODE WSF_PLATFORM
+   side red
+   spatial_domain land
+   on_broken disable
+   script void on_damage_received()
+      writeln("SEAD_CHECK NODE_DAMAGE name=", Name(),
+              " damage_factor=", DamageFactor());
+   end_script
+end_platform_type
+
+# 地面监视雷达（引导级，常开）
+platform R_G01 SEAD_GROUND_NODE
+   icon Ground_Radar
+   position 24:20:00.000n 121:40:00.000e altitude 800 m
+   radar_signature SEAD_GROUND_SIG_BIG
+   add sensor radar SEAD_SURV_RADAR
+      on
+      internal_link radar_tracks
+      ignore_same_side
+   end_sensor
+   add processor radar_tracks WSF_TRACK_PROCESSOR
+      purge_interval 5 sec
+   end_processor
+end_platform
+
+# 火控/照射雷达（常开）
+platform R_F01 SEAD_GROUND_NODE
+   icon Ground_Radar
+   position 24:21:00.000n 121:41:00.000e altitude 900 m
+   radar_signature SEAD_GROUND_SIG_BIG
+   add sensor radar SEAD_FC_RADAR
+      on
+      internal_link radar_tracks
+      ignore_same_side
+   end_sensor
+   add processor radar_tracks WSF_TRACK_PROCESSOR
+      purge_interval 3 sec
+   end_processor
+end_platform
+
+# 防空指挥所（高价值节点）
+platform R_C01 SEAD_GROUND_NODE
+   icon C4I
+   position 24:19:30.000n 121:40:30.000e altitude 700 m
+   radar_signature SEAD_GROUND_SIG_SMALL
+end_platform
+
+# SAM 阵地 x2（脚本级火控，与 P2 基线一致）
+platform R_S01 SEAD_GROUND_NODE
+   icon SA-10_LAUNCHER
+   position 24:18:00.000n 121:38:00.000e altitude 600 m
+   radar_signature SEAD_GROUND_SIG_SMALL
+   add sensor radar SEAD_FC_RADAR
+      on
+      internal_link radar_tracks
+      ignore_same_side
+   end_sensor
+   add processor radar_tracks WSF_TRACK_PROCESSOR
+      purge_interval 3 sec
+   end_processor
+   add weapon sam WSF_EXPLICIT_WEAPON
+      launched_platform_type SEAD_SAM
+      quantity 8
+      tilt 85 deg
+      launch_computer WSF_LAUNCH_COMPUTER
+         commanded_loft_angle 45 deg
+      end_launch_computer
+   end_weapon
+   script_variables
+      double mLastFire = -100.0;
+      double mLastDbg = -100.0;
+      double mLastHold = -100.0;
+      int mShots = 0;
+   end_script_variables
+   script void on_update()
+   {
+      # 火控去重版：发射三条件 = 航迹合格(存活/损伤/新鲜) + 距离<48km
+      # + 该目标当前无在途弹（全局注册表）；齐射第二弹另需与第一弹不同目标；
+      # 全部在途/超射界 -> SAM_HOLD 留痕（10s 节流），不消耗弹药不重置冷却。
+      if ((TIME_NOW > 60.0) && (mShots < 8) && ((TIME_NOW - mLastFire) > 40.0))
+      {
+         bool fired = false;
+         string tgt1 = "";
+         string tgt2 = "";
+         int i = 0;
+         while (i < MasterTrackList().Size())
+         {
+            WsfTrack t = MasterTrackList().Entry(i);
+            WsfPlatform tp = WsfSimulation.FindPlatform(t.TargetName());
+            bool live = ((tp.IsValid()) && (tp.DamageFactor() < 0.5)
+                         && (t.TimeSinceUpdated() < 2.0));
+            if ((t.TargetName() != "B_ISR1") && live
+                && (!tp.IsA_TypeOf("SEAD_STRIKER"))
+                && (!tp.IsA_TypeOf("SEAD_AGM"))
+                && (t.Range() < 42000.0)
+                && (!TargetEngaged(t.TargetName())))
+            {
+               WeaponEntry(0).Fire(t);
+               MarkEngaged(t.TargetName());
+               mShots = mShots + 1;
+               tgt1 = t.TargetName();
+               fired = true;
+               i = MasterTrackList().Size();
+            }
+            i = i + 1;
+         }
+         if (fired)
+         {
+            int j = 0;
+            while (j < MasterTrackList().Size())
+            {
+               WsfTrack t2 = MasterTrackList().Entry(j);
+               WsfPlatform tp2 = WsfSimulation.FindPlatform(t2.TargetName());
+               bool live2 = ((tp2.IsValid()) && (tp2.DamageFactor() < 0.5)
+                             && (t2.TimeSinceUpdated() < 2.0));
+               if ((t2.TargetName() != "B_ISR1")
+                   && (t2.TargetName() != tgt1) && live2
+                   && (!tp2.IsA_TypeOf("SEAD_STRIKER"))
+                   && (!tp2.IsA_TypeOf("SEAD_AGM"))
+                   && (t2.Range() < 42000.0)
+                   && (!TargetEngaged(t2.TargetName())))
+               {
+                  WeaponEntry(0).Fire(t2);
+                  MarkEngaged(t2.TargetName());
+                  mShots = mShots + 1;
+                  tgt2 = t2.TargetName();
+                  j = MasterTrackList().Size();
+               }
+               j = j + 1;
+            }
+            mLastFire = TIME_NOW;
+            writeln("SAM_LAUNCH t=", TIME_NOW, " site=", Name(),
+                    " target=", tgt1, "+", tgt2);
+         }
+         else if ((TIME_NOW - mLastHold) > 10.0)
+         {
+            mLastHold = TIME_NOW;
+            writeln("SAM_HOLD t=", TIME_NOW, " site=", Name(),
+                    " reason=no_free_target(range_lt_48km,not_engaged)");
+         }
+      }
+   }
+end_script
+end_platform
+
+platform R_S02 SEAD_GROUND_NODE
+   icon SA-10_LAUNCHER
+   position 24:22:00.000n 121:42:00.000e altitude 600 m
+   radar_signature SEAD_GROUND_SIG_SMALL
+   add sensor radar SEAD_FC_RADAR
+      on
+      internal_link radar_tracks
+      ignore_same_side
+   end_sensor
+   add processor radar_tracks WSF_TRACK_PROCESSOR
+      purge_interval 3 sec
+   end_processor
+   add weapon sam WSF_EXPLICIT_WEAPON
+      launched_platform_type SEAD_SAM
+      quantity 8
+      tilt 85 deg
+      launch_computer WSF_LAUNCH_COMPUTER
+         commanded_loft_angle 45 deg
+      end_launch_computer
+   end_weapon
+   script_variables
+      double mLastFire = -100.0;
+      double mLastDbg = -100.0;
+      double mLastHold = -100.0;
+      int mShots = 0;
+   end_script_variables
+   script void on_update()
+   {
+      # 火控去重版：发射三条件 = 航迹合格(存活/损伤/新鲜) + 距离<48km
+      # + 该目标当前无在途弹（全局注册表）；齐射第二弹另需与第一弹不同目标；
+      # 全部在途/超射界 -> SAM_HOLD 留痕（10s 节流），不消耗弹药不重置冷却。
+      if ((TIME_NOW > 60.0) && (mShots < 8) && ((TIME_NOW - mLastFire) > 40.0))
+      {
+         bool fired = false;
+         string tgt1 = "";
+         string tgt2 = "";
+         int i = 0;
+         while (i < MasterTrackList().Size())
+         {
+            WsfTrack t = MasterTrackList().Entry(i);
+            WsfPlatform tp = WsfSimulation.FindPlatform(t.TargetName());
+            bool live = ((tp.IsValid()) && (tp.DamageFactor() < 0.5)
+                         && (t.TimeSinceUpdated() < 2.0));
+            if ((t.TargetName() != "B_ISR1") && live
+                && (!tp.IsA_TypeOf("SEAD_STRIKER"))
+                && (!tp.IsA_TypeOf("SEAD_AGM"))
+                && (t.Range() < 42000.0)
+                && (!TargetEngaged(t.TargetName())))
+            {
+               WeaponEntry(0).Fire(t);
+               MarkEngaged(t.TargetName());
+               mShots = mShots + 1;
+               tgt1 = t.TargetName();
+               fired = true;
+               i = MasterTrackList().Size();
+            }
+            i = i + 1;
+         }
+         if (fired)
+         {
+            int j = 0;
+            while (j < MasterTrackList().Size())
+            {
+               WsfTrack t2 = MasterTrackList().Entry(j);
+               WsfPlatform tp2 = WsfSimulation.FindPlatform(t2.TargetName());
+               bool live2 = ((tp2.IsValid()) && (tp2.DamageFactor() < 0.5)
+                             && (t2.TimeSinceUpdated() < 2.0));
+               if ((t2.TargetName() != "B_ISR1")
+                   && (t2.TargetName() != tgt1) && live2
+                   && (!tp2.IsA_TypeOf("SEAD_STRIKER"))
+                   && (!tp2.IsA_TypeOf("SEAD_AGM"))
+                   && (t2.Range() < 42000.0)
+                   && (!TargetEngaged(t2.TargetName())))
+               {
+                  WeaponEntry(0).Fire(t2);
+                  MarkEngaged(t2.TargetName());
+                  mShots = mShots + 1;
+                  tgt2 = t2.TargetName();
+                  j = MasterTrackList().Size();
+               }
+               j = j + 1;
+            }
+            mLastFire = TIME_NOW;
+            writeln("SAM_LAUNCH t=", TIME_NOW, " site=", Name(),
+                    " target=", tgt1, "+", tgt2);
+         }
+         else if ((TIME_NOW - mLastHold) > 10.0)
+         {
+            mLastHold = TIME_NOW;
+            writeln("SAM_HOLD t=", TIME_NOW, " site=", Name(),
+                    " reason=no_free_target(range_lt_48km,not_engaged)");
+         }
+      }
+   }
+end_script
+end_platform
+
+# ============================== 蓝方平台（AeroWeaver 外部受控版）==============================
+# 编成 1-5-2：B_ISR1 侦察机 / B_ARM1..5 反辐射无人机 / B_TRK1..2 炸弹卡车。
+# AeroWeaver 机器人编号映射：UAV_1=ISR，UAV_2..6=ARM1..5，UAV_7..8=TRK1..2。
+
+# --- 侦察无人机（1）：低 RCS + P6DOF + 90km 几何传感器（态势感知来源）---
+platform_type SEAD_ISR WSF_PLATFORM
+   side blue
+   spatial_domain air
+   radar_signature AEI_ISR_LO
+   mover WSF_P6DOF_MOVER
+      p6dof_object_type FA_LGT
+      update_interval 0.01667 sec
+      follow_vertical_track
+   end_mover
+   add sensor geo WSF_GEOMETRIC_SENSOR
+      on
+      internal_link tp
+      frame_time 2 sec
+      maximum_range 90 km
+      reports_location
+      reports_range
+      ignore_same_side
+   end_sensor
+   add processor tp WSF_TRACK_PROCESSOR
+      purge_interval 5 sec
+   end_processor
+   # 查询：红方 5 节点存活位图（供 AeroWeaver 做毁伤评估）
+   script string AwQuerySitrep()
+      string s = "";
+      if (NodeAlive("R_G01")) { s = s + "R_G01=1;"; } else { s = s + "R_G01=0;"; }
+      if (NodeAlive("R_F01")) { s = s + "R_F01=1;"; } else { s = s + "R_F01=0;"; }
+      if (NodeAlive("R_C01")) { s = s + "R_C01=1;"; } else { s = s + "R_C01=0;"; }
+      if (NodeAlive("R_S01")) { s = s + "R_S01=1;"; } else { s = s + "R_S01=0;"; }
+      if (NodeAlive("R_S02")) { s = s + "R_S02=1;"; } else { s = s + "R_S02=0;"; }
+      return s;
+   end_script
+   script string AwQueryStatus()
+      return "kind=isr";
+   end_script
+end_platform_type
+
+platform B_ISR1 SEAD_ISR
+   icon Global_Hawk
+   route
+      position 24:20:00.000n 120:55:00.000e altitude 10000 m speed 200 m/s
+      position 24:56:00.000n 120:55:00.000e altitude 10000 m
+      position 24:30:00.000n 119:50:00.000e altitude 10000 m
+   end_route
+end_platform
+
+# --- 反辐射无人机（5）：P6DOF，撞击动作由外部触发 ---
+platform_type SEAD_ARM_DRONE WSF_PLATFORM
+   side blue
+   spatial_domain air
+   radar_signature AEI_SMALL_AIR
+   mover WSF_P6DOF_MOVER
+      p6dof_object_type FA_LGT
+      update_interval 0.01667 sec
+      follow_vertical_track
+   end_mover
+   script string AwQueryStatus()
+      return "kind=arm";
+   end_script
+   # 动作：撞击指定节点。目标已毁则按“目标消失”退出（与 v1.4 的 ARM_ABORT 同义）。
+   script void AwImpact(string aTarget)
+      WsfPlatform t = WsfSimulation.FindPlatform(aTarget);
+      if (t.IsValid() && (t.DamageFactor() < 0.5))
+      {
+         writeln("ARM_IMPACT t=", TIME_NOW, " drone=", Name(),
+                 " target=", aTarget, " by=aeroweaver");
+         WsfSimulation.DeletePlatform(aTarget);
+      }
+      else
+      {
+         writeln("ARM_ABORT t=", TIME_NOW, " drone=", Name(),
+                 " reason=target_down(", aTarget, ") by=aeroweaver");
+      }
+      WsfSimulation.DeletePlatform(Name());
+   end_script
+end_platform_type
+
+platform B_ARM1 SEAD_ARM_DRONE
+   icon ucav
+   route
+      position 24:21:10.000n 120:56:00.000e altitude 3500 m speed 180 m/s
+      position 24:50:10.000n 120:56:00.000e altitude 3500 m
+      position 24:24:10.000n 119:52:00.000e altitude 3500 m
+   end_route
+end_platform
+
+platform B_ARM2 SEAD_ARM_DRONE
+   icon ucav
+   route
+      position 24:20:30.000n 120:56:00.000e altitude 3500 m speed 180 m/s
+      position 24:49:30.000n 120:56:00.000e altitude 3500 m
+      position 24:23:30.000n 119:52:00.000e altitude 3500 m
+   end_route
+end_platform
+
+platform B_ARM3 SEAD_ARM_DRONE
+   icon ucav
+   route
+      position 24:19:50.000n 120:56:00.000e altitude 3500 m speed 180 m/s
+      position 24:48:50.000n 120:56:00.000e altitude 3500 m
+      position 24:22:50.000n 119:52:00.000e altitude 3500 m
+   end_route
+end_platform
+
+platform B_ARM4 SEAD_ARM_DRONE
+   icon ucav
+   route
+      position 24:20:10.000n 121:00:00.000e altitude 3500 m speed 180 m/s
+      position 24:49:10.000n 121:00:00.000e altitude 3500 m
+      position 24:23:10.000n 119:56:00.000e altitude 3500 m
+   end_route
+end_platform
+
+platform B_ARM5 SEAD_ARM_DRONE
+   icon ucav
+   route
+      position 24:21:40.000n 121:00:00.000e altitude 3500 m speed 180 m/s
+      position 24:50:40.000n 121:00:00.000e altitude 3500 m
+      position 24:24:40.000n 119:56:00.000e altitude 3500 m
+   end_route
+end_platform
+
+# --- 炸弹卡车（2）：P6DOF + 8 枚滑翔弹，发射动作由外部触发 ---
+platform_type SEAD_STRIKER WSF_PLATFORM
+   side blue
+   spatial_domain air
+   indestructible
+   radar_signature AEI_SMALL_AIR
+   mover WSF_P6DOF_MOVER
+      p6dof_object_type FA_LGT
+      update_interval 0.01667 sec
+      follow_vertical_track
+   end_mover
+   add weapon agm WSF_EXPLICIT_WEAPON
+      launched_platform_type SEAD_AGM
+      quantity 8
+      launch_computer WSF_LAUNCH_COMPUTER
+         commanded_loft_angle 10 deg
+      end_launch_computer
+   end_weapon
+   add sensor geo WSF_GEOMETRIC_SENSOR
+      on
+      internal_link tp
+      frame_time 1 sec
+      maximum_range 60 km
+      reports_location
+      reports_range
+      ignore_same_side
+   end_sensor
+   add processor tp WSF_TRACK_PROCESSOR
+      purge_interval 3 sec
+   end_processor
+   # 查询：类型与剩余弹药
+   script string AwQueryStatus()
+      int ammo = (int) WeaponEntry(0).QuantityRemaining();
+      if (ammo > 7) { return "kind=striker;ammo=8"; }
+      if (ammo > 6) { return "kind=striker;ammo=7"; }
+      if (ammo > 5) { return "kind=striker;ammo=6"; }
+      if (ammo > 4) { return "kind=striker;ammo=5"; }
+      if (ammo > 3) { return "kind=striker;ammo=4"; }
+      if (ammo > 2) { return "kind=striker;ammo=3"; }
+      if (ammo > 1) { return "kind=striker;ammo=2"; }
+      if (ammo > 0) { return "kind=striker;ammo=1"; }
+      return "kind=striker;ammo=0";
+   end_script
+   # 动作：对指定节点发射 1 枚滑翔弹（沿用 v1.4 的 Fire(track) 三重校验：
+   # 目标存活 + 本机航迹存在 + 距离 <40km）。结果以 WEAPON_FIRED 事件为准。
+   script void AwFire(string aTarget)
+      WsfPlatform t = WsfSimulation.FindPlatform(aTarget);
+      if (!t.IsValid() || (t.DamageFactor() > 0.5))
+      {
+         writeln("AW_FIRE_SKIP t=", TIME_NOW, " shooter=", Name(),
+                 " target=", aTarget, " reason=already_down");
+         return;
+      }
+      int i = 0;
+      while (i < MasterTrackList().Size())
+      {
+         WsfTrack trk = MasterTrackList().Entry(i);
+         if ((trk.TargetName() == aTarget) && (trk.Range() < 40000.0))
+         {
+            WeaponEntry(0).Fire(trk);
+            writeln("AW_FIRE t=", TIME_NOW, " shooter=", Name(),
+                    " target=", aTarget, " range=", trk.Range());
+            return;
+         }
+         i = i + 1;
+      }
+      writeln("AW_FIRE_SKIP t=", TIME_NOW, " shooter=", Name(),
+              " target=", aTarget, " reason=no_track_or_out_of_range");
+   end_script
+end_platform_type
+
+platform B_TRK1 SEAD_STRIKER
+   icon F-18E
+   route
+      position 24:22:00.000n 120:42:00.000e altitude 5000 m speed 180 m/s
+      position 24:52:00.000n 120:42:00.000e altitude 5000 m
+      position 24:26:00.000n 119:38:00.000e altitude 5000 m
+   end_route
+end_platform
+
+platform B_TRK2 SEAD_STRIKER
+   icon F-18E
+   route
+      position 24:19:00.000n 120:42:00.000e altitude 5000 m speed 180 m/s
+      position 24:49:00.000n 120:42:00.000e altitude 5000 m
+      position 24:23:00.000n 119:38:00.000e altitude 5000 m
+   end_route
+end_platform
+
+# XIO：等待 AeroWeaver 桥连接后才放开 T=0（先规划、后开演）。
+xio_interface
+   unicast 127.0.0.1 send_port 1234 receive_port 1235
+   pause_for_connection yes
+end_xio_interface
+
+# ============================== 运行控制 ==============================
+# clock_rate 2.0：给本地 LLM 留出决策时间（v1.4 观察版为 4.0）。
+end_time 30 min
+clock_rate 2.0
+
+realtime

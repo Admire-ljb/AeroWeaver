@@ -8,10 +8,11 @@ build/
 venv/
 .venv/
 .env
+# afsim_aei branch: ship the built UI so collaborators do not need Node to run
+!frontend/dist/
 
 # Node
 node_modules/
-frontend/dist/
 
 # IDE
 .idea/
@@ -35,6 +36,11 @@ Micro-XRCE-DDS-Agent/
 results/
 experiments/**/tmp*/
 data/
+# afsim_aei branch: ship the SEAD scenario tree; the generic  pattern
+# above would otherwise exclude afsim/xio/data/ entirely
+!afsim/
+!afsim/xio/
+!afsim/xio/data/
 doctor/memory/backups/
 *.bak
 *.bak2

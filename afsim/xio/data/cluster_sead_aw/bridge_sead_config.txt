@@ -1,0 +1,58 @@
+// AEI SEAD-AW bridge configuration (AeroWeaver-controlled SEAD scenario).
+// Runtime: AFSIM_dev\runtime\xio_sead\bridge\aei_state_bridge.exe <this file>
+// All traffic stays on loopback: AeroWeaver runs natively on Windows.
+platform_name B_ISR1
+// Additional externally controlled platforms (SEAD extension; the A5 baseline
+// config has no such lines and keeps its single-platform behaviour).
+control_platform B_ARM1
+control_platform B_ARM2
+control_platform B_ARM3
+control_platform B_ARM4
+control_platform B_ARM5
+control_platform B_TRK1
+control_platform B_TRK2
+entity_map B_ISR1 1 BLUE
+entity_map B_ARM1 2 BLUE
+entity_map B_ARM2 3 BLUE
+entity_map B_ARM3 4 BLUE
+entity_map B_ARM4 5 BLUE
+entity_map B_ARM5 6 BLUE
+entity_map B_TRK1 7 BLUE
+entity_map B_TRK2 8 BLUE
+entity_map R_G01 11 RED
+entity_map R_F01 12 RED
+entity_map R_C01 13 RED
+entity_map R_S01 14 RED
+entity_map R_S02 15 RED
+publish_rate_hz 10
+udp_target 127.0.0.1
+udp_port 19001
+command_port 19002
+
+// Situational awareness source: the ISR's geometric sensor tracks (90 km).
+radar_enabled true
+radar_platform_name B_ISR1
+radar_sensor_name geo
+radar_max_range_m 90000
+radar_azimuth_half_angle_rad 3.141592653589793
+
+// Control lease and deterministic safety envelope (first gate; the plugin is the second).
+// 10 s lease: the scenario runs at clock_rate 2, leases are renewed every 0.5 s wall.
+control_enabled true
+control_timeout_s 10.0
+safety_min_altitude_m 1000
+safety_max_altitude_m 15000
+safety_min_speed_mps 120
+safety_max_speed_mps 350
+safety_max_altitude_delta_m 4000
+safety_max_speed_delta_mps 120
+safety_min_waypoint_range_m 1000
+safety_max_waypoint_range_m 200000
+
+xio_interface
+   unicast 127.0.0.1 send_port 1235 receive_port 1234
+   connect_to_simulations
+   heartbeat_interval 1 sec
+   show_connections enable
+   debug enable
+end_xio_interface

@@ -1,6 +1,6 @@
-export default function MockTaskOverlay({ task }) {
+export default function MockTaskOverlay({ task, language }) {
   if (!task) return null
-  const visible = task.objects.filter(o => !o.delivered && !o.carried_by)
+  const visible = (task.objects || []).filter(o => !o.delivered && !o.carried_by)
   return <g className="mock-task-overlay">
     {visible.map(o => {
       const x = 50 + o.position[1] / 2
@@ -11,7 +11,9 @@ export default function MockTaskOverlay({ task }) {
         <circle cx={x} cy={y} r={o.radius ? o.radius / 2 : o.kind === 'slot' ? 1.5 : 1}
           fill="currentColor" fillOpacity={o.kind === 'forest' ? 0.15 : 0.4}
           stroke="currentColor" strokeWidth="0.25" strokeDasharray={o.kind === 'slot' ? '0.6 0.4' : undefined} />
-        <text x={x + 1.5} y={y - 1.4}>{o.id.replaceAll('_', ' ')}</text>
+        <text x={x + 1.5} y={y - 1.4}>{language === 'zh' && ['food', 'forest'].includes(o.kind)
+          ? (o.kind === 'food' ? '食物点 ' : '森林掩护 ') + o.id.split('_').at(-1)
+          : o.id.replaceAll('_', ' ')}</text>
       </g>
     })}
   </g>

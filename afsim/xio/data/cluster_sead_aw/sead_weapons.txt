@@ -1,0 +1,138 @@
+# ****************************************************************************
+# 集群场景一（踹门）P2 武器库 v0.1
+# 来源：AFSIM wsf_mil 测试任务 auto_mover/agm_base.txt（空射滑翔弹模式）
+# 改动：类型名加 SEAD_ 前缀、去全局计数脚本、蓝红各一份弹体类型
+# ****************************************************************************
+
+aero SEAD_AGM_WINGS_FOLDED WSF_AERO
+  reference_area      169 in2
+  cd_zero_subsonic    0.100
+  cd_zero_supersonic  0.400
+  mach_begin_cd_rise  0.800
+  mach_end_cd_rise    1.200
+  mach_max_supersonic 2.000
+  cl_max              3.00
+  aspect_ratio        4.000
+end_aero
+
+aero SEAD_AGM_WINGS_EXTENDED WSF_AERO
+   reference_area      169 in2
+   cd_zero_subsonic    0.100
+   cd_zero_supersonic  0.400
+   mach_begin_cd_rise  0.800
+   mach_end_cd_rise    1.200
+   mach_max_supersonic 2.000
+   cl_max              15.00
+   aspect_ratio        50.000
+end_aero
+
+weapon_effects SEAD_AGM_EFFECT WSF_GRADUATED_LETHALITY
+   radius_and_pk 60 m 0.95
+end_weapon_effects
+
+# ---------------- 蓝方空地弹（踹门/补刀用） ----------------
+
+mover SEAD_AGM_MOVER WSF_GUIDED_MOVER
+   update_interval 0.1 secs
+
+   stage 1
+      aero SEAD_AGM_WINGS_FOLDED
+      total_mass 0 lbs
+      pre_ignition_coast_time 0.1 sec
+      pre_separation_coast_time 5.0 sec
+   end_stage
+
+   stage 2
+      aero SEAD_AGM_WINGS_EXTENDED
+      total_mass 1065 lbs
+   end_stage
+end_mover
+
+processor SEAD_AGM_GUIDANCE WSF_GUIDANCE_COMPUTER
+   phase LAUNCH
+      maximum_commanded_g          1.2 g
+      next_phase GLIDE when phase_time > 5 sec
+   end_phase
+
+   # 滑翔段：离地 1500 m 飞向目标（agl=相对地形，防撞山）
+   phase GLIDE
+      maximum_commanded_g           3 g
+      commanded_altitude 1500 m agl
+      velocity_pursuit_gain         3.0
+      next_phase TERMINAL  when target_slant_range < 3 km
+   end_phase
+
+   # 末段：PN 俯冲
+   phase TERMINAL
+      proportional_navigation_gain  5
+      maximum_pitch_angle           80 deg
+      maximum_commanded_g           10 g
+   end_phase
+end_processor
+
+platform_type SEAD_AGM_BASE WSF_PLATFORM
+   icon JSOW
+   side blue
+   spatial_domain air
+   weapon_effects SEAD_AGM_EFFECT
+   processor fuse WSF_GROUND_TARGET_FUSE
+   end_processor
+end_platform_type
+
+# ---------------- 红方防空拦截弹（SAM 用，对空 PN 拦截） ----------------
+
+mover SEAD_SAM_MOVER WSF_GUIDED_MOVER
+   update_interval 0.05 secs
+
+   stage 1
+      aero SEAD_AGM_WINGS_EXTENDED
+      total_mass 1400 lbs
+      fuel_mass 500 lbs
+      specific_impulse 220 sec
+      thrust_duration 22 sec
+      burn_rate 22.7 lbs/sec
+   end_stage
+
+   stage 2
+      aero SEAD_AGM_WINGS_EXTENDED
+      total_mass 900 lbs
+   end_stage
+end_mover
+
+processor SEAD_SAM_GUIDANCE WSF_GUIDANCE_COMPUTER
+   phase BOOST
+      commanded_flight_path_angle from_launch_computer
+      proportional_navigation_gain 0.0
+      maximum_commanded_g  25 g
+      next_phase TERMINAL when phase_time > 5 sec
+   end_phase
+
+   phase TERMINAL
+      proportional_navigation_gain  8
+      maximum_commanded_g           30 g
+   end_phase
+end_processor
+
+weapon_effects SEAD_SAM_EFFECT WSF_GRADUATED_LETHALITY
+   radius_and_pk 80 m 0.9
+end_weapon_effects
+
+platform_type SEAD_SAM_MISSILE WSF_PLATFORM
+   icon Missile
+   side red
+   spatial_domain air
+   weapon_effects SEAD_SAM_EFFECT
+   processor fuse WSF_GROUND_TARGET_FUSE
+   end_processor
+end_platform_type
+
+# -------- 派生出可部署的最终类型（挂 mover + guidance） --------
+platform_type SEAD_AGM SEAD_AGM_BASE
+   mover SEAD_AGM_MOVER end_mover
+   processor guidance SEAD_AGM_GUIDANCE end_processor
+end_platform_type
+
+platform_type SEAD_SAM SEAD_SAM_MISSILE
+   mover SEAD_SAM_MOVER end_mover
+   processor guidance SEAD_SAM_GUIDANCE end_processor
+end_platform_type

@@ -1,0 +1,6 @@
+# Headless entry for automated verification (mission.exe has no UI to release the
+# pause_for_connection hold). Same simulation, clock starts immediately.
+include_once cluster_sead_aw_scenario.txt
+xio_interface
+   pause_for_connection no
+end_xio_interface

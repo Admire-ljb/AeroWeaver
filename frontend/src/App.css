@@ -2935,7 +2935,7 @@ button.status-card {
 }
 
 .task-composer {
-  flex: 0 0 132px;
+  flex: 0 0 auto;
   min-height: 132px;
 }
 
@@ -3022,6 +3022,51 @@ button.status-card {
 .task-row button:disabled {
   opacity: 0.48;
   cursor: not-allowed;
+}
+
+.quick-commands {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.quick-commands > span {
+  color: rgba(220, 232, 243, 0.58);
+  font-size: 11px;
+}
+
+.quick-command {
+  height: 26px;
+  border: 1px solid rgba(142, 194, 229, 0.34);
+  border-radius: 99px;
+  padding: 0 12px;
+  color: rgba(222, 239, 252, 0.86);
+  background: rgba(4, 17, 32, 0.62);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.quick-command:hover:not(:disabled) {
+  border-color: #2c82ea;
+  color: #ffffff;
+}
+
+.quick-command:disabled {
+  cursor: default;
+}
+
+.quick-command.arming {
+  border-color: #f2ac23;
+  color: #ffd27a;
+  box-shadow: 0 0 0 1px rgba(242, 172, 35, 0.25);
+}
+
+.quick-command.done {
+  border-color: rgba(74, 222, 128, 0.55);
+  color: #86efac;
 }
 
 @media (max-width: 1180px) {
