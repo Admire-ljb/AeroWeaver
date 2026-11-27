@@ -342,6 +342,9 @@ def _start_mission(hooks: dict, result: dict, *, message: str, display_message: 
     assignments = result["assignments"]
     robot_ids = [item["robot_id"] for item in assignments]
 
+    from sead import agent_ctx
+    agent_ctx.reset()   # a new mission starts with fresh per-UAV context snapshots
+
     state._ai_stop_event.clear()
     hooks["set_mode"]("ai", "SEAD mission accepted")
 
@@ -489,12 +492,16 @@ def _run_assignment(hooks: dict, assignment: dict, sid: str, mission_id: str) ->
 def _select_skills(hooks: dict, robot_id: str, task: str) -> tuple[list[dict], str]:
     """One LLM call: the UAV chooses skills from its own skill table. Validated, else default plan."""
     from skills.sead_skills import normalize_node
+    from sead import agent_ctx
 
     mission = hooks["adapter"]().mission
     kind = doctrine.ROSTER[robot_id]["kind"]
     allowed = sorted(SEAD_SKILLS[kind])
+    directive = _planning_directive(task, kind, allowed)
+    response = None
+    steps = None
     try:
-        response = hooks["agent_plan"](robot_id, _planning_directive(task, kind, allowed))
+        response = hooks["agent_plan"](robot_id, directive)
         steps = response.get("plan") if response and response.get("type") == "plan" else None
     except Exception:
         logger.exception("UAV skill-selection LLM failed for %s", robot_id)
@@ -515,8 +522,14 @@ def _select_skills(hooks: dict, robot_id: str, task: str) -> tuple[list[dict], s
                 {"intent": "sead_plan_fallback", "robot_id": robot_id})
         except Exception:
             pass
-        return default_plan(robot_id, mission), "fallback"
-    return validated, "llm"
+        validated, source = default_plan(robot_id, mission), "fallback"
+    else:
+        source = "llm"
+    # Console Skill panel: keep what this agent was told, asked, answered and plans to do.
+    agent_ctx.record_selection(
+        robot_id, task=task, kind=kind, allowed=allowed, directive=directive,
+        response=response, plan=validated, source=source)
+    return validated, source
 
 
 def _planning_directive(task: str, kind: str, allowed: list[str]) -> str:

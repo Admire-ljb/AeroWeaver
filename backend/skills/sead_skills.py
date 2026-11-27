@@ -89,16 +89,30 @@ class SeadSkill(Skill):
         robot_id = adapter.get_active_robot()
         return doctrine_kind(robot_id) in self.sead_kinds
 
+    def _fail_fast(self, robot_id: str, ctx, started: float, summary: str) -> SkillResult:
+        from sead import agent_ctx
+
+        ctx.output.update({"ok": False, "summary": summary})
+        agent_ctx.record_execution(robot_id, skill=self.name, status="failed", summary=summary)
+        return _result(robot_id, self.name, ctx, started)
+
     def _execute_tree(self, robot_id: str, root, ctx) -> SkillResult:
         started = time.time()
         adapter = _adapter()
+        from sead import agent_ctx
+
         if not adapter.sim_alive():
-            ctx.output.update({"ok": False, "summary": "AFSIM 仿真未在运行（桥没有状态流）"})
-            return _result(robot_id, self.name, ctx, started)
+            return self._fail_fast(robot_id, ctx, started, "AFSIM 仿真未在运行（桥没有状态流）")
+        # Console Skill panel: mark this skill as the agent's current activity.
+        params = {k: v for k, v in ctx.output.items() if k in {"target"}}
+        agent_ctx.record_execution(robot_id, skill=self.name, parameters=params, status="running")
         ok = _run_tree(root, ctx)
         ctx.output["ok"] = ok
         if ok and "summary" not in ctx.output:
             ctx.output["summary"] = "行为树执行完成"
+        agent_ctx.record_execution(
+            robot_id, skill=self.name, status="done" if ok else "failed",
+            summary=ctx.output.get("summary") or ctx.message)
         return _result(robot_id, self.name, ctx, started)
 
 
@@ -136,8 +150,7 @@ class SeadReconPatrol(SeadSkill):
         position = adapter.position_of(robot_id)
         ctx = bt.SeadContext(adapter, robot_id, self.name)
         if position is None:
-            ctx.output.update({"ok": False, "summary": "侦察机平台不在仿真中"})
-            return _result(robot_id, self.name, ctx, time.time())
+            return self._fail_fast(robot_id, ctx, time.time(), "侦察机平台不在仿真中")
         # The patrol line is fixed by doctrine; only its entry end depends on where the ISR is.
         doctrine_points = doctrine.cycle_from(doctrine.ISR_PATROL, position["lat_deg"], position["lon_deg"],
                                               float(position.get("heading_deg") or 0.0))
@@ -175,8 +188,7 @@ class SeadDecoyStrike(SeadSkill):
         ctx = bt.SeadContext(adapter, robot_id, self.name)
         ctx.output["target"] = target
         if not target:
-            ctx.output.update({"ok": False, "summary": "没有可打击的目标编号"})
-            return _result(robot_id, self.name, ctx, time.time())
+            return self._fail_fast(robot_id, ctx, time.time(), "没有可打击的目标编号")
         ctx.say(f"{robot_id} 受领诱饵与打击任务：突防并撞击 {target}。")
         result = self._execute_tree(robot_id, bt.build_arm_strike(ctx, target), ctx)
         result.output["impact"] = bool(result.success)
@@ -246,11 +258,9 @@ class SeadStrike(SeadSkill):
         ctx = bt.SeadContext(adapter, robot_id, self.name)
         ctx.output["target"] = target
         if not target:
-            ctx.output.update({"ok": False, "summary": "没有指定目标节点编号"})
-            return _result(robot_id, self.name, ctx, time.time())
+            return self._fail_fast(robot_id, ctx, time.time(), "没有指定目标节点编号")
         if not adapter.mission.claim(target, robot_id):
-            ctx.output.update({"ok": False, "summary": f"{target} 已由友机认领，避免重复打击"})
-            return _result(robot_id, self.name, ctx, time.time())
+            return self._fail_fast(robot_id, ctx, time.time(), f"{target} 已由友机认领，避免重复打击")
         ctx.say(f"{robot_id} 受领打击任务：对 {target} 发射滑翔弹。")
         result = self._execute_tree(robot_id, bt.build_striker_strike(ctx, target), ctx)
         result.output["destroyed"] = adapter.mission.target_destroyed(target)

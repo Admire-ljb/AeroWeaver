@@ -111,3 +111,44 @@
 .sensing-range.leader { stroke-width: 3px; fill-opacity: .025; }
 .sensing-range.pursuer { stroke-width: 1.7px; fill-opacity: .035; }
 .range-center { fill: #55aaff; stroke: none; }
+
+/* SEAD agent console (Skill tab in afsim mode): fleet switcher + per-UAV skills/mission/context. */
+.sead-agents { display: flex; flex-direction: column; gap: 10px; padding: 10px 12px; height: 100%; overflow: auto; box-sizing: border-box; }
+.sead-agent-chips { display: flex; flex-wrap: wrap; gap: 6px; position: sticky; top: -10px; background: #06192a; padding: 6px 0; z-index: 1; }
+.sead-agent-chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border: 1px solid #426079; border-radius: 14px; background: #0b2237; color: #eef8ff; font-family: inherit; font-size: 11px; line-height: 1.4; cursor: pointer; }
+.sead-agent-chip:hover, .sead-agent-chip:focus-visible { border-color: var(--chip-color); }
+.sead-agent-chip.selected { border-color: var(--chip-color); background: #17364b; }
+.sead-agent-chip .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--chip-color); flex-shrink: 0; }
+.sead-agent-chip strong { font-size: 11px; }
+.sead-agent-chip span { color: #9db8ca; }
+.sead-agent-chip .run { width: 7px; height: 7px; border-radius: 50%; background: #4ade80; animation: seadAgentRun 1s infinite alternate; }
+@keyframes seadAgentRun { from { opacity: .3 } to { opacity: 1 } }
+.sead-agent-empty { padding: 24px 4px; color: #92acbd; font-size: 12px; }
+.sead-agent-section { border: 1px solid #24445c; border-radius: 6px; background: rgba(6, 25, 41, .55); padding: 8px 10px; }
+.sead-agent-section h4 { margin: 0 0 6px; font-size: 12px; font-weight: 600; color: #9cc4dc; }
+.sead-skill-rows { display: flex; flex-direction: column; }
+.sead-skill-row { display: grid; grid-template-columns: auto auto 1fr; gap: 4px 10px; align-items: baseline; padding: 5px 0; border-top: 1px solid #1d3450; }
+.sead-skill-row:first-child { border-top: 0; }
+.sead-skill-row code { font-size: 11px; color: #ffd98a; }
+.sead-skill-row code.sead { color: #4ade80; }
+.sead-skill-row small { font-size: 10px; color: #7f9fb4; white-space: nowrap; }
+.sead-skill-row p { margin: 0; font-size: 11px; line-height: 1.5; color: #c6d8e4; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.sead-agent-muted { margin: 4px 0 0; font-size: 11px; color: #92acbd; }
+.sead-selection .sead-task { margin: 0 0 6px; font-size: 11px; line-height: 1.6; color: #e3eef6; }
+.sead-selection .sead-meta { display: flex; align-items: center; gap: 10px; margin: 0 0 6px; }
+.sead-badge { display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: 10px; font-weight: 600; }
+.sead-badge.llm { background: #14351f; color: #4ade80; border: 1px solid #2c5a3a; }
+.sead-badge.fallback { background: #3a2a14; color: #fbbf24; border: 1px solid #5a452c; }
+.sead-plan { margin: 0; padding-left: 20px; }
+.sead-plan li { font-size: 11px; line-height: 1.8; color: #dcebf5; }
+.sead-plan li.running { color: #4ade80; }
+.sead-plan li.done { color: #9db8ca; }
+.sead-plan li em { font-style: normal; color: #4ade80; margin-left: 8px; font-size: 10px; }
+.sead-plan li small { margin-left: 8px; color: #8fb0c4; }
+.sead-plan li .sead-summary { display: block; color: #92acbd; }
+.sead-context-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.sead-context-header button { border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; padding: 0; }
+.sead-copy { border: 1px solid #426079 !important; border-radius: 4px; background: #0b2237 !important; color: #cfe4f2 !important; font-size: 10px !important; padding: 2px 8px !important; cursor: pointer; }
+.sead-copy:hover { border-color: #6f93ab !important; }
+.sead-context-body p { margin: 8px 0 4px; font-size: 11px; color: #9cc4dc; }
+.sead-context-body pre { margin: 0; padding: 8px; background: #081826; border: 1px solid #16334a; border-radius: 4px; font-size: 11px; line-height: 1.5; color: #cfe4f2; overflow: auto; max-height: 200px; white-space: pre-wrap; word-break: break-word; }

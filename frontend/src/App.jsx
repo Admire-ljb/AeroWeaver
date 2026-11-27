@@ -6,6 +6,7 @@ import MockTaskControls from './components/MockTaskControls'
 import MockTaskOverlay from './components/MockTaskOverlay'
 import TrajectoryMemoryWorkspace from './components/TrajectoryMemoryWorkspace'
 import SkillPanel, { skillDescription, skillLabel } from './components/SkillPanel'
+import SeadAgentPanel from './components/SeadAgentPanel'
 import {
   createDemoTrajectorySamples,
   downloadTextFile,
@@ -1896,6 +1897,9 @@ function RightWorkspace({
 }) {
   const t = makeTranslator(language)
   const showSkill = activeView === 'skill' && skillPanelOpen
+  // The capability page belongs to the mock demo (role rules + skill evolution);
+  // in SEAD mode its content is dead, so the tab disappears instead of duplicating Skill.
+  const seadWorkspace = String(systemStatus?.sim_adapter || '') === 'afsim'
   const tabs = [
     { key: 'log', label: t('日志', 'Log') },
     { key: 'agents', label: t('指挥通信', 'Command') },
@@ -1905,7 +1909,7 @@ function RightWorkspace({
     { key: 'sensors', label: t('载荷', 'Payloads') },
     { key: 'reasoning', label: t('推理', 'Reasoning') },
     { key: 'memory', label: t('记忆', 'Memory') },
-    { key: 'capability', label: t('能力', 'Capability') },
+    ...(seadWorkspace ? [] : [{ key: 'capability', label: t('能力', 'Capability') }]),
     { key: 'model', label: t('通道', 'Channels') },
     { key: 'devices', label: t('接入', 'Access') },
   ]
@@ -1932,6 +1936,17 @@ function RightWorkspace({
       </div>
 
       {showSkill ? (
+        seadWorkspace ? (
+          <div className="right-skill-panel">
+            <div className="right-skill-title">
+              <span>{t('无人机智能体', 'UAV agents')} · {t('技能与上下文', 'Skills & context')}</span>
+              <span>{t('8 机切换 · 本机技能 · 本次任务 · 上下文', 'Fleet switch · own skills · mission · context')}</span>
+            </div>
+            <div className="right-skill-body">
+              <SeadAgentPanel language={language} initialRobotId={selectedUav?.id} />
+            </div>
+          </div>
+        ) : (
         <div className="right-skill-panel">
           <div className="right-skill-title">
             <span>{selectedUav?.id || 'UAV'} · {t('Skill 可视化', 'Skill Visualizer')}</span>
@@ -1941,6 +1956,7 @@ function RightWorkspace({
             <SkillPanel {...skillPanelProps} />
           </div>
         </div>
+        )
       ) : activeView === 'agents' ? (
         <AgentDialogueWorkspace
           language={language}
