@@ -1,9 +1,8 @@
-# SEAD-AW：AeroWeaver × AFSIM 压制敌方防空（踹门）多机协同指挥版
+# AeroWeaver × AFSIM 压制敌方防空（踹门）多机协同指挥版
 
 本目录是 AeroWeaver 的 **afsim_aei** 变体完整工程：在原 AeroWeaver（多无人机技能协同
 交互系统）之上，融合 AFSIM 仿真与 LLM+行为树指挥链，实现“操作员用自然语言指挥 8 架
-无人机执行 SEAD（踹门 / 压制敌方防空）作战任务”。本分支即准备推送到
-`Admire-ljb/AeroWeaver` 仓库 `afsim_aei` 分支的工作副本。
+无人机执行 SEAD（踹门 / 压制敌方防空）作战任务”。本分支为`Admire-ljb/AeroWeaver` 仓库 `afsim_aei` 分支
 
 一条命令启动（在本仓库根目录）：
 
