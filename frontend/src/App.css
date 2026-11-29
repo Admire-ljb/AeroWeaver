@@ -261,9 +261,42 @@
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(720px, 1.5fr) minmax(470px, 0.98fr);
-  gap: 14px;
+  grid-template-columns: minmax(720px, 1fr) 12px minmax(470px, 0.98fr);
+  gap: 7px;
   padding: 14px 16px 18px;
+}
+
+/* Draggable seam between the map and the right workspace (12px grid track). */
+.panel-splitter {
+  width: 12px;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  cursor: col-resize;
+  position: relative;
+  touch-action: none;
+}
+
+.panel-splitter::before {
+  content: '';
+  position: absolute;
+  left: 4px;
+  right: 4px;
+  top: 16px;
+  bottom: 16px;
+  border-radius: 3px;
+  background: rgba(99, 152, 204, 0.16);
+  transition: background 0.15s;
+}
+
+.panel-splitter:hover::before,
+.panel-splitter:active::before {
+  background: rgba(99, 152, 204, 0.45);
+}
+
+body.splitter-dragging {
+  user-select: none;
+  cursor: col-resize;
 }
 
 .mission-panel {
@@ -3073,6 +3106,10 @@ button.status-card {
   .mission-main {
     grid-template-columns: 1fr;
     overflow-y: auto;
+  }
+
+  .panel-splitter {
+    display: none;
   }
 
   .map-panel {

@@ -152,3 +152,6 @@
 .sead-copy:hover { border-color: #6f93ab !important; }
 .sead-context-body p { margin: 8px 0 4px; font-size: 11px; color: #9cc4dc; }
 .sead-context-body pre { margin: 0; padding: 8px; background: #081826; border: 1px solid #16334a; border-radius: 4px; font-size: 11px; line-height: 1.5; color: #cfe4f2; overflow: auto; max-height: 200px; white-space: pre-wrap; word-break: break-word; }
+
+.sead-zoom { margin-left: auto; border: 1px solid #426079; border-radius: 10px; background: #0b2237; color: #9db8ca; font-family: inherit; font-size: 10px; padding: 2px 8px; cursor: pointer; }
+.sead-zoom:hover { border-color: #6f93ab; color: #dcebF6; }

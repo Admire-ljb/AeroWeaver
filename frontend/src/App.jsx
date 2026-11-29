@@ -1,12 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSocket } from './hooks/useSocket'
 import CockpitView from './components/CockpitView'
-import MotionMarker from './components/MotionMarker'
+import HoverUavMarker from './components/HoverUavMarker'
 import MockTaskControls from './components/MockTaskControls'
 import MockTaskOverlay from './components/MockTaskOverlay'
 import TrajectoryMemoryWorkspace from './components/TrajectoryMemoryWorkspace'
 import SkillPanel, { skillDescription, skillLabel } from './components/SkillPanel'
 import SeadAgentPanel from './components/SeadAgentPanel'
+import ScrollFeed from './components/ScrollFeed'
+import CommunicationFeed from './components/CommunicationFeed'
+import { localizeCommunication, communicationNodeLabel } from './communicationDisplay'
+import usePanelResize from './hooks/usePanelResize'
 import {
   createDemoTrajectorySamples,
   downloadTextFile,
@@ -20,10 +24,11 @@ import {
 } from './trajectory'
 import './App.css'
 import './missionPresentation.css'
+import './ui-v2.css'
 import MissionBriefing, { TeamRoster } from './components/MissionBriefing'
 import MapUavLabels from './components/MapUavLabels'
 import RoleCapabilities, { CapabilityRangeOverlay, CapabilityRangeLegend } from './components/RoleCapabilities'
-import { isFleetRole, markerColor, ROLE_TAGS, teamFor, TEAM_COLORS } from './missionPresentation'
+import { isFleetRole, markerColor, roleLabel, ROLE_TAGS, teamFor, TEAM_COLORS } from './missionPresentation'
 
 const API_BASE = window.location.protocol + '//' + window.location.host
 const DEFAULT_LANGUAGE = 'en'
@@ -500,7 +505,7 @@ function logPresentation(level = 'info') {
 
 function explainLogMessage(text, language = DEFAULT_LANGUAGE) {
   const t = makeTranslator(language)
-  const raw = String(text || '')
+  const raw = localizeCommunication(text, language)
   const trimmed = raw.trim()
   const normalized = trimmed.replace(/^[^\p{L}\p{N}\x5B]+/u, '').trim()
 
@@ -601,7 +606,7 @@ function buildTimeline(logs, chatHistory, language = DEFAULT_LANGUAGE) {
     const timestamp = value ? new Date(value).getTime() : Date.now()
     return Number.isFinite(timestamp) ? timestamp : Date.now()
   }
-  const fromChat = (chatHistory || []).slice(-10).map((msg) => {
+  const fromChat = (chatHistory || []).slice(-2000).map((msg) => {
     const isUser = msg.role === 'user'
     const isResult = msg.intent === 'RESULT'
     const isError = msg.intent === 'ERROR'
@@ -615,7 +620,7 @@ function buildTimeline(logs, chatHistory, language = DEFAULT_LANGUAGE) {
     }
   })
 
-  const fromLogs = (logs || []).filter((entry) => !isRobotSelectionLog(entry)).slice(-16).map((entry) => {
+  const fromLogs = (logs || []).filter((entry) => !isRobotSelectionLog(entry)).slice(-2000).map((entry) => {
     const text = logEntryText(entry, language)
     const level = typeof entry === 'object' ? entry.level : 'info'
     const presentation = logPresentation(level)
@@ -632,10 +637,14 @@ function buildTimeline(logs, chatHistory, language = DEFAULT_LANGUAGE) {
   const merged = [...fromChat, ...fromLogs]
     .filter((item) => item.text)
     .sort((left, right) => left.timestamp - right.timestamp || (left.source === 'chat' ? -1 : 1))
-  const unique = merged.filter((item, index, rows) => (
-    rows.findIndex((row) => `${row.time}|${row.text}` === `${item.time}|${item.text}`) === index
-  ))
-  return unique.length ? unique.slice(-16) : (language === 'zh' ? FALLBACK_LOGS_ZH : FALLBACK_LOGS_EN)
+  const seen = new Set()
+  const unique = merged.filter((item) => {
+    const key = [item.time, item.text].join('|')
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  })
+  return unique.length ? unique.slice(-2000) : (language === 'zh' ? FALLBACK_LOGS_ZH : FALLBACK_LOGS_EN)
 }
 
 function LanguageToggle({ language, onChange }) {
@@ -804,6 +813,7 @@ function MissionMap({
   const suppressClickRef = useRef(false)
   const [viewport, setViewport] = useState({ scale: 1, x: 0, y: 0 })
   const [mapSize, setMapSize] = useState({ width: 0, height: 0 })
+  const [hoveredUavId, setHoveredUavId] = useState(null)
   const [showCapabilityRanges, setShowCapabilityRanges] = useState(true)
   const [showCommunicationRange, setShowCommunicationRange] = useState(false)
   const rangeUav = selectedUav || uavs.find(uav => uav.role === 'leader' && uav.alive) || activeUavs[0] || uavs[0]
@@ -1162,23 +1172,26 @@ function MissionMap({
           )}
 
           {activeUavs.map((uav) => (
-            <MotionMarker
+            <HoverUavMarker
               key={uav.id}
+              uavId={uav.id}
+              onPreview={setHoveredUavId}
+              aria-describedby={layerOptions.labels && hoveredUavId === uav.id ? 'map-uav-tooltip-' + uav.id : undefined}
               x={uav.x}
               y={uav.y}
               type="button"
               className={`uav-marker team-marker ${teamFor(mockTask, uav.role)} ${isFleetRole(uav.role) ? `role-${uav.role}` : ''} ${uav.id === selectedUavId ? 'selected' : ''} ${activeFpv?.uavId === uav.id && showFpv ? 'has-fpv' : ''} ${uav.canExecute ? '' : 'virtual'}`}
               style={{ '--uav-color': markerColor(mockTask, uav.role) }}
               onClick={() => onSelectUav(uav)}
-              aria-label={t(`选择 ${uav.id}`, `Select ${uav.id}`)}
+              aria-label={[t('选择', 'Select'), uav.id, roleLabel(uav.role, language)].join(' ')}
             >
               <span className="uav-dot">{ROLE_TAGS[uav.role] && <b className="uav-role-tag">{ROLE_TAGS[uav.role]}</b>}</span>
-            </MotionMarker>
+            </HoverUavMarker>
           ))}
           </div>
 
-          {layerOptions.labels && <MapUavLabels uavs={activeUavs} task={mockTask} language={language}
-            viewport={viewport} mapSize={mapSize} selectedUavId={selectedUavId} onSelectUav={onSelectUav} />}
+          {layerOptions.labels && hoveredUavId && <MapUavLabels uavs={activeUavs.filter(uav => uav.id === hoveredUavId)} task={mockTask} language={language}
+            viewport={viewport} mapSize={mapSize} selectedUavId={selectedUavId} />}
 
           <div className="map-scale-indicator" aria-label={t(`比例尺 ${formatScaleDistance(scaleBar.meters)}`, `Map scale ${formatScaleDistance(scaleBar.meters)}`)}>
             <span className="map-scale-rule" style={{ width: `${scaleBar.pixels}px` }} />
@@ -1518,7 +1531,7 @@ function DialogueLog({ timeline, language }) {
   )
 }
 
-function LogsWorkspace({ timeline, language }) {
+export function LogsWorkspace({ timeline, language }) {
   const t = makeTranslator(language)
   const [serverLogs, setServerLogs] = useState([])
   const [loading, setLoading] = useState(false)
@@ -1538,9 +1551,10 @@ function LogsWorkspace({ timeline, language }) {
 
   const filteredServerLogs = serverLogs.filter((entry) => !isRobotSelectionLog(entry))
   const logRows = filteredServerLogs.length
-    ? filteredServerLogs.slice(-14).map((entry) => {
+    ? filteredServerLogs.slice(-2000).map((entry) => {
       const presentation = logPresentation(entry.level)
       return {
+        timestamp: new Date(entry.ts || entry.time).getTime() || 0,
         time: formatLogTime(entry.ts || entry.time),
         tag: presentation.tag,
         tone: presentation.tone,
@@ -1550,20 +1564,25 @@ function LogsWorkspace({ timeline, language }) {
     : timeline
   const liveRows = (timeline === FALLBACK_LOGS_EN || timeline === FALLBACK_LOGS_ZH) ? [] : timeline
   const mergedRows = filteredServerLogs.length ? [...logRows, ...liveRows] : logRows
-  const displayRows = mergedRows.filter((item, index, rows) => (
-    rows.findIndex((row) => `${row.time}|${row.tag}|${row.text}` === `${item.time}|${item.tag}|${item.text}`) === index
-  )).slice(-14)
+  const seen = new Set()
+  const displayRows = [...mergedRows].sort((a, b) => (a.timestamp || 0) - (b.timestamp || 0)).filter((item) => {
+    const key = [item.time, item.tag, item.text].join('|')
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  }).slice(-2000)
+  const revision = [displayRows.length, displayRows.at(-1)?.time, displayRows.at(-1)?.text].join('|')
 
   return (
-    <div className="workspace-body">
+    <div className="workspace-body logs-workspace">
       <div className="ops-summary">
         <div>
           <strong>{t('对话与执行日志', 'Dialogue & Execution Log')}</strong>
-          <span>{filteredServerLogs.length ? t(`后端缓存：${filteredServerLogs.length} 条`, `Backend buffer: ${filteredServerLogs.length} entries`) : t('实时链路记录', 'Live link records')}</span>
+          <span>{t('已显示 ' + displayRows.length + ' 条 · 最多保留 2000 条 · 上滚查看历史', displayRows.length + ' entries · Up to 2000 · Scroll up for history')}</span>
         </div>
         <button onClick={refreshLogs} disabled={loading}>{loading ? t('同步中', 'Syncing') : t('同步日志', 'Sync Logs')}</button>
       </div>
-      <div className="dialogue-list embedded">
+      <ScrollFeed className="dialogue-list embedded" language={language} revision={revision}>
         {displayRows.map((item, index) => (
           <div className={`dialogue-row ${item.tone}`} key={`${item.time}-${index}`}>
             <span className="log-time">[{item.time}]</span>
@@ -1571,7 +1590,7 @@ function LogsWorkspace({ timeline, language }) {
             <span className="log-text">{item.text}</span>
           </div>
         ))}
-      </div>
+      </ScrollFeed>
     </div>
   )
 }
@@ -1686,10 +1705,10 @@ function TrajectoryWorkspace({
   )
 }
 
-function AgentDialogueWorkspace({ language, uavs, selectedAgentId, messages, commLinks, commanderProgress, onSelectAgent }) {
+export function AgentDialogueWorkspace({ connected, language, uavs, selectedAgentId, messages, commLinks, commanderProgress, onSelectAgent }) {
   const t = makeTranslator(language)
   const agents = [
-    { robotId: 'COMMANDER', id: 'Commander', color: '#f2ac23' },
+    { robotId: 'COMMANDER', id: t('AI 智能参谋', 'AI Staff Assistant'), color: '#f2ac23' },
     ...uavs,
   ]
   const agentIds = agents.map((agent) => agent.robotId)
@@ -1708,10 +1727,10 @@ function AgentDialogueWorkspace({ language, uavs, selectedAgentId, messages, com
     <div className="workspace-body agent-dialogue-workspace">
       <div className="ops-summary agent-dialogue-summary">
         <div>
-          <strong>{isCommander ? t('中央任务初始化器', 'Central Mission Initializer') : t('独立运动智能体', 'Independent Motion Agent')}</strong>
-          <span>{activeAgentId} · {isCommander ? t('仅初始化任务与分配目标，无飞行控制权', 'Task initialization and assignment only; no flight authority') : t('独立上下文、自主决策与本机技能控制', 'Isolated context, autonomous decisions, and own-body skill control')}</span>
+          <strong>{isCommander ? t('AI 智能参谋', 'AI Staff Assistant') : t('独立运动智能体', 'Independent Motion Agent')}</strong>
+          <span>{communicationNodeLabel(activeAgentId, language)} · {isCommander ? t('仅初始化任务与分配目标，无飞行控制权', 'Task initialization and assignment only; no flight authority') : t('独立上下文、自主决策与本机技能控制', 'Isolated context, autonomous decisions, and own-body skill control')}</span>
         </div>
-        <span className="agent-state-indicator"><i />{t('通信在线', 'Comms online')}</span>
+        <span className={'agent-state-indicator' + (connected ? '' : ' offline')}><i />{connected ? t('控制台已连接', 'Console connected') : t('控制台未连接', 'Console disconnected')}</span>
       </div>
 
       <div className="agent-selector" aria-label={t('选择对话节点', 'Select dialogue node')}>
@@ -1809,7 +1828,7 @@ function AgentDialogueWorkspace({ language, uavs, selectedAgentId, messages, com
           </div>
 
           <div className="commander-report">
-            <span>{t('\u6307\u6325\u5b98\u62a5\u544a', 'Commander Report')}</span>
+            <span>{t('AI 智能参谋报告', 'AI Staff Report')}</span>
             <p>{commanderProgress.latest_report || commanderProgress.strategy}</p>
           </div>
         </section>
@@ -1817,8 +1836,8 @@ function AgentDialogueWorkspace({ language, uavs, selectedAgentId, messages, com
 
       <div className="comm-network-strip">
         <div>
-          <span>{t('UAV 通信网络', 'UAV Communication Network')}</span>
-          <strong>{activeLinks.length} {t('条链路在线', 'active links')}</strong>
+          <span>{t('UAV 同伴链路（后端上报）', 'UAV peer links (reported by backend)')}</span>
+          <strong>{activeLinks.length ? activeLinks.length + t(' 条活动同伴链路', ' active peer links') : t('暂无活动同伴链路记录', 'No active peer links reported')}</strong>
         </div>
         <div className="comm-link-list">
           {activeLinks.map((link) => (
@@ -1826,34 +1845,19 @@ function AgentDialogueWorkspace({ language, uavs, selectedAgentId, messages, com
               {String(link.source).replace('_', '-')} ↔ {String(link.target).replace('_', '-')}
             </span>
           ))}
-          {!activeLinks.length && <span className="comm-link idle">{t('等待 Commander 发布任务', 'Awaiting Commander dispatch')}</span>}
+          {!activeLinks.length && <span className="comm-link idle">{t('不含任务下达者 / AI 智能参谋消息，不代表控制台断线', 'Excludes Operator / Commander messages; this does not indicate a console disconnect')}</span>}
         </div>
       </div>
 
       <div className="agent-message-list">
-        {rows.map((message) => {
-          const fromOperator = message.sender === 'Operator'
-          const fromCommander = message.sender === 'COMMANDER'
-          const tone = fromOperator ? 'operator' : fromCommander ? 'commander' : 'uav'
-          const time = formatLogTime(message.ts)
-          return (
-            <div className={`agent-message ${tone}`} key={message.id}>
-              <div className="agent-message-meta">
-                <strong>{String(message.sender).replace('_', '-')}</strong>
-                <span>→</span>
-                <strong>{String(message.receiver).replace('_', '-')}</strong>
-                <time>{time}</time>
-              </div>
-              <p>{message.content}</p>
-            </div>
-          )
-        })}
+        {rows.length > 0 && <CommunicationFeed key={activeAgentId} messages={rows}
+          language={language} selectedAgentId={activeAgentId} formatTime={formatLogTime} />}
         {!rows.length && (
           <div className="agent-dialogue-empty">
-            <strong>{activeAgentId}</strong>
+            <strong>{communicationNodeLabel(activeAgentId, language)}</strong>
             <span>{isCommander
-              ? t('输入全局任务后，Commander 将为全部激活 UAV 分配子任务。', 'Enter a global mission; Commander will assign every active UAV.')
-              : t('等待 Commander 发布子任务和其他 UAV 的协同消息。', 'Awaiting a Commander assignment and peer coordination messages.')}</span>
+              ? t('输入全局任务后，AI 智能参谋将为全部激活 UAV 分配子任务。', 'Enter a global mission; Commander will assign every active UAV.')
+              : t('等待 AI 智能参谋发布子任务和其他 UAV 的协同消息。', 'Awaiting a Commander assignment and peer coordination messages.')}</span>
           </div>
         )}
       </div>
@@ -1905,7 +1909,7 @@ function RightWorkspace({
     { key: 'agents', label: t('指挥通信', 'Command') },
     { key: 'fleet', label: t('态势', 'Situation') },
     { key: 'tracks', label: t('轨迹', 'Tracks') },
-    { key: 'skill', label: t('Skill', 'Skill') },
+    { key: 'skill', label: t('技能', 'Skill') },
     { key: 'sensors', label: t('载荷', 'Payloads') },
     { key: 'reasoning', label: t('推理', 'Reasoning') },
     { key: 'memory', label: t('记忆', 'Memory') },
@@ -1931,7 +1935,7 @@ function RightWorkspace({
           </button>
         ))}
         {skillPanelOpen && activeView === 'skill' && (
-          <button className="workspace-close" onClick={onCloseSkill} aria-label={t('关闭 Skill 可视化', 'Close Skill visualizer')}>×</button>
+          <button className="workspace-close" onClick={onCloseSkill} aria-label={t('关闭技能可视化', 'Close Skill visualizer')}>×</button>
         )}
       </div>
 
@@ -1942,17 +1946,17 @@ function RightWorkspace({
               <span>{t('无人机智能体', 'UAV agents')} · {t('技能与上下文', 'Skills & context')}</span>
               <span>{t('8 机切换 · 本机技能 · 本次任务 · 上下文', 'Fleet switch · own skills · mission · context')}</span>
             </div>
-            <div className="right-skill-body">
+            <div className="right-skill-body skill-read-panel">
               <SeadAgentPanel language={language} initialRobotId={selectedUav?.id} />
             </div>
           </div>
         ) : (
         <div className="right-skill-panel">
           <div className="right-skill-title">
-            <span>{selectedUav?.id || 'UAV'} · {t('Skill 可视化', 'Skill Visualizer')}</span>
+            <span>{selectedUav?.id || 'UAV'} · {t('技能可视化', 'Skill Visualizer')}</span>
             <span>{t('基础 / 高级技能', 'Basic / Advanced Skills')}</span>
           </div>
-          <div className="right-skill-body">
+          <div className="right-skill-body skill-read-panel">
             <SkillPanel {...skillPanelProps} />
           </div>
         </div>
@@ -1964,6 +1968,7 @@ function RightWorkspace({
           selectedAgentId={selectedAgentId}
           messages={agentMessages}
           commLinks={commLinks}
+          connected={connected}
           commanderProgress={commanderProgress}
           onSelectAgent={onSelectAgent}
         />
@@ -2024,18 +2029,17 @@ function formatVec(position) {
   return list.map((value) => Number(value || 0).toFixed(1)).join(', ')
 }
 
-function FleetWorkspace({ language, worldState, systemStatus }) {
+export function FleetWorkspace({ language, worldState, systemStatus }) {
   const t = makeTranslator(language)
   const [adapterStatus, setAdapterStatus] = useState(null)
   const [sensorStatus, setSensorStatus] = useState(null)
-  const [landmarks, setLandmarks] = useState([])
   const robots = Object.entries(worldState?.robots || {})
   const targets = worldState?.targets || []
+  const isAfsim = String(systemStatus?.sim_adapter || '') === 'afsim'
 
   const refresh = () => {
     fetch(`${API_BASE}/api/adapter/status`).then((r) => r.json()).then(setAdapterStatus).catch(() => {})
     fetch(`${API_BASE}/api/sensor/status`).then((r) => r.json()).then(setSensorStatus).catch(() => {})
-    fetch(`${API_BASE}/api/map/landmarks`).then((r) => r.json()).then((data) => setLandmarks(data.landmarks || [])).catch(() => {})
   }
 
   useEffect(() => {
@@ -2043,7 +2047,7 @@ function FleetWorkspace({ language, worldState, systemStatus }) {
   }, [])
 
   return (
-    <div className="workspace-body">
+    <div className="workspace-body fleet-workspace">
       <div className="ops-summary">
         <div>
           <strong>{t('协同态势', 'Collaborative Situation')}</strong>
@@ -2061,18 +2065,21 @@ function FleetWorkspace({ language, worldState, systemStatus }) {
       <div className="split-list">
         <div>
           <div className="mini-section-title">{t('编队节点', 'Fleet Nodes')}</div>
+          <p className="empty-copy">{isAfsim
+            ? t('位置：[北向偏移、东向偏移、负高度]，单位 km。前两项相对于场景原点；第三项为仿真高度取负，不代表距地高度。', 'Position: [north offset, east offset, negative altitude] in km. Horizontal offsets use the scene origin; altitude is not terrain clearance.')
+            : t('位置：[北、东、下]，单位 m；负的下向坐标表示向上。', 'Position: [north, east, down] in m; negative down points upward.')}</p>
           <div className="scroll-box">
             {robots.map(([id, data]) => (
               <div className="trace-row" key={id}>
                 <strong>{id}</strong>
-                <span>{statusText(data.status, language)} · {t('电量', 'Battery')} {Math.round(data.battery || 0)}% · [{formatVec(data.position)}]</span>
+                <span>{statusText(data.status, language)} · {t('电量', 'Battery')} {Math.round(data.battery || 0)}%{isAfsim ? t('（固定占位值）', ' (placeholder)') : ''} · {t('位置', 'Position')} [{formatVec(data.position)}] {isAfsim ? 'km' : 'm'}</span>
               </div>
             ))}
             {!robots.length && <p className="empty-copy">{t('暂无节点。', 'No nodes yet.')}</p>}
           </div>
         </div>
         <div>
-          <div className="mini-section-title">{t('地图语义', 'Map Semantics')}</div>
+          <div className="mini-section-title">{t('实时观测目标', 'Live Observed Targets')}</div>
           <div className="scroll-box semantic-list">
             {targets.map((target) => (
               <div className="semantic-row target" key={target.target_id || target.label}>
@@ -2081,14 +2088,7 @@ function FleetWorkspace({ language, worldState, systemStatus }) {
                 <span className="semantic-desc">[{formatVec(target.position)}]</span>
               </div>
             ))}
-            {landmarks.slice(0, 20).map((landmark) => (
-              <div className="semantic-row" key={landmark.name}>
-                <strong>{landmark.name}</strong>
-                <span className="semantic-coord">N {Number(landmark.n || 0).toFixed(0)} · E {Number(landmark.e || 0).toFixed(0)}</span>
-                <span className="semantic-desc">{landmark.desc}</span>
-              </div>
-            ))}
-            {!targets.length && !landmarks.length && <p className="empty-copy">{t('暂无目标或地标。', 'No targets or landmarks yet.')}</p>}
+            {!targets.length && <p className="empty-copy">{t('暂无实时观测目标。', 'No live observed targets yet.')}</p>}
           </div>
         </div>
       </div>
@@ -3011,6 +3011,7 @@ ${areaContext}` : text
   // back from the operator-visible transcript; a mission starts with the commander's
   // task report or with a new operator order, whichever is later.
   const seadMode = String(systemStatus?.sim_adapter || '') === 'afsim'
+  const { rightColPct, splitterProps } = usePanelResize()
   const [seadClearance, setSeadClearance] = useState({ requested: false, granted: false })
   useEffect(() => {
     if (!seadMode) return
@@ -3270,7 +3271,10 @@ ${areaContext}` : text
         onSetMode={handleSetMode}
       />
 
-      <main className="mission-main">
+      <main
+        className="mission-main"
+        style={{ '--left-share': (100 - rightColPct) + 'fr', '--right-share': rightColPct + 'fr' }}
+      >
         <MissionMap
           mockTask={worldState?.mock_task}
           uavs={uavs}
@@ -3340,7 +3344,9 @@ ${areaContext}` : text
           tracksWorkspaceOpen={rightPanelView === 'tracks'}
         />
 
-        <aside className="right-column">
+        <div className="panel-splitter" {...splitterProps} />
+
+        <aside className={'right-column' + (rightPanelView === 'agents' ? ' conversation-column' : '')}>
           <RightWorkspace
             activeView={rightPanelView}
             timeline={timeline}

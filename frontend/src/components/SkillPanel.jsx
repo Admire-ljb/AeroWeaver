@@ -5,6 +5,7 @@
  * capabilities, while advanced skills are task-level or compositional packages.
  */
 import { useState, useCallback, useEffect, useRef } from 'react'
+import { SKILL_NAMES_ZH, COMPOSITE_DESCRIPTION_ZH, skillReadingText } from '../skillPresentation'
 
 const DEFAULT_LANGUAGE = 'en'
 
@@ -518,6 +519,7 @@ function isPositionParam(key) {
 
 export function skillLabel(skill, language = DEFAULT_LANGUAGE) {
   const labels = language === 'zh' ? SKILL_LABELS_ZH : SKILL_LABELS
+  if (language === 'zh' && SKILL_NAMES_ZH[skill.name]) return SKILL_NAMES_ZH[skill.name]
   if (labels[skill.name]) return labels[skill.name]
   if (language === 'zh') return skill.name
   return String(skill.name || 'Skill')
@@ -547,7 +549,8 @@ function schemaEntriesFor(skill, params, language = DEFAULT_LANGUAGE) {
 
 export function skillDescription(skill, language = DEFAULT_LANGUAGE) {
   if (language === 'zh') {
-    return skill.description_zh || SKILL_DESCRIPTIONS_ZH[skill.name] || skill.description || skill.description_en || skill.name
+    if (skill.name === 'create_composite_skill') return COMPOSITE_DESCRIPTION_ZH
+    return skillReadingText(skill.description_zh || SKILL_DESCRIPTIONS_ZH[skill.name] || skill.description || skill.description_en || skill.name)
   }
   const fallback = skill.description || skill.name
   return skill.description_en
