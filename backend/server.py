@@ -1402,6 +1402,11 @@ def _start_telemetry_sync():
                         fleet = get_snapshot() if callable(get_snapshot) else {}
                         available = state.world_model.get_world_state().get("robots", {})
                         update = {"robots": {}}
+                        if sim_adapter == "afsim" and getattr(adapter, "sim_alive", lambda: False)():
+                            # Sensing and BDA precede tasking: keep the same authoritative
+                            # target snapshot available to both the briefing and the UI.
+                            from sead.runtime import _targets_snapshot
+                            update["targets"] = _targets_snapshot(adapter)
                         for robot_id, telemetry in fleet.items():
                             if robot_id not in available:
                                 continue
@@ -1419,6 +1424,7 @@ def _start_telemetry_sync():
                                 # platform is still in the simulation; other adapters leave both at the default.
                                 "role": str(telemetry.get("role") or ""),
                                 "alive": bool(telemetry.get("alive", True)),
+                                "platform_present": bool(telemetry.get("in_air", False)),
                             }
                         if update["robots"]:
                             state.world_model.update_world_state(update)
@@ -5202,7 +5208,7 @@ def _run_commander_input(message, display_message, interaction_mode, sid, task_a
                 role_summary = ", ".join(f"{count} {role}" for role, count in sorted(task.get("role_counts", {}).items()))
                 reply = (
                     f"Initialized {task['title']} in the existing Mock runtime. "
-                    f"Commander assigned {len(task['roles'])} body-bound local agents ({role_summary}); "
+                    f"AI Staff Assistant assigned {len(task['roles'])} body-bound local agents ({role_summary}); "
                     f"layout seed {task['seed']}; they will select skills from local observations "
                     f"and exchange directed peer messages. Task parser: {parser_source}."
                 )
@@ -5244,7 +5250,7 @@ def _run_commander_input(message, display_message, interaction_mode, sid, task_a
             _emit_uav_agent_reply(
                 commander_id,
                 sid,
-                result.get("reply", "Commander is ready."),
+                result.get("reply", "AI Staff Assistant is ready."),
                 intent="CHAT",
                 message=display_message,
             )
@@ -5344,7 +5350,7 @@ def _run_commander_input(message, display_message, interaction_mode, sid, task_a
         _emit_uav_agent_reply(
             commander_id,
             sid,
-            f"Commander failed to process the global task: {exc}",
+            f"AI Staff Assistant failed to process the global task: {exc}",
             intent="ERROR",
             message=display_message,
         )
@@ -5781,7 +5787,7 @@ def _execute_plan_from_chat(task, steps, sid, robot_id=None, reply_to="Operator"
     """Execute one UAV agent's physical plan without blocking other UAVs."""
     robot_id = normalize_robot_id(robot_id or state.current_robot)
     if robot_id == "COMMANDER":
-        reply = "COMMANDER has no physical control authority; assign the task to a UAV agent."
+        reply = "AI Staff Assistant has no physical control authority; assign the task to a UAV agent."
         _emit_execution_reply(robot_id, sid, reply, "DENIED", task, reply_to)
         return {"success": False, "moved_distance_m": 0.0, "summary": reply}
     mission_snapshot = state.mission_progress.snapshot()

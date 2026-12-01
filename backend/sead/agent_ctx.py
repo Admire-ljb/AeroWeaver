@@ -19,7 +19,7 @@ _CTX: dict[str, dict] = {}
 _MAX_TEXT = 4000  # keep raw LLM replies bounded
 
 _SEAD_SKILL_NAMES = {
-    "sead_recon_patrol", "sead_decoy_strike",
+    "sead_recon_patrol", "sead_aru_standby", "sead_decoy_strike",
     "sead_standoff_hold", "sead_await_clearance", "sead_strike",
 }
 

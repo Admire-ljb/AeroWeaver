@@ -1,0 +1,185 @@
+
+/* Independent UI v2: a single divider and consistent readable panels. */
+.mission-main { grid-template-columns: minmax(200px, var(--left-share, 50fr)) 10px minmax(300px, var(--right-share, 50fr)); column-gap: 0; }
+.mission-main > .mission-panel { border-right: 0; border-radius: 8px 0 0 8px; }
+.right-column { --reading-size: 16px; gap: 10px; overflow: hidden; scrollbar-gutter: auto; }
+.right-column > .workspace-panel { border-left: 0; border-radius: 0 8px 8px 0; flex: 1 1 0; min-height: 0; }
+.panel-splitter { width: 10px; align-self: stretch; background: #071d2e; border: 0; border-radius: 0; position: relative; }
+.panel-splitter::before { content: ''; position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: #355369; transform: translateX(-50%); }
+.panel-splitter::after { content: ''; position: absolute; left: 50%; top: 50%; width: 4px; height: 44px; border-radius: 4px; background: #698fa8; transform: translate(-50%, -50%); }
+.panel-splitter:hover::after, body.splitter-dragging .panel-splitter::after { background: #63b4ff; }
+.panel-splitter:focus-visible { outline: 2px solid #63b4ff; outline-offset: -2px; }
+.right-column .workspace-tabs { flex-shrink: 0; }
+.right-column .workspace-body { margin: 8px 12px 12px; }
+.right-column .ops-summary { flex-shrink: 0; flex-wrap: wrap; border: 0; border-bottom: 1px solid #29495f; border-radius: 0; background: transparent; padding: 7px 0 10px; }
+.right-column .ops-summary :is(strong,span,button) { font-size: var(--reading-size); line-height: 1.5; }
+.scroll-feed { position: relative; display: flex; flex: 1; min-height: 0; }
+.right-column .dialogue-list { overflow-y: scroll; overscroll-behavior: contain; scrollbar-gutter: stable; border: 0; border-radius: 0; padding: 4px 8px 16px 0; background: transparent; }
+.right-column .dialogue-row { grid-template-columns: 90px 74px minmax(0, 1fr); font-size: var(--reading-size); line-height: 1.62; }
+.feed-latest { position: absolute; bottom: 10px; right: 24px; padding: 7px 12px; border: 1px solid #68b4e3; border-radius: 18px; background: #103c5a; color: #fff; cursor: pointer; font-size: 16px; }
+.right-column :is(.dialogue-list,.agent-dialogue-workspace,.fleet-workspace,.sead-agents) { scrollbar-width: auto; scrollbar-color: #698fa8 #081d30; }
+.right-column :is(.dialogue-list,.agent-dialogue-workspace,.fleet-workspace,.sead-agents)::-webkit-scrollbar { width: 10px; }
+.right-column :is(.dialogue-list,.agent-dialogue-workspace,.fleet-workspace,.sead-agents)::-webkit-scrollbar-track { background: #081d30; }
+.right-column :is(.dialogue-list,.agent-dialogue-workspace,.fleet-workspace,.sead-agents)::-webkit-scrollbar-thumb { background: #698fa8; border-radius: 6px; border: 2px solid #081d30; }
+.right-column .agent-dialogue-workspace { flex: 1 1 0; overflow-y: scroll; overscroll-behavior: contain; scrollbar-gutter: stable; }
+.agent-dialogue-workspace > * { flex-shrink: 0; }
+.right-column .agent-message-list { flex: 0 0 auto; min-height: 0; max-height: none; overflow: visible; border: 0; padding: 0; }
+.right-column .agent-dialogue-workspace :is(p,span,strong,button,time,small,code) { font-size: var(--reading-size); line-height: 1.6; }
+.agent-message-meta { flex-wrap: wrap; }
+.agent-selector { flex-wrap: wrap; height: auto; }
+.right-column .comm-network-strip { display: flex; flex-wrap: wrap; border: 0; border-bottom: 1px solid #29495f; border-radius: 0; padding: 8px 0; }
+.right-column .comm-link-list { flex-wrap: wrap; max-height: none; }
+.right-column .comm-link { white-space: normal; }
+.agent-state-indicator.offline i { background: #8996a4; box-shadow: none; }
+.right-column .fleet-workspace { overflow-y: scroll; scrollbar-gutter: stable; }
+.fleet-workspace > * { flex-shrink: 0; }
+.right-column .fleet-workspace :is(span,strong,small,p,button,.mini-section-title) { font-size: var(--reading-size); line-height: 1.6; }
+.right-column .fleet-workspace .split-list { display: flex; flex-direction: column; flex: 0 0 auto; }
+.right-column .fleet-workspace .scroll-box { max-height: none; overflow: visible; }
+.right-column .fleet-workspace .status-grid { grid-template-columns: repeat(auto-fit, minmax(125px, 1fr)); }
+.fleet-workspace .fleet-node-row { grid-template-columns:62px minmax(0,1fr); gap:10px; align-items:center; min-height:45px; padding:9px 5px; }
+.fleet-workspace .fleet-node-row:last-child { border-bottom:1px solid transparent; }
+.fleet-workspace .fleet-node-row > strong { color:#9fc8e1; font-size:var(--reading-size); }
+.fleet-workspace .fleet-node-row .fleet-node-summary { display:flex; align-items:center; min-width:0; gap:0; white-space:nowrap; }
+.fleet-workspace .fleet-node-summary > span:first-child { flex-shrink:0; }
+.fleet-workspace .fleet-node-summary > span:nth-child(2) { flex-shrink:0; }
+.fleet-workspace .fleet-node-row .fleet-node-detail { min-width:0; overflow:hidden; text-overflow:ellipsis; overflow-wrap:normal; color:#b7cddd; }
+.fleet-workspace .fleet-node-terminal { border-left:3px solid #c69079; background:#1e2b36; }
+.fleet-workspace .fleet-node-terminal-status { color:#f2b89f; font-weight:600; }
+.fleet-workspace .target-state { color:#e8c987; white-space:nowrap; }
+.fleet-workspace .target-state.destroyed { color:#dca9a9; }
+.right-column .right-skill-panel { border: 0; margin: 0 12px 12px; border-radius: 0; }
+.right-column .right-skill-title { min-height: 38px; height: auto; flex-wrap: wrap; font-size: 16px; }
+.right-column .right-skill-title span { font-size: 16px; line-height: 1.5; }
+.right-column .skill-read-panel { padding: 0; }
+.skill-read-panel .sead-agents { height: 100%; min-height: 0; overflow-y: scroll; overscroll-behavior: contain; scrollbar-gutter: stable; padding: 10px 8px 10px 0; font-size: 16px; }
+.skill-read-panel .sead-agents > * { flex-shrink: 0; }
+.skill-read-panel .sead-agent-chips { position: static; }
+.skill-read-panel .sead-agents :is(h4,p,span,strong,small,code,button,pre,em,li) { font-size: 16px; line-height: 1.6; }
+.skill-read-panel .sead-copy { font-size: 16px !important; }
+.skill-read-panel .sead-skill-row { grid-template-columns: minmax(0,1fr) auto; }
+.skill-read-panel .sead-skill-row p { grid-column: 1 / -1; display: block; overflow: visible; white-space: normal; -webkit-line-clamp: unset; }
+.skill-read-panel .sead-agents code { overflow-wrap: anywhere; white-space: normal; }
+.skill-read-panel .sead-context-body pre { max-height: none; overflow: visible; white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (min-width: 1001px) {
+  .mission-main { overflow: hidden; }
+  .panel-splitter { display: block; }
+  .mission-main > .mission-panel, .right-column { min-height: 0; }
+}
+@media (max-width: 1000px) {
+  .mission-main { grid-template-columns: minmax(0, 1fr); gap: 12px; overflow: auto; }
+  .panel-splitter { display: none; }
+  .mission-main > .mission-panel { min-height: 620px; border-right: 1px solid #355369; border-radius: 8px; }
+  .right-column { min-height: 780px; overflow: visible; }
+  .right-column > .workspace-panel { flex: 1 1 620px; min-height: 620px; max-height: 900px; border-left: 1px solid #355369; border-radius: 8px; }
+}
+
+/* Communication reading: grouped display, no changes to dispatch or agent context. */
+.communication-feed { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.communication-toolbar, .communication-toolbar > div { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.communication-toolbar { justify-content: space-between; padding: 4px 0 8px; }
+.communication-toolbar button { color: #bdd8eb; background: #0b263d; border: 1px solid #36566e; border-radius: 5px; padding: 4px 9px; cursor: pointer; }
+.communication-toolbar button[aria-pressed="true"] { color: #071d2e; background: #7bc6ed; border-color: #7bc6ed; }
+.communication-group { border: 1px solid #32536b; border-radius: 7px; background: #071d30; min-width: 0; overflow: hidden; }
+.communication-group-heading { display: flex; align-items: center; gap: 8px; width: 100%; padding: 10px 12px; border: 0; color: #e6f3ff; background: #10304a; text-align: left; cursor: pointer; }
+.communication-group-heading strong { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.communication-count { white-space: nowrap; color: #b3d6ec; }
+.communication-preview { padding: 6px 12px 10px 32px; color: #adcbde; }
+.communication-preview p { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin: 4px 0 0; overflow-wrap: anywhere; }
+.communication-group-body { margin: 8px 10px 10px 20px; padding-left: 10px; border-left: 2px solid #3a657f; }
+.communication-group-body .agent-message { margin-bottom: 8px; }
+.communication-feed .agent-message p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.communication-feed .agent-message-meta { gap: 6px; }
+.communication-feed .agent-message-meta time { margin-left: auto; }
+.communication-toolbar button:focus-visible, .communication-group-heading:focus-visible { outline: 2px solid #7bc6ed; outline-offset: -2px; }
+
+/* Show only the currently hovered/focused UAV; tooltips never intercept the pointer. */
+.map-uav-callout.hover-preview { pointer-events: none; cursor: default; }
+.uav-marker:focus-visible { outline: 2px solid #e4f4ff; outline-offset: 5px; border-radius: 50%; }
+
+.skill-read-panel .sead-task { white-space: pre-wrap; }
+.skill-read-panel .sead-plan li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; }
+.skill-read-panel .skill-parameter-copy { flex-basis: 100%; margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; color: #bed5e6; }
+.skill-read-panel .sead-plan li.failed { border-left-color: #f18a8a; }
+.skill-read-panel .sead-plan li.failed em { color: #f18a8a; }
+.skill-read-panel .skill-original { border: 1px solid #355369; border-radius: 6px; padding: 12px; }
+.skill-read-panel .skill-original summary { cursor: pointer; font-size: 16px; color: #b8d8ef; }
+.skill-read-panel .skill-original pre { font-size: 16px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.skill-read-panel .sead-skill-row strong.sead { color: #f0c16b; }
+
+.skill-read-panel .skill-catalog-note { margin: 8px 0; color: #b4cddd; font-size: 16px; line-height: 1.6; }
+.skill-read-panel .skill-catalog-group { margin-top: 16px; }
+
+/* Aircraft silhouettes use role colour; marker hit areas and hover labels remain independent. */
+.aircraft-glyph { display:block; width:36px; height:36px; color:var(--uav-color, #b2d1e4); pointer-events:none; }
+.aircraft-glyph .aircraft-detail { fill:#082136; stroke:none; }
+.uav-marker.team-marker.aircraft-marker { width:40px; height:40px; border-radius:50%; }
+.aircraft-marker > .aircraft-glyph { filter:drop-shadow(0 1px 2px #000b); }
+.aircraft-marker:hover > .aircraft-glyph, .aircraft-marker.selected > .aircraft-glyph { filter:drop-shadow(0 0 4px var(--uav-color)); }
+.aircraft-marker.selected::after, .aircraft-marker.has-fpv::after { content:""; position:absolute; inset:-2px; border:1px dashed var(--uav-color); border-radius:50%; pointer-events:none; opacity:.8; }
+.aircraft-marker.virtual > .aircraft-glyph { opacity:.5; }
+.fleet-duty-legend .legend-aircraft { display:inline-block; width:25px; height:25px; flex-shrink:0; vertical-align:middle; }
+
+/* Independent skill groups retain their open state while snapshots refresh. */
+.skill-read-panel .skill-catalog-accordion { border:1px solid #355369; border-radius:7px; overflow:hidden; background:#091f32; }
+.skill-read-panel .skill-group-heading { margin:0; }
+.skill-read-panel .skill-group-heading button { display:flex; align-items:center; gap:10px; width:100%; padding:12px 14px; border:0; background:#10304a; color:#dceefa; font:inherit; font-weight:600; text-align:left; cursor:pointer; }
+.skill-read-panel .skill-group-heading button:hover { background:#173b57; }
+.skill-read-panel .skill-group-heading button:focus-visible { outline:2px solid #7bc6ed; outline-offset:-3px; }
+.skill-read-panel .skill-group-content { padding:10px 14px 14px; }
+.skill-read-panel .skill-group-content[hidden] { display:none; }
+.skill-read-panel .skill-choice-heading { display:flex; align-items:baseline; justify-content:space-between; flex-wrap:wrap; gap:8px 16px; margin-bottom:10px; }
+.skill-read-panel .skill-choice-heading h4 { margin:0; }
+
+/* Readable execution overview with observed per-aircraft execution states. */
+.commander-task-summary { background:#0a2236; border-color:#355369; }
+.commander-task-summary .commander-briefing-head { margin-bottom:14px; }
+.commander-task-summary .commander-briefing-head > div { gap:7px; }
+.commander-task-summary .commander-briefing-head strong { font-size:16px; line-height:1.65; }
+.task-summary-state { display:flex; justify-content:space-between; gap:12px; padding:10px 12px; background:#12334b; border-radius:6px; margin-bottom:18px; }
+.task-summary-state strong { color:#d8efff; }
+.task-summary-aircraft h4 { margin:0 0 6px; color:#e1edf6; font-size:16px; }
+.task-summary-note { color:#a3becf; margin:6px 0 12px; font-size:16px; line-height:1.6; }
+.task-summary-table-wrap { overflow-x:auto; }
+.task-summary-table-wrap table { border-collapse:collapse; width:100%; font-size:16px; }
+.task-summary-table-wrap th,.task-summary-table-wrap td { padding:10px 8px; text-align:left; border-bottom:1px solid #29465b; overflow-wrap:anywhere; }
+.task-summary-table-wrap thead th { color:#a4c6dc; font-weight:500; }
+.task-summary-table-wrap tbody th { white-space:nowrap; color:#e1edf6; }
+.execution-record-status { white-space:nowrap; color:#aec6d5; }
+.execution-record-status.running { color:#f0c16b; }
+.execution-record-status.done { color:#77d6ad; }
+.execution-record-status.failed { color:#f39d9d; }
+.commander-task-summary .commander-report { margin-top:16px; }
+
+/* Peer links take one row until opened; long lists scroll within their panel. */
+.right-column .comm-network-fold { display:block; padding:0; margin-top:10px; border:1px solid #355369; border-radius:7px; background:#0b263c; flex-shrink:0; }
+.comm-network-fold > summary { display:flex; align-items:center; gap:9px; padding:12px; cursor:pointer; list-style:none; }
+.comm-network-fold > summary::-webkit-details-marker { display:none; }
+.comm-network-fold > summary::marker { content:""; }
+.comm-network-fold > summary strong { flex:1; min-width:0; font-size:16px; line-height:1.5; overflow-wrap:anywhere; }
+.comm-network-fold > summary span { font-size:14px; }
+.comm-network-fold > summary:focus-visible { outline:2px solid #7bc6ed; outline-offset:-3px; border-radius:7px; }
+.comm-network-fold > summary:hover { background:#14344e; border-radius:7px; }
+.comm-network-fold .comm-network-chevron { transition:transform .12s ease; }
+.comm-network-fold[open] .comm-network-chevron { transform:rotate(90deg); }
+.comm-network-fold .comm-network-collapse { display:none; }
+.comm-network-fold[open] .comm-network-collapse { display:inline; }
+.comm-network-fold[open] .comm-network-expand { display:none; }
+.right-column .comm-network-fold .comm-link-list { max-height:180px; overflow-y:auto; overflow-x:hidden; padding:10px 12px; margin:0; border-top:1px solid #29495f; scrollbar-gutter:stable; overscroll-behavior:contain; }
+.comm-network-fold .comm-link-list:focus-visible { outline:2px solid #7bc6ed; outline-offset:-3px; }
+@media(prefers-reduced-motion:reduce){.comm-network-fold .comm-network-chevron { transition:none; }}
+
+/* Shared typography and header treatment for every disclosure in the Skill panel. */
+.skill-read-panel .skill-disclosure-panel { padding:0; border:1px solid #355369; border-radius:7px; overflow:hidden; background:#091f32; }
+.skill-read-panel :is(.skill-group-heading,.sead-context-header) { margin:0; }
+.skill-read-panel :is(.skill-group-heading button,.sead-context-header button,.skill-original > summary) { display:flex; align-items:center; gap:10px; width:100%; box-sizing:border-box; padding:12px 14px; margin:0; border:0; background:#10304a; color:#dceefa; font-family:inherit; font-size:var(--reading-size,16px); font-weight:600; line-height:1.6; text-align:left; cursor:pointer; list-style:none; }
+.skill-read-panel :is(.skill-group-heading button,.sead-context-header button,.skill-original > summary):hover { background:#173b57; }
+.skill-read-panel :is(.skill-group-heading button,.sead-context-header button,.skill-original > summary):focus-visible { outline:2px solid #7bc6ed; outline-offset:-3px; }
+.skill-read-panel :is(.skill-group-heading button,.sead-context-header button,.skill-original > summary) > span:first-child { flex-shrink:0; }
+.skill-read-panel .skill-original > summary::-webkit-details-marker { display:none; }
+.skill-read-panel .skill-original > summary::marker { content:""; }
+.skill-read-panel .skill-original[open] .skill-original-chevron { transform:rotate(90deg); }
+.skill-read-panel .skill-disclosure-content { padding:10px 14px 14px; }
+.skill-read-panel .skill-disclosure-content[hidden] { display:none; }
+
+.skill-read-panel .sead-selection > .sead-task { margin-bottom:14px; }

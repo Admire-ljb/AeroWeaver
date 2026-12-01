@@ -1,8 +1,8 @@
 """sead_skills.py
-SEAD（踹门）技能 —— 每个技能就是一棵行为树（sead/behavior_tree.py）。
+DEAD（摧毁敌方防空）技能 —— 每个技能就是一棵行为树（sead/behavior_tree.py）。
 
 在 AeroWeaver 里的位置：
-    Commander LLM 负责任务分解；每架无人机的 LLM 从“本机技能表”里选技能；
+    AI智能参谋/参谋LLM 负责任务分解；每架无人机的 LLM 从“本机技能表”里选技能；
     Executor 派发到这里；技能把技能参数翻译成行为树并驱动 AFSIM 适配器。
 
 技能表按机型裁剪（注册时按 sead_kinds 过滤），LLM 只看得到自己身体能做的：
@@ -27,10 +27,10 @@ def _adapter():
 
     adapter = get_adapter()
     if not isinstance(adapter, AfsimSeadAdapter):
-        raise RuntimeError("SEAD 技能只能在 AFSIM SEAD 适配器下执行")
+        raise RuntimeError("DEAD 技能只能在 AFSIM DEAD 适配器下执行")
     return adapter
 
-
+# 目标归一化：接受 R_S01 / s01 / SAM阵地1 / 监视雷达 等自然语言写法，返回规范节点编号；指挥官与每机 LLM 的目标解析共用
 def normalize_node(value) -> str | None:
     """Accept R_S01 / s01 / SAM阵地1 / 监视雷达 ... and return the canonical node id."""
     from sead import doctrine
@@ -106,7 +106,11 @@ class SeadSkill(Skill):
         # Console Skill panel: mark this skill as the agent's current activity.
         params = {k: v for k, v in ctx.output.items() if k in {"target"}}
         agent_ctx.record_execution(robot_id, skill=self.name, parameters=params, status="running")
-        ok = _run_tree(root, ctx)
+        try:
+            ok = _run_tree(root, ctx)
+        except Exception:
+            logger.exception("SEAD skill %s failed for %s", self.name, robot_id)
+            raise
         ctx.output["ok"] = ok
         if ok and "summary" not in ctx.output:
             ctx.output["summary"] = "行为树执行完成"
@@ -169,12 +173,41 @@ class SeadReconPatrol(SeadSkill):
         return _finish(result)
 
 
+class SeadAruStandby(SeadSkill):
+    name = "sead_aru_standby"
+    description = ("[反辐射无人机 AR-UAV] 前往本波公共机动中心的编队槽位；长机与僚机保持固定侧后方错位和高度分层，"
+                   "集结后沿同一盘旋航线协同待命。第一波完成集结后可接续撞击，第二波等待第一波任务终止。无需参数。")
+    input_schema = {}
+    output_schema = {"wave": "所属波次", "released": "是否已获波次放行", "summary": "结果摘要"}
+    sead_kinds = ("arm",)
+
+    def execute(self, input_data: dict) -> SkillResult:
+        adapter = _adapter()
+        robot_id = adapter.get_active_robot()
+        from sead import behavior_tree as bt
+        from sead import doctrine
+
+        wave = doctrine.AR_WAVE[robot_id]
+        ctx = bt.SeadContext(adapter, robot_id, self.name)
+        point = doctrine.ar_standoff(robot_id)
+        lead_id = doctrine.AR_WAVE_LEAD[wave]
+        role_text = "长机" if robot_id == lead_id else "僚机"
+        ctx.say(f"{robot_id}（AR-UAV/{role_text}）进入第 {wave} 波编队集结槽位 "
+                f"（{point[0]:.3f}N,{point[1]:.3f}E,{point[2]:.0f}m）；"
+                "同波共享机动中心与盘旋航线，保持错位和高度分层。")
+        result = self._execute_tree(robot_id, bt.build_aru_standby(ctx), ctx)
+        result.output["wave"] = wave
+        result.output["released"] = adapter.mission.ar_wave_released(robot_id)
+        return result
+
+
 class SeadDecoyStrike(SeadSkill):
     name = "sead_decoy_strike"
-    description = ("[反辐射自杀无人机] 突防到指定红方节点上空并撞击摧毁它；途中充当诱饵消耗敌方拦截弹。"
-                   "目标已被摧毁则本技能失败，需要重新选择目标。")
+    description = ("[反辐射无人机 AR-UAV] 对受领的雷达/雷达载体实施撞击；仅允许 "
+                   "R_S01/R_S02/R_F01/R_G01，必须有真实 ISR 几何航迹标记并完成独占认领。"
+                   "禁止攻击无雷达的 R_C01 指挥所，不得自行改换目标。")
     input_schema = {
-        "target": "必填。红方节点编号：R_S01 / R_S02 / R_F01 / R_C01 / R_G01。",
+        "target": "必填且必须与受领目标一致：R_S01 / R_S02 / R_F01 / R_G01。",
     }
     output_schema = {"target": "目标节点", "impact": "是否完成撞击", "summary": "结果摘要"}
     sead_kinds = ("arm",)
@@ -188,10 +221,20 @@ class SeadDecoyStrike(SeadSkill):
         ctx = bt.SeadContext(adapter, robot_id, self.name)
         ctx.output["target"] = target
         if not target:
-            return self._fail_fast(robot_id, ctx, time.time(), "没有可打击的目标编号")
-        ctx.say(f"{robot_id} 受领诱饵与打击任务：突防并撞击 {target}。")
+            return self._fail_fast(robot_id, ctx, time.time(), "没有受领的雷达目标；预备队保持待命")
+        from sead import doctrine
+        if not doctrine.target_allowed("arm", target):
+            return self._fail_fast(robot_id, ctx, time.time(),
+                                   f"{target} 不是雷达载体；AR-UAV 禁止攻击指挥所")
+        assigned = adapter.mission.arm_target(robot_id)
+        if target != assigned:
+            return self._fail_fast(robot_id, ctx, time.time(),
+                                   f"目标 {target} 与受领目标 {assigned or '无'} 不一致，禁止擅自改换")
+        ctx.say(f"{robot_id}（AR-UAV）受领反辐射撞击任务：目标 {target}；等待真实 ISR 标记。")
         result = self._execute_tree(robot_id, bt.build_arm_strike(ctx, target), ctx)
         result.output["impact"] = bool(result.success)
+        if not result.success and target not in adapter.mission.arm_impact:
+            adapter.mission.release_claim(target, robot_id)
         return result
 
 
@@ -244,7 +287,7 @@ class SeadStrike(SeadSkill):
     description = ("[炸弹卡车] 对指定红方节点发射滑翔弹（需已获清场许可，且目标在本机 40km 射程内，"
                    "技能会自动抵近到射程）。发射后进行毁伤评估，未命中自动补射，最多 4 发。")
     input_schema = {
-        "target": "必填。红方节点编号：R_S01 / R_S02 / R_F01 / R_C01 / R_G01。",
+        "target": "必填。仅限残余 SAM/指挥所：R_S01 / R_S02 / R_C01。",
     }
     output_schema = {"target": "目标节点", "destroyed": "目标是否确认摧毁", "summary": "结果摘要"}
     sead_kinds = ("striker",)
@@ -259,16 +302,19 @@ class SeadStrike(SeadSkill):
         ctx.output["target"] = target
         if not target:
             return self._fail_fast(robot_id, ctx, time.time(), "没有指定目标节点编号")
+        from sead import doctrine
+        if not doctrine.target_allowed("striker", target):
+            return self._fail_fast(robot_id, ctx, time.time(),
+                                   f"{target} 是 AR-UAV 雷达目标，不属于卡车残余 SAM/指挥所打击集合")
         if not adapter.mission.claim(target, robot_id):
             return self._fail_fast(robot_id, ctx, time.time(), f"{target} 已由友机认领，避免重复打击")
         ctx.say(f"{robot_id} 受领打击任务：对 {target} 发射滑翔弹。")
         result = self._execute_tree(robot_id, bt.build_striker_strike(ctx, target), ctx)
         result.output["destroyed"] = adapter.mission.target_destroyed(target)
-        if result.success:
-            adapter.mission.release_claim(target, robot_id)
+        adapter.mission.release_claim(target, robot_id)
         return result
 
 
 SEAD_SKILL_FACTORIES = [
-    SeadReconPatrol, SeadDecoyStrike, SeadStandoffHold, SeadAwaitClearance, SeadStrike,
+    SeadReconPatrol, SeadAruStandby, SeadDecoyStrike, SeadStandoffHold, SeadAwaitClearance, SeadStrike,
 ]

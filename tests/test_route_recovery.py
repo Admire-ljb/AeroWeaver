@@ -1,0 +1,307 @@
+import math
+import os
+import unittest
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
+
+import py_trees
+from py_trees.common import Status
+
+from adapters.afsim_adapter import AfsimSeadAdapter
+from sead import behavior_tree as bt
+from sead import doctrine
+from sead.mission import SeadMission
+from sead import runtime
+
+
+class RouteRecoveryTests(unittest.TestCase):
+    def setUp(self):
+        with patch.dict(os.environ, {"AEROWEAVER_AFSIM_RECORD": "0"}):
+            self.adapter = AfsimSeadAdapter()
+        self.adapter.mission.reset("route-test")
+        self.notifications = []
+        self.adapter.notify = self._notify
+        self.adapter._bridge.state.ingest({
+            "schema": "aei.afsim.kinematics.v1",
+            "seq": 1,
+            "sim_time_s": 100.0,
+            "entities": [{
+                "name": "B_AR-UAV3",
+                "platform_index": 8,
+                "side": "BLUE",
+                "lat_rad": math.radians(24.2),
+                "lon_rad": math.radians(120.95),
+                "alt_m": 2900.0,
+                "heading_rad": 0.0,
+                "velocity_ned_mps": [200.0, 150.0, 0.0],
+            }],
+        })
+        self.lease = {
+            "id": "cmd-route-13",
+            "seq": 13,
+            "mode": "WAYPOINT",
+            "params": {
+                "lat_rad": math.radians(24.5),
+                "lon_rad": math.radians(120.95),
+                "alt_m": 7000.0,
+                "speed_mps": 300.0,
+            },
+            "label": "2波待命空域",
+            "watch": {"stage": "watch", "recoveries": 0},
+            "last_ack": {},
+        }
+
+    def _notify(self, robot_id, text, kind, details=None):
+        self.notifications.append((robot_id, text, kind, details))
+
+    def test_diagnostic_contains_exact_altitude_speed_and_identity(self):
+        details = self.adapter._route_diagnostic(
+            "B_AR-UAV3", self.lease,
+            {"status": "REJECTED", "reason": "target_altitude_delta_exceeds_safety_envelope",
+             "command_id": "cmd-route-13", "seq": 13},
+            phase="renewal", action="继续观察")
+        self.assertEqual(details["current_altitude_m"], 2900.0)
+        self.assertEqual(details["target_altitude_m"], 7000.0)
+        self.assertEqual(details["altitude_delta_m"], 4100.0)
+        self.assertEqual(details["current_speed_mps"], 250.0)
+        self.assertEqual(details["speed_delta_mps"], 50.0)
+        self.assertEqual(details["sim_time_s"], 100.0)
+        self.assertEqual(details["command_seq"], 13)
+        self.assertEqual(details["verdict"], "route_rejected")
+        for text in ("当前高度=2900.0m", "目标高度=7000.0m", "高度差=4100.0m",
+                     "cmd-route-13", "序号=13", "T=100.0s"):
+            self.assertIn(text, details["message"])
+
+    def test_renewal_rejections_do_not_trigger_motion_recovery(self):
+        self.adapter._leases["B_AR-UAV3"] = self.lease
+        self.adapter._recover = Mock()
+        self.adapter._bridge.send_flight = Mock(return_value={"status": "ACCEPTED"})
+        ack = {"status": "REJECTED", "reason": "target_altitude_delta_exceeds_safety_envelope"}
+        for _ in range(2):
+            self.adapter._note_renewal("B_AR-UAV3", self.lease, ack)
+        self.adapter._recover.assert_not_called()
+        self.assertIn("B_AR-UAV3", self.adapter._leases)
+        self.assertFalse(self.adapter.unresponsive("UAV_4"))
+        self.assertEqual(self.adapter.route_error("UAV_4"), "")
+
+        self.adapter._note_renewal("B_AR-UAV3", self.lease, ack)
+        self.assertNotIn("B_AR-UAV3", self.adapter._leases)
+        self.assertEqual(self.lease["rejects"], 0)
+        self.assertFalse(self.adapter.unresponsive("UAV_4"))
+        self.assertIn("target_altitude_delta", self.adapter.route_error("UAV_4"))
+        self.assertEqual(self.adapter._bridge.send_flight.call_args.args[1], "RELEASE_ROUTE")
+        self.assertEqual(self.notifications[-1][2], "error")
+        self.assertEqual(self.notifications[-1][3]["phase"], "renewal")
+
+    def test_reissue_rejection_is_not_unresponsive(self):
+        self.adapter._leases["B_AR-UAV3"] = self.lease
+        self.adapter._bridge.send_flight = Mock(side_effect=[
+            {"status": "REJECTED", "reason": "target_altitude_delta_exceeds_safety_envelope"},
+            {"status": "ACCEPTED"},
+        ])
+        self.adapter._reissue("B_AR-UAV3", self.lease)
+        self.assertFalse(self.adapter.unresponsive("UAV_4"))
+        self.assertNotIn("B_AR-UAV3", self.adapter._leases)
+        self.assertIn("target_altitude_delta", self.adapter.route_error("UAV_4"))
+        self.assertEqual(self.notifications[-1][3]["phase"], "reissue")
+
+    def test_only_motion_exhaustion_sets_unresponsive(self):
+        self.adapter._leases["B_AR-UAV3"] = self.lease
+        self.adapter._bridge.send_flight = Mock(return_value={"status": "ACCEPTED"})
+        self.adapter._latch_unresponsive("B_AR-UAV3", self.lease, "飞机未转向目标")
+        self.assertTrue(self.adapter.unresponsive("UAV_4"))
+        details = self.notifications[-1][3]
+        self.assertEqual(details["verdict"], "route_unresponsive")
+        self.assertEqual(details["phase"], "watchdog")
+        self.assertIn("连续 3 次", self.notifications[-1][1])
+
+    def test_initial_rejection_cleans_local_lease(self):
+        self.adapter._bridge.send_flight = Mock(return_value={
+            "status": "REJECTED", "reason": "target_altitude_delta_exceeds_safety_envelope",
+        })
+        ack = self.adapter._set_lease(
+            "B_AR-UAV3", "WAYPOINT", self.lease["params"], label="2波待命空域",
+            spec=doctrine.ROSTER["UAV_4"], watch_goal=(24.5, 120.95))
+        self.assertEqual(ack["status"], "REJECTED")
+        self.assertNotIn("B_AR-UAV3", self.adapter._leases)
+        self.assertIn("高度差=4100.0m", self.adapter.route_error("UAV_4"))
+        self.adapter._bridge.send_flight.assert_called_once()  # no route was active, so no release
+
+    def test_notify_writes_right_log_text_and_metadata(self):
+        state = SimpleNamespace(push_log=Mock())
+        hooks = {"state": state, "agent_message": Mock()}
+        live = {"sid": "sid", "mission_id": "mission", "hooks": hooks}
+        details = {"intent": "sead_route_error", "verdict": "route_rejected",
+                   "current_altitude_m": 2900.0, "message": "not metadata"}
+        with patch.object(runtime, "_live", live):
+            runtime._notify("UAV_4", "高度差超限", "error", details=details)
+        args = state.push_log.call_args.args
+        self.assertEqual(args[0], "error")
+        self.assertIn("UAV_4", args[1])
+        self.assertIn("高度差超限", args[1])
+        metadata = args[2]
+        self.assertEqual(metadata["intent"], "sead_route_error")
+        self.assertEqual(metadata["current_altitude_m"], 2900.0)
+        self.assertNotIn("message", metadata)
+        hooks["agent_message"].assert_called_once()
+
+    def test_log_write_failure_does_not_hide_error_or_reach_chat(self):
+        state = SimpleNamespace(push_log=Mock(side_effect=RuntimeError("log unavailable")))
+        hooks = {"state": state, "agent_message": Mock()}
+        live = {"sid": "sid", "mission_id": "mission", "hooks": hooks}
+        with patch.object(runtime, "_live", live):
+            runtime._notify("UAV_4", "航路异常", "error")
+        hooks["agent_message"].assert_not_called()  # no misleading success or control action
+
+    def test_chat_render_failure_does_not_remove_structured_log(self):
+        state = SimpleNamespace(push_log=Mock())
+        hooks = {"state": state, "agent_message": Mock(side_effect=RuntimeError("render unavailable"))}
+        live = {"sid": "sid", "mission_id": "mission", "hooks": hooks}
+        with patch.object(runtime, "_live", live):
+            runtime._notify("UAV_4", "航路异常", "error")
+        state.push_log.assert_called_once()
+
+    def test_leg_cycler_checks_initial_ack(self):
+        adapter = SimpleNamespace(
+            mission=self.adapter.mission,
+            fly_to=Mock(return_value={"status": "REJECTED", "reason": "bad_altitude"}),
+            position_of=lambda robot_id: {"lat_deg": 24.2, "lon_deg": 120.95},
+            unresponsive=lambda robot_id: False,
+            route_error=lambda robot_id: "",
+            world=lambda: SimpleNamespace(sim_time_s=100.0),
+        )
+        ctx = bt.SeadContext(adapter, "UAV_4", "test")
+        cycler = bt.LegCycler(ctx, [(24.5, 120.95), (24.1, 120.95)], label="待机")
+        self.assertEqual(cycler.step(), Status.FAILURE)
+        self.assertIn("bad_altitude", ctx.message)
+
+    def test_standby_pattern_uses_position_and_heading(self):
+        # At the south end and flying south: the south endpoint must come first.
+        adapter = SimpleNamespace(
+            mission=self.adapter.mission,
+            position_of=lambda robot_id: {
+                "lat_deg": 24.3383, "lon_deg": 120.95, "heading_deg": 180.0,
+            },
+        )
+        ctx = bt.SeadContext(adapter, "UAV_4", "test")
+        root = bt.build_aru_standby(ctx)
+        self.assertIsInstance(root.children[-1], bt.WaveStationKeep)
+        self.assertIsInstance(root.children[-2], bt.FlyTo)
+        root.children[-1].on_enter()
+        lead_position = adapter.position_of("UAV_4")
+        expected = doctrine.cycle_from(
+            bt.standoff_pattern(doctrine.AR_WAVE_CENTRE[2], half_leg_km=doctrine.AR_FORMATION_LEG_KM), lead_position["lat_deg"],
+            lead_position["lon_deg"], lead_position["heading_deg"])
+        expected = [doctrine.ar_patrol_slot("UAV_4", point) for point in expected]
+        self.assertEqual(root.children[-1].cycler.points, expected)
+
+    def test_wave_slots_are_compact_and_deconflicted(self):
+        for robots in doctrine.AR_WAVES.values():
+            points = [doctrine.ar_standoff(robot) for robot in robots]
+            centre = doctrine.AR_WAVE_CENTRE[doctrine.AR_WAVE[robots[0]]]
+            for point in points:
+                self.assertLess(doctrine.distance_km(point[0], point[1], centre[0], centre[1]), 10.0)
+            for index, left in enumerate(points):
+                for right in points[index + 1:]:
+                    separation = doctrine.distance_km(left[0], left[1], right[0], right[1])
+                    self.assertGreater(separation, 5.0)
+                    self.assertGreaterEqual(abs(left[2] - right[2]), 500.0)
+
+    def test_wave_release_is_not_blocked_by_assembly(self):
+        self.adapter.mission.finish_arm_assignment("UAV_2")
+        self.adapter.mission.finish_arm_assignment("UAV_3")
+        self.assertTrue(self.adapter.mission.ar_wave_released("UAV_4"))
+        self.adapter.mission.reset("supervised-release")
+        adapter = SimpleNamespace(mission=self.adapter.mission,
+                                  alive=lambda robot_id: robot_id == "UAV_3")
+        runtime._release_wave2_when_wave1_terminal(adapter)
+        self.assertFalse(self.adapter.mission.ar_wave_released("UAV_4"))
+        adapter.alive = lambda robot_id: False
+        runtime._release_wave2_when_wave1_terminal(adapter)
+        self.assertTrue(self.adapter.mission.ar_wave_released("UAV_4"))
+
+    def test_ack_timeout_is_not_a_rejection_or_unresponsive(self):
+        self.adapter._leases["B_AR-UAV3"] = self.lease
+        self.adapter._bridge.send_flight = Mock(return_value={"status": "ACCEPTED"})
+        self.adapter._note_renewal("B_AR-UAV3", self.lease, {"status": "TIMEOUT", "reason": "ack_timeout"})
+        details = self.notifications[-1][3]
+        self.assertEqual(details["verdict"], "route_ack_timeout")
+        self.assertEqual(details["phase"], "renewal")
+        self.assertFalse(self.adapter.unresponsive("UAV_4"))
+        self.adapter._recover = Mock()
+        self.adapter._note_renewal("B_AR-UAV3", self.lease, {"status": "TIMEOUT"})
+        self.adapter._recover.assert_not_called()
+
+    def test_gone_platform_lease_is_not_renewed(self):
+        self.adapter._leases["B_AR-UAV3"] = self.lease
+        self.adapter._bridge.send_flight = Mock()
+        self.adapter._bridge.state.sim_time_s = 200.0
+        with patch.object(self.adapter._bridge.state, "entity", return_value=None):
+            self.adapter._watch_tick("B_AR-UAV3")
+        self.assertNotIn("B_AR-UAV3", self.adapter._leases)
+        self.adapter._bridge.send_flight.assert_not_called()
+        self.assertFalse(self.adapter.unresponsive("UAV_4"))
+        self.assertEqual(self.adapter.route_error("UAV_4"), "")
+
+    def test_wave_release_accelerates_before_terminal_attack(self):
+        self.adapter.mission.arm_targets["UAV_4"] = "R_G01"
+        self.adapter.mission._wave1_done.set()
+        position = {"lat_deg": 24.22, "lon_deg": 120.9, "alt_m": 7000.0,
+                    "heading_deg": 90.0, "velocity_ned_mps": [0.0, 180.0, 0.0]}
+        adapter = SimpleNamespace(
+            mission=self.adapter.mission,
+            position_of=lambda robot_id: position,
+            fly_to=Mock(return_value={"status": "ACCEPTED"}),
+            alive=lambda robot_id: True,
+            unresponsive=lambda robot_id: False,
+            route_error=lambda robot_id: "",
+            world=lambda: SimpleNamespace(sim_time_s=100.0),
+        )
+        ctx = bt.SeadContext(adapter, "UAV_4", "sead_aru_standby")
+        node = bt.WaveStationKeep(ctx)
+        node.on_enter()
+        self.assertEqual(node.update(), Status.RUNNING)
+        self.assertEqual(adapter.fly_to.call_args_list[0].args[4], 240.0)
+        position["velocity_ned_mps"] = [0.0, 235.0, 0.0]
+        self.assertEqual(node.update(), Status.SUCCESS)
+
+    def test_non_ar_fly_to_keeps_original_speed(self):
+        self.adapter._bridge.send_flight = Mock(return_value={"status": "ACCEPTED"})
+        fly_to = Mock(return_value={"status": "ACCEPTED"})
+        adapter = SimpleNamespace(
+            mission=self.adapter.mission,
+            position_of=lambda robot_id: {"lat_deg": 24.1, "lon_deg": 120.9, "alt_m": 5000.0},
+            fly_to=fly_to,
+            unresponsive=lambda robot_id: False,
+            route_error=lambda robot_id: "",
+            world=lambda: SimpleNamespace(sim_time_s=100.0),
+        )
+        ctx = bt.SeadContext(adapter, "UAV_8", "sead_await_clearance")
+        node = bt.FlyTo(ctx, 24.2, 121.0, alt_m=5000.0, arrive_km=1.0,
+                        timeout_s=30.0, label="truck")
+        node.initialise()
+        self.assertEqual(node.update(), Status.RUNNING)
+        self.assertEqual(fly_to.call_args.args[4], 190.0)
+
+    def test_new_route_clears_previous_command_error(self):
+        self.adapter._route_errors["B_AR-UAV3"] = {"message": "old failure"}
+        self.adapter._bridge.send_flight = Mock(return_value={"status": "ACCEPTED"})
+        self.adapter._set_lease(
+            "B_AR-UAV3", "WAYPOINT", self.lease["params"], label="new mission route",
+            spec=doctrine.ROSTER["UAV_4"], watch_goal=(24.5, 120.95))
+        self.assertEqual(self.adapter.route_error("UAV_4"), "")
+
+    def test_failed_tree_releases_its_route(self):
+        adapter = SimpleNamespace(release=Mock(), stop_watching=Mock())
+        ctx = SimpleNamespace(adapter=adapter, message="", robot_id="UAV_4")
+
+        class Fails(py_trees.behaviour.Behaviour):
+            def update(self):
+                return Status.FAILURE
+
+        self.assertFalse(bt.run_tree(Fails(name="failure"), ctx))
+        adapter.release.assert_called_once_with("UAV_4")
+
+
+if __name__ == "__main__":
+    unittest.main()

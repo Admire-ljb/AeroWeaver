@@ -1,0 +1,157 @@
+
+/* Mission context stays outside the map so it never hides aircraft or tools. */
+.map-panel { overflow-y: auto; }
+.map-panel > .panel-title-row { flex-shrink: 0; }
+.map-panel .map-stage { flex: 1 0 350px; }
+.mission-briefing { flex-shrink: 0; padding: 13px 18px 11px; background: #091f32; border-bottom: 1px solid #294b62; }
+.mission-briefing-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.mission-briefing-heading small { color: #8baabd; font-size: 10px; letter-spacing: 1px; }
+.mission-briefing-heading h3 { margin: 4px 0 0; font-size: 17px; line-height: 1.4; color: #f1f7fc; }
+.mission-state { border: 1px solid #476073; border-radius: 5px; padding: 5px 8px; color: #b9cad6; font-size: 11px; white-space: nowrap; }
+.mission-state.running { border-color: #377e72; color: #90dfc5; background: #102f33; }
+.mission-objectives { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 12px; }
+.mission-objectives p { margin: 0; padding-left: 9px; border-left: 2px solid; font-size: 12px; line-height: 1.65; color: #c5d5df; }
+.mission-objectives p.friendly { border-color: #55aaff; }
+.mission-objectives p.opposing { border-color: #ff626b; }
+.mission-objectives strong { display: block; margin-bottom: 2px; font-size: 12px; }
+.mission-objectives .friendly strong { color: #84baff; }
+.mission-objectives .opposing strong { color: #ff9399; }
+.mission-rule { margin: 9px 0 0; color: #a9bfcd; font-size: 11px; line-height: 1.6; }
+.mission-metrics { display: flex; flex-wrap: wrap; gap: 8px 20px; margin-top: 9px; padding-top: 8px; border-top: 1px solid #244156; color: #a8c0d1; font-size: 11px; }
+.mission-metrics span { display: inline-flex; align-items: baseline; gap: 7px; }
+.mission-metrics b { color: #eef8ff; font-size: 17px; font-variant-numeric: tabular-nums; }
+.team-roster { flex-shrink: 0; padding: 10px 16px 13px; background: #081d2e; border-top: 1px solid #294b62; }
+.team-roster-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px; margin-bottom: 9px; }
+.team-roster-heading > strong { font-size: 12px; color: #d9e7f0; }
+.team-roster-heading > small { font-size: 10px; color: #92acbd; }
+.team-roster-groups { display: flex; gap: 16px; flex-wrap: wrap; }
+.team-roster-group { flex: 1 1 220px; min-width: 0; }
+.team-group-title { display: flex; gap: 7px; align-items: center; margin-bottom: 7px; color: #bfd5e2; font-size: 11px; }
+.team-group-title > span { margin-left: auto; font-variant-numeric: tabular-nums; }
+.team-symbol { display: inline-block; width: 9px; height: 9px; border: 2px solid #b2d1e4; border-radius: 50%; flex-shrink: 0; }
+.team-symbol.friendly { border-color: #55aaff; }
+.team-symbol.opposing { border-color: #ff626b; border-radius: 2px; }
+.team-members { display: flex; flex-wrap: wrap; gap: 6px; }
+.team-member { flex: 1 1 75px; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; padding: 7px 9px; border: 1px solid #314a5b; border-radius: 5px; background: #10283b; color: #d9e7f0; cursor: pointer; font-family: inherit; }
+.team-member strong { font-size: 12px; }
+.team-member small { font-size: 11px; color: var(--team-color); }
+.team-member.selected, .team-member:hover, .team-member:focus-visible { border-color: var(--team-color); background: #19364b; outline-offset: 2px; }
+.map-uav-labels { position: absolute; inset: 0; pointer-events: none; z-index: 7; }
+.map-uav-labels svg { position: absolute; inset: 0; overflow: hidden; }
+.map-uav-labels line { stroke-width: 1; opacity: .75; }
+.map-uav-callout { position: absolute; display: flex; align-items: center; gap: 8px; box-sizing: border-box; padding: 5px 9px; border: 1px solid #426079; border-left: 3px solid var(--team-color); border-radius: 5px; background: rgba(6, 25, 41, .97); color: #eef8ff; text-align: left; font-family: inherit; cursor: pointer; pointer-events: auto; box-shadow: 0 3px 8px #0005; }
+.map-uav-callout span { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.map-uav-callout strong { font-size: 12px; line-height: 1; }
+.map-uav-callout small { font-size: 10px; line-height: 1.2; color: var(--team-color); white-space: nowrap; }
+.map-uav-callout.selected, .map-uav-callout:hover, .map-uav-callout:focus-visible { border-color: var(--team-color); background: #17364b; z-index: 1; outline-offset: 2px; }
+.uav-marker.team-marker { width: 22px; height: 22px; display: grid; place-items: center; }
+.team-marker .uav-dot { width: 18px; height: 18px; border-width: 2px; background: #0b2237; box-shadow: none; }
+.team-marker.opposing .uav-dot { border-radius: 3px; }
+.team-marker:hover .uav-dot, .team-marker.selected .uav-dot { box-shadow: 0 0 0 3px #ffffff44; }
+/* Fixed-roster fleet (AFSIM SEAD): role tag and shape inside the marker, duty legend, loss count. */
+.uav-role-tag { position: absolute; inset: 0; display: grid; place-items: center; font-size: 9px; line-height: 1; font-weight: 800; font-style: normal; color: var(--uav-color, #ffffff); pointer-events: none; }
+.team-marker.role-arm .uav-dot { border-radius: 3px; transform: rotate(45deg) scale(.82); }
+.team-marker.role-arm .uav-role-tag { transform: rotate(-45deg); }
+.team-marker.role-striker .uav-dot { border-radius: 3px; }
+.fleet-duty-legend { display: flex; flex-wrap: wrap; gap: 3px 14px; margin: 8px 0 0; font-size: 10px; line-height: 1.5; color: #92acbd; }
+.fleet-duty-legend > span { display: inline-flex; align-items: center; gap: 5px; }
+.fleet-duty-legend i { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+.uav-count-chip em { font-style: normal; color: #ff9aa2; margin-left: 4px; }
+@media (max-width: 760px) {
+  .mission-briefing { padding: 11px 12px; }
+  .mission-briefing-heading { align-items: flex-start; flex-wrap: wrap; }
+  .mission-objectives { gap: 10px; }
+  .team-roster { padding: 10px 12px; }
+  .map-panel .map-stage { flex-basis: 440px; }
+}
+
+.role-capabilities { flex-shrink: 0; background: #0a2032; border-bottom: 1px solid #294b62; padding: 10px 16px; }
+.role-capabilities summary { cursor: pointer; color: #e1edf6; font-size: 12px; font-weight: 700; }
+.role-capabilities summary small { color: #a3bacb; margin-left: 12px; font-size: 10px; font-weight: 400; display: inline-block; }
+.role-capability-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 10px; }
+.role-capability-grid article { border-top: 2px solid var(--team-color); background: #10283a; padding: 9px; border-radius: 4px; min-width: 0; }
+.role-capability-grid h4 { margin: 0 0 6px; font-size: 12px; color: var(--team-color); }
+.role-capability-grid strong { font-size: 12px; color: #eff7fd; }
+.role-capability-grid p { font-size: 11px; line-height: 1.65; color: #b8ccd9; margin: 6px 0; }
+.role-capability-grid code { display: block; font-size: 9px; color: #8eafc3; overflow-wrap: anywhere; line-height: 1.5; }
+.capability-shared { margin: 8px 0 0; font-size: 10px; color: #abc3d2; line-height: 1.65; }
+.capability-range-legend { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 7px; padding: 9px 16px; background: #0b2438; flex-shrink: 0; border-bottom: 1px solid #294b62; }
+.capability-range-legend strong { display: block; font-size: 11px; margin-bottom: 5px; }
+.capability-range-legend span { display: flex; align-items: center; gap: 6px; color: #b8d5e7; font-size: 11px; }
+.capability-range-legend small { flex-basis: 100%; color: #9db7ca; font-size: 10px; line-height: 1.55; }
+.capability-range-legend button { border: 1px solid #4f728b; border-radius: 4px; padding: 6px 9px; background: #15374d; color: #d4ebfa; font-family: inherit; font-size: 11px; cursor: pointer; }
+.range-key { width: 22px; height: 0; display: inline-block; border-top: 2px solid #abcde4; }
+.range-key.dashed { border-top-style: dashed; margin-left: 10px; }
+.capability-ranges { pointer-events: none; }
+.capability-ranges circle { vector-effect: non-scaling-stroke; }
+.sensing-range { stroke: currentColor; stroke-width: 1.6px; fill: currentColor; fill-opacity: .045; }
+.communication-range { stroke: #d5e8f8; stroke-width: 1.4px; stroke-dasharray: 7px 5px; fill: none; }
+@media (max-width: 760px) {
+ .role-capability-grid { grid-template-columns: 1fr; }
+ .role-capabilities summary small { margin: 6px 0 0; display: block; }
+}
+
+
+/* Readable capability explanations and independently controlled live boundaries. */
+.role-capabilities summary { font-size: 20px; line-height: 1.5; }
+.role-capabilities summary small { font-size: 15px; }
+.role-capability-grid h4 { font-size: 18px; line-height: 1.5; }
+.role-capability-grid strong { font-size: 18px; }
+.role-capability-grid p { font-size: 16px; line-height: 1.75; color: #d4e3ed; }
+.role-capability-grid code { font-size: 12px; line-height: 1.6; }
+.capability-shared { font-size: 16px; line-height: 1.8; color: #d0e0eb; margin-top: 12px; }
+.capability-range-legend strong { font-size: 17px; line-height: 1.5; }
+.capability-range-legend span { font-size: 14px; line-height: 1.6; }
+.capability-range-legend small { font-size: 14px; line-height: 1.7; color: #c3d6e4; }
+.capability-range-legend button { font-size: 14px; }
+.live-range-members { display: flex; flex-wrap: wrap; gap: 5px 18px; }
+.range-toggle-buttons { display: flex; flex-wrap: wrap; gap: 7px; }
+.range-key.leader { border-top: 3px solid #55aaff; }
+.range-key.pursuer { border-top: 1.5px solid #55aaff; }
+.sensing-range.leader { stroke-width: 3px; fill-opacity: .025; }
+.sensing-range.pursuer { stroke-width: 1.7px; fill-opacity: .035; }
+.range-center { fill: #55aaff; stroke: none; }
+
+/* SEAD agent console (Skill tab in afsim mode): fleet switcher + per-UAV skills/mission/context. */
+.sead-agents { display: flex; flex-direction: column; gap: 10px; padding: 10px 12px; height: 100%; overflow: auto; box-sizing: border-box; }
+.sead-agent-chips { display: flex; flex-wrap: wrap; gap: 6px; position: sticky; top: -10px; background: #06192a; padding: 6px 0; z-index: 1; }
+.sead-agent-chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border: 1px solid #426079; border-radius: 14px; background: #0b2237; color: #eef8ff; font-family: inherit; font-size: 11px; line-height: 1.4; cursor: pointer; }
+.sead-agent-chip:hover, .sead-agent-chip:focus-visible { border-color: var(--chip-color); }
+.sead-agent-chip.selected { border-color: var(--chip-color); background: #17364b; }
+.sead-agent-chip .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--chip-color); flex-shrink: 0; }
+.sead-agent-chip strong { font-size: 11px; }
+.sead-agent-chip span { color: #9db8ca; }
+.sead-agent-chip .run { width: 7px; height: 7px; border-radius: 50%; background: #4ade80; animation: seadAgentRun 1s infinite alternate; }
+@keyframes seadAgentRun { from { opacity: .3 } to { opacity: 1 } }
+.sead-agent-empty { padding: 24px 4px; color: #92acbd; font-size: 12px; }
+.sead-agent-section { border: 1px solid #24445c; border-radius: 6px; background: rgba(6, 25, 41, .55); padding: 8px 10px; }
+.sead-agent-section h4 { margin: 0 0 6px; font-size: 12px; font-weight: 600; color: #9cc4dc; }
+.sead-skill-rows { display: flex; flex-direction: column; }
+.sead-skill-row { display: grid; grid-template-columns: auto auto 1fr; gap: 4px 10px; align-items: baseline; padding: 5px 0; border-top: 1px solid #1d3450; }
+.sead-skill-row:first-child { border-top: 0; }
+.sead-skill-row code { font-size: 11px; color: #ffd98a; }
+.sead-skill-row code.sead { color: #4ade80; }
+.sead-skill-row small { font-size: 10px; color: #7f9fb4; white-space: nowrap; }
+.sead-skill-row p { margin: 0; font-size: 11px; line-height: 1.5; color: #c6d8e4; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.sead-agent-muted { margin: 4px 0 0; font-size: 11px; color: #92acbd; }
+.sead-selection .sead-task { margin: 0 0 6px; font-size: 11px; line-height: 1.6; color: #e3eef6; }
+.sead-selection .sead-meta { display: flex; align-items: center; gap: 10px; margin: 0 0 6px; }
+.sead-badge { display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: 10px; font-weight: 600; }
+.sead-badge.llm { background: #14351f; color: #4ade80; border: 1px solid #2c5a3a; }
+.sead-badge.fallback { background: #3a2a14; color: #fbbf24; border: 1px solid #5a452c; }
+.sead-plan { margin: 0; padding-left: 20px; }
+.sead-plan li { font-size: 11px; line-height: 1.8; color: #dcebf5; }
+.sead-plan li.running { color: #4ade80; }
+.sead-plan li.done { color: #9db8ca; }
+.sead-plan li em { font-style: normal; color: #4ade80; margin-left: 8px; font-size: 10px; }
+.sead-plan li small { margin-left: 8px; color: #8fb0c4; }
+.sead-plan li .sead-summary { display: block; color: #92acbd; }
+.sead-context-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.sead-context-header button { border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; padding: 0; }
+.sead-copy { border: 1px solid #426079 !important; border-radius: 4px; background: #0b2237 !important; color: #cfe4f2 !important; font-size: 10px !important; padding: 2px 8px !important; cursor: pointer; }
+.sead-copy:hover { border-color: #6f93ab !important; }
+.sead-context-body p { margin: 8px 0 4px; font-size: 11px; color: #9cc4dc; }
+.sead-context-body pre { margin: 0; padding: 8px; background: #081826; border: 1px solid #16334a; border-radius: 4px; font-size: 11px; line-height: 1.5; color: #cfe4f2; overflow: auto; max-height: 200px; white-space: pre-wrap; word-break: break-word; }
+
+.sead-zoom { margin-left: auto; border: 1px solid #426079; border-radius: 10px; background: #0b2237; color: #9db8ca; font-family: inherit; font-size: 10px; padding: 2px 8px; cursor: pointer; }
+.sead-zoom:hover { border-color: #6f93ab; color: #dcebF6; }

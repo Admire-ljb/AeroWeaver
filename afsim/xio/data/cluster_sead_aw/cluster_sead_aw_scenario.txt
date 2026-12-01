@@ -1,5 +1,5 @@
 # ****************************************************************************
-# 集群作战场景一：踹门（SEAD）AeroWeaver 指挥版 v0.1（cluster_sead_aw）
+# 集群作战场景一：DEAD（摧毁敌方防空）AeroWeaver 指挥版 v0.2（cluster_sead_aw 为历史路径）
 # 定位：LLM + 行为树多机协同的可行性验证场景。蓝方 8 机全部 FA_LGT P6DOF，
 #       由 AeroWeaver（指挥官自然语言 -> 任务分解 -> 技能选择 -> 行为树）
 #       经 aei_state_bridge -> aei_p6dof_control 插件外部受控。
@@ -9,13 +9,13 @@
 #   - 文件顶部全局脚本块原样保留（其中的 BDA 全局量在本版不被调用）。
 # 蓝方改动（相对 v1.4）：
 #   - 删除全部脚本时刻表（定时 Strike / SafetyCheck / ISR 轮询评估 /
-#     ARM 航路终点 execute Impact / ARM 超时自毁）——何时去哪、打谁、何时
+#     AR-UAV 航路终点 execute Impact / AR-UAV 超时自毁）——何时去哪、打谁、何时
 #     开火，全部由外部决策；
 #   - 每机只保留“默认待机航线”：无外部指令或指令租约失效时的安全兜底
 #     （起始点 -> 北向 ~40km -> 西南长段，远离敌区，等效返航）；
 #   - 提供供外部调用的脚本方法（插件脚本通道，动作类走仿真事件队列）：
 #       AwImpact(target)   反辐射无人机撞击指定节点（动作）
-#       AwFire(target)     炸弹卡车对指定节点发射滑翔弹（动作）
+#       AwFire(target)     重型战斗机对指定节点发射滑翔弹（动作）
 #       AwQuerySitrep()    ISR 查询红方节点存活状态（查询，同步返回）
 #       AwQueryStatus()    平台自查：类型 / 弹药（查询，同步返回）
 # 运行方式：必须配合 AeroWeaver 一键脚本 run_sead_aw.ps1；单独加载时仿真
@@ -81,22 +81,22 @@ end_script
 # ============================== 红方火控去重 ==============================
 # 目标当前是否有在途弹（占位未过期即视为在途，TTL=100s 覆盖实测最长交战）
 script bool TargetEngaged(string aName)
-   if (aName == "B_ARM1") { return (TIME_NOW < gEngArm1); }
-   if (aName == "B_ARM2") { return (TIME_NOW < gEngArm2); }
-   if (aName == "B_ARM3") { return (TIME_NOW < gEngArm3); }
-   if (aName == "B_ARM4") { return (TIME_NOW < gEngArm4); }
-   if (aName == "B_ARM5") { return (TIME_NOW < gEngArm5); }
+   if (aName == "B_AR-UAV1") { return (TIME_NOW < gEngArm1); }
+   if (aName == "B_AR-UAV2") { return (TIME_NOW < gEngArm2); }
+   if (aName == "B_AR-UAV3") { return (TIME_NOW < gEngArm3); }
+   if (aName == "B_AR-UAV4") { return (TIME_NOW < gEngArm4); }
+   if (aName == "B_AR-UAV5") { return (TIME_NOW < gEngArm5); }
    if (aName == "B_TRK1") { return (TIME_NOW < gEngTrk1); }
    if (aName == "B_TRK2") { return (TIME_NOW < gEngTrk2); }
    return false;
 end_script
 
 script void MarkEngaged(string aName)
-   if (aName == "B_ARM1") { gEngArm1 = TIME_NOW + gEngageTtlS; }
-   else if (aName == "B_ARM2") { gEngArm2 = TIME_NOW + gEngageTtlS; }
-   else if (aName == "B_ARM3") { gEngArm3 = TIME_NOW + gEngageTtlS; }
-   else if (aName == "B_ARM4") { gEngArm4 = TIME_NOW + gEngageTtlS; }
-   else if (aName == "B_ARM5") { gEngArm5 = TIME_NOW + gEngageTtlS; }
+   if (aName == "B_AR-UAV1") { gEngArm1 = TIME_NOW + gEngageTtlS; }
+   else if (aName == "B_AR-UAV2") { gEngArm2 = TIME_NOW + gEngageTtlS; }
+   else if (aName == "B_AR-UAV3") { gEngArm3 = TIME_NOW + gEngageTtlS; }
+   else if (aName == "B_AR-UAV4") { gEngArm4 = TIME_NOW + gEngageTtlS; }
+   else if (aName == "B_AR-UAV5") { gEngArm5 = TIME_NOW + gEngageTtlS; }
    else if (aName == "B_TRK1") { gEngTrk1 = TIME_NOW + gEngageTtlS; }
    else if (aName == "B_TRK2") { gEngTrk2 = TIME_NOW + gEngageTtlS; }
 end_script
@@ -468,8 +468,8 @@ end_script
 end_platform
 
 # ============================== 蓝方平台（AeroWeaver 外部受控版）==============================
-# 编成 1-5-2：B_ISR1 侦察机 / B_ARM1..5 反辐射无人机 / B_TRK1..2 炸弹卡车。
-# AeroWeaver 机器人编号映射：UAV_1=ISR，UAV_2..6=ARM1..5，UAV_7..8=TRK1..2。
+# 编成 1-5-2：B_ISR1 侦察机 / B_AR-UAV1..5 AR-UAV（B_AR-UAV 为兼容键）/ B_TRK1..2 重型战斗机。
+# AeroWeaver 编号：UAV_1=ISR，UAV_2..6=AR-UAV，UAV_7..8=TRK1..2。
 
 # --- 侦察无人机（1）：低 RCS + P6DOF + 90km 几何传感器（态势感知来源）---
 platform_type SEAD_ISR WSF_PLATFORM
@@ -530,70 +530,78 @@ platform_type SEAD_ARM_DRONE WSF_PLATFORM
    script string AwQueryStatus()
       return "kind=arm";
    end_script
-   # 动作：撞击指定节点。目标已毁则按“目标消失”退出（与 v1.4 的 ARM_ABORT 同义）。
+   # 动作：AR-UAV 撞击雷达载体。R_C01 无雷达，脚本层也必须拒绝；
+   # 命中 SAM 阵地会摧毁整个平台（不是单独的雷达部件毁伤模型）。
    script void AwImpact(string aTarget)
+      if ((aTarget != "R_S01") && (aTarget != "R_S02")
+          && (aTarget != "R_F01") && (aTarget != "R_G01"))
+      {
+         writeln("AR_UAV_ABORT t=", TIME_NOW, " drone=", Name(),
+                 " target=", aTarget, " reason=target_not_radar_carrier by=aeroweaver");
+         return;
+      }
       WsfPlatform t = WsfSimulation.FindPlatform(aTarget);
       if (t.IsValid() && (t.DamageFactor() < 0.5))
       {
-         writeln("ARM_IMPACT t=", TIME_NOW, " drone=", Name(),
+         writeln("AR_UAV_IMPACT t=", TIME_NOW, " drone=", Name(),
                  " target=", aTarget, " by=aeroweaver");
          WsfSimulation.DeletePlatform(aTarget);
       }
       else
       {
-         writeln("ARM_ABORT t=", TIME_NOW, " drone=", Name(),
+         writeln("AR_UAV_ABORT t=", TIME_NOW, " drone=", Name(),
                  " reason=target_down(", aTarget, ") by=aeroweaver");
       }
       WsfSimulation.DeletePlatform(Name());
    end_script
 end_platform_type
 
-platform B_ARM1 SEAD_ARM_DRONE
+platform B_AR-UAV1 SEAD_ARM_DRONE
    icon ucav
    route
       position 24:21:10.000n 120:56:00.000e altitude 3500 m speed 180 m/s
-      position 24:50:10.000n 120:56:00.000e altitude 3500 m
-      position 24:24:10.000n 119:52:00.000e altitude 3500 m
+      position 24:22:00.000n 121:02:00.000e altitude 3500 m
+      position 24:20:00.000n 120:58:00.000e altitude 3500 m
    end_route
 end_platform
 
-platform B_ARM2 SEAD_ARM_DRONE
+platform B_AR-UAV2 SEAD_ARM_DRONE
    icon ucav
    route
       position 24:20:30.000n 120:56:00.000e altitude 3500 m speed 180 m/s
-      position 24:49:30.000n 120:56:00.000e altitude 3500 m
-      position 24:23:30.000n 119:52:00.000e altitude 3500 m
+      position 24:21:30.000n 121:02:00.000e altitude 4000 m
+      position 24:19:30.000n 120:58:00.000e altitude 4000 m
    end_route
 end_platform
 
-platform B_ARM3 SEAD_ARM_DRONE
+platform B_AR-UAV3 SEAD_ARM_DRONE
    icon ucav
    route
       position 24:19:50.000n 120:56:00.000e altitude 3500 m speed 180 m/s
-      position 24:48:50.000n 120:56:00.000e altitude 3500 m
-      position 24:22:50.000n 119:52:00.000e altitude 3500 m
+      position 24:20:50.000n 121:02:00.000e altitude 3500 m
+      position 24:18:50.000n 120:58:00.000e altitude 3500 m
    end_route
 end_platform
 
-platform B_ARM4 SEAD_ARM_DRONE
+platform B_AR-UAV4 SEAD_ARM_DRONE
    icon ucav
    route
       position 24:20:10.000n 121:00:00.000e altitude 3500 m speed 180 m/s
-      position 24:49:10.000n 121:00:00.000e altitude 3500 m
-      position 24:23:10.000n 119:56:00.000e altitude 3500 m
+      position 24:20:40.000n 121:02:00.000e altitude 4000 m
+      position 24:19:10.000n 120:58:00.000e altitude 4000 m
    end_route
 end_platform
 
-platform B_ARM5 SEAD_ARM_DRONE
+platform B_AR-UAV5 SEAD_ARM_DRONE
    icon ucav
    route
       position 24:21:40.000n 121:00:00.000e altitude 3500 m speed 180 m/s
-      position 24:50:40.000n 121:00:00.000e altitude 3500 m
-      position 24:24:40.000n 119:56:00.000e altitude 3500 m
+      position 24:21:10.000n 121:02:00.000e altitude 4500 m
+      position 24:19:40.000n 120:58:00.000e altitude 4500 m
    end_route
 end_platform
 
-# --- 炸弹卡车（2）：P6DOF + 8 枚滑翔弹，发射动作由外部触发 ---
+# --- 重型战斗机（2）：P6DOF + 8 枚滑翔弹，发射动作由外部触发 ---
 platform_type SEAD_STRIKER WSF_PLATFORM
    side blue
    spatial_domain air
@@ -639,6 +647,18 @@ platform_type SEAD_STRIKER WSF_PLATFORM
    # 动作：对指定节点发射 1 枚滑翔弹（沿用 v1.4 的 Fire(track) 三重校验：
    # 目标存活 + 本机航迹存在 + 距离 <40km）。结果以 WEAPON_FIRED 事件为准。
    script void AwFire(string aTarget)
+      if ((aTarget != "R_S01") && (aTarget != "R_S02") && (aTarget != "R_C01"))
+      {
+         writeln("AW_FIRE_SKIP t=", TIME_NOW, " shooter=", Name(),
+                 " target=", aTarget, " reason=not_residual_sam_or_command_post");
+         return;
+      }
+      if (WeaponEntry(0).QuantityRemaining() <= 0)
+      {
+         writeln("AW_FIRE_SKIP t=", TIME_NOW, " shooter=", Name(),
+                 " target=", aTarget, " reason=no_ammo");
+         return;
+      }
       WsfPlatform t = WsfSimulation.FindPlatform(aTarget);
       if (!t.IsValid() || (t.DamageFactor() > 0.5))
       {

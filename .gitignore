@@ -8,11 +8,18 @@ build/
 venv/
 .venv/
 .env
-# afsim_aei branch: ship the built UI so collaborators do not need Node to run
-!frontend/dist/
 
-# Node
+# Keep the reviewed, self-contained AFSIM integration data, not AFSIM itself.
+!afsim/
+!afsim/xio/
+!afsim/xio/data/
+!afsim/xio/data/cluster_sead_aw/
+!afsim/xio/data/p6dof_types/
+
+# Node: both the original and UI v2 production builds ship with this branch.
 node_modules/
+!frontend/dist/
+!frontend-v2/dist/
 
 # IDE
 .idea/
@@ -28,7 +35,7 @@ Thumbs.db
 PX4-Autopilot/
 Micro-XRCE-DDS-Agent/
 
-# Logs & temp
+# Logs, generated results and temporary files
 *.log
 .pytest_cache/
 .pytest-*/
@@ -36,26 +43,23 @@ Micro-XRCE-DDS-Agent/
 results/
 experiments/**/tmp*/
 data/
-# afsim_aei branch: ship the SEAD scenario tree; the generic  pattern
-# above would otherwise exclude afsim/xio/data/ entirely
-!afsim/
-!afsim/xio/
-!afsim/xio/data/
 doctor/memory/backups/
 *.bak
 *.bak2
 *.bak3
 logs/
+*.evt
 
-# Runtime LLM config with API keys
+# Runtime LLM configuration with credentials
 .aeroweaver_llm_config.json
 .aeroweaver_fleet.json
 
-# Local development outputs
+# Local development and generated memory/profile output
 .venv*/
 Users/
-
-# Generated runtime memory/profile outputs
 backend/robot_profile/MEMORY.md
 backend/robot_profile/SKILLS.md
 backend/memory/vector_cache.json
+
+# Personal operator notes are not part of the public integration release.
+AeroWeaver启动命令.txt

@@ -196,6 +196,7 @@ class BridgeState:
                         "alt_m": float(track.get("alt_m") or 0.0),
                         "target_index": int(track.get("target_platform_index") or 0),
                         "update_time_s": float(track.get("update_time_s") or 0.0),
+                        "sim_time_s": float(message.get("sim_time_s") or 0.0),
                         "quality": float(track.get("track_quality") or 0.0),
                     }
                     for track in (message.get("radar_tracks") or [])

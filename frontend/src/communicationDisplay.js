@@ -2,7 +2,8 @@
 export function localizeCommunication(text, language) {
   const raw = String(text || '')
   if (language !== 'zh') return raw
-  return raw.replace(
+  const productTerms = raw.replace(/炸弹卡车|卡车/g, '重型战斗机')
+  return productTerms.replace(
     /Shared decision-round movement budget:\s*([\d.]+)\s*m\.\s*Propose a translational path with this aggregate distance unless the subtask is already complete or safety requires holding; the runtime will enforce the same budget for every moving UAV\./g,
     (_, amount) => '本轮统一移动距离预算：' + amount + ' 米。请按这一总距离规划移动路径；如果子任务已完成或出于安全需要保持原位，则可不移动。运行时将对每架移动中的无人机应用相同的距离预算。'
   )

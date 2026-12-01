@@ -8,16 +8,16 @@ const ROLES = {
   deposit_red: ['红色接收者', 'Red deposit'], deposit_blue: ['蓝色接收者', 'Blue deposit'],
   informed: ['知情者', 'Informed'], adversary: ['对手', 'Adversary'],
   // Fixed-roster fleet (AFSIM SEAD); the roles come from the adapter, not from a mock task.
-  isr: ['侦察机', 'ISR'], arm: ['反辐射无人机', 'ARM drone'], striker: ['炸弹卡车', 'Bomb truck'],
+  isr: ['侦察机', 'ISR'], arm: ['反辐射无人机', 'AR-UAV'], striker: ['重型战斗机', 'Heavy fighter'],
 }
 export const TEAM_COLORS = { friendly: '#55aaff', opposing: '#ff626b', neutral: '#b2d1e4' }
 // Fleet roles: marker/label colour, tag inside the marker, and the duty shown to the operator.
 export const ROLE_COLORS = { isr: '#4ade80', arm: '#fbbf24', striker: '#c084fc' }
-export const ROLE_TAGS = { isr: '侦', arm: '反', striker: '卡' }
+export const ROLE_TAGS = { isr: '侦', arm: '反', striker: '重' }
 export const ROLE_DUTIES = {
   isr: ['前出侦察、态势感知、毁伤评估', 'Reconnaissance, situational awareness, damage assessment'],
-  arm: ['诱饵消耗敌拦截弹，撞击指定节点', 'Decoy that drains interceptors, then strikes its node'],
-  striker: ['防区外待机，清场后打击剩余节点', 'Holds outside the SAM ring, strikes after clearance'],
+  arm: ['分两波撞击雷达目标 R_S01/R_S02/R_F01/R_G01；无撞击任务的预备机保持待机', 'Two waves strike radar targets R_S01/R_S02/R_F01/R_G01; reserves without a strike assignment keep holding'],
+  striker: ['防区外待机，获人工清场许可后打击残余地空导弹与指挥所', 'Holds outside the SAM ring; strikes residual SAMs and the command post only after human clearance'],
 }
 export const isFleetRole = (role) => Boolean(ROLE_COLORS[role])
 export function roleLabel(role, language) {

@@ -7,7 +7,7 @@ import { layoutUavLabels, markerColor, roleLabel, teamFor } from '../missionPres
 const GLIDE_TAU_MS = 120
 const SNAP_JUMP_PX = 200
 
-export default function MapUavLabels({ uavs, task, language, viewport, mapSize, selectedUavId }) {
+export default function MapUavLabels({ uavs, task, language, viewport, mapSize, selectedUavId, onSelectUav }) {
   const previousRef = useRef(null)
   // Sticky placement: remember the last layout together with the viewport it was
   // made in, so the next layout prefers each label's previous spot (and carries
@@ -111,15 +111,15 @@ export default function MapUavLabels({ uavs, task, language, viewport, mapSize, 
       const color = markerColor(task, uav.role)
       const side = team === 'friendly' ? (zh ? '蓝方' : 'Blue')
         : team === 'opposing' ? (zh ? '红方' : 'Red') : ''
-      return <div role="tooltip" id={'map-uav-tooltip-' + uav.id} key={uav.id}
+      return <button type="button" key={uav.id}
         ref={(node) => { if (node) boxRef.current.set(uav.id, node); else boxRef.current.delete(uav.id) }}
-        className={'map-uav-callout hover-preview ' + team + (selectedUavId === uav.id ? ' selected' : '')}
+        className={'map-uav-callout ' + team + (selectedUavId === uav.id ? ' selected' : '')}
         style={{ left: 0, top: 0, width, height, '--team-color': color }}
         aria-label={[uav.id, side, roleLabel(uav.role, language)].filter(Boolean).join(' · ')}
-        >
+        aria-pressed={selectedUavId === uav.id} onClick={() => onSelectUav(uav)}>
         <i className={'team-symbol ' + team} style={{ borderColor: color }} />
         <span><strong>{uav.id}</strong><small>{[side, roleLabel(uav.role, language)].filter(Boolean).join(' · ')}</small></span>
-      </div>
+      </button>
     })}
   </div>
 }

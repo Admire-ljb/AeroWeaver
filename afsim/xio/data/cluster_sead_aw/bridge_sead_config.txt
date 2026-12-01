@@ -4,19 +4,19 @@
 platform_name B_ISR1
 // Additional externally controlled platforms (SEAD extension; the A5 baseline
 // config has no such lines and keeps its single-platform behaviour).
-control_platform B_ARM1
-control_platform B_ARM2
-control_platform B_ARM3
-control_platform B_ARM4
-control_platform B_ARM5
+control_platform B_AR-UAV1
+control_platform B_AR-UAV2
+control_platform B_AR-UAV3
+control_platform B_AR-UAV4
+control_platform B_AR-UAV5
 control_platform B_TRK1
 control_platform B_TRK2
 entity_map B_ISR1 1 BLUE
-entity_map B_ARM1 2 BLUE
-entity_map B_ARM2 3 BLUE
-entity_map B_ARM3 4 BLUE
-entity_map B_ARM4 5 BLUE
-entity_map B_ARM5 6 BLUE
+entity_map B_AR-UAV1 2 BLUE
+entity_map B_AR-UAV2 3 BLUE
+entity_map B_AR-UAV3 4 BLUE
+entity_map B_AR-UAV4 5 BLUE
+entity_map B_AR-UAV5 6 BLUE
 entity_map B_TRK1 7 BLUE
 entity_map B_TRK2 8 BLUE
 entity_map R_G01 11 RED

@@ -77,14 +77,14 @@ export function useSocket() {
       const now = Date.now()
       setLogs(prev => {
         const next = [...prev, { ts: now, level: 'warn', msg: '控制链路中断，正在自动重连...' }]
-        return next.length > 2000 ? next.slice(-2000) : next
+        return next.length > 300 ? next.slice(-300) : next
       })
     })
     socket.io.on('reconnect', () => {
       const now = Date.now()
       setLogs(prev => {
         const next = [...prev, { ts: now, level: 'success', msg: '控制链路已恢复。' }]
-        return next.length > 2000 ? next.slice(-2000) : next
+        return next.length > 300 ? next.slice(-300) : next
       })
     })
 
@@ -103,7 +103,7 @@ export function useSocket() {
         ])
         setLogs(prev => {
           const next = [...prev, { ts: now, level: 'error', msg: error }]
-          return next.length > 2000 ? next.slice(-2000) : next
+          return next.length > 300 ? next.slice(-300) : next
         })
       }
     })
@@ -138,13 +138,13 @@ export function useSocket() {
       const messages = Array.isArray(data?.messages)
         ? data.messages.filter(message => message?.id && message?.robot_id)
         : []
-      setAgentMessages(messages.slice(-2000))
+      setAgentMessages(messages.slice(-500))
     })
     socket.on('uav_agent_message', (data) => {
       if (!data?.id || !data?.robot_id) return
       setAgentMessages(prev => {
         if (prev.some(message => message.id === data.id)) return prev
-        return [...prev, data].slice(-2000)
+        return [...prev, data].slice(-500)
       })
     })
     socket.on('ai_chat_reply', (data) => {
@@ -156,7 +156,7 @@ export function useSocket() {
         ])
         setLogs(prev => {
           const next = [...prev, { ts: now, level: data.intent === 'RESULT' ? 'warn' : 'info', msg: data.reply }]
-          return next.length > 2000 ? next.slice(-2000) : next
+          return next.length > 300 ? next.slice(-300) : next
         })
       } else if (data?.ok === false) {
         const now = Date.now()
@@ -167,7 +167,7 @@ export function useSocket() {
         ])
         setLogs(prev => {
           const next = [...prev, { ts: now, level: 'error', msg: error }]
-          return next.length > 2000 ? next.slice(-2000) : next
+          return next.length > 300 ? next.slice(-300) : next
         })
       }
     })
@@ -188,7 +188,7 @@ export function useSocket() {
       if (isRobotSelectionLog(entry)) return
       setLogs(prev => {
         const next = [...prev, entry]
-        return next.length > 2000 ? next.slice(-2000) : next
+        return next.length > 300 ? next.slice(-300) : next
       })
     })
 
@@ -241,7 +241,7 @@ export function useSocket() {
       setAiStream({ text: '', done: true }) // Reset stream.
       setLogs(prev => {
         const next = [...prev, { ts: now, level: 'user', msg: `Mission input: ${task}` }]
-        return next.length > 2000 ? next.slice(-2000) : next
+        return next.length > 300 ? next.slice(-300) : next
       })
       socketRef.current.emit('ai_task', { task, use_tools: useTools })
     }
@@ -281,13 +281,13 @@ export function useSocket() {
       setChatHistory(prev => [...prev, { role: 'user', content: displayMessage, mode: interactionMode, robot_id: robotId, ts: now }])
       setLogs(prev => {
         const next = [...prev, { ts: now, level: 'user', msg: displayMessage }]
-        return next.length > 2000 ? next.slice(-2000) : next
+        return next.length > 300 ? next.slice(-300) : next
       })
       if (!socket.connected) {
         socket.connect()
         setLogs(prev => {
           const next = [...prev, { ts: Date.now(), level: 'warn', msg: '链路恢复中，消息已进入发送队列。' }]
-          return next.length > 2000 ? next.slice(-2000) : next
+          return next.length > 300 ? next.slice(-300) : next
         })
       }
       socket.emit('ai_chat', {

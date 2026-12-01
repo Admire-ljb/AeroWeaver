@@ -52,7 +52,7 @@ def _commander_prompt(robot_states: dict, force_mission: bool, domain_brief: str
         if force_mission
         else "Decide whether the input is a conversation/question or an executable global mission."
     )
-    prompt = f"""You are COMMANDER, the central coordinator of AeroWeaver.
+    prompt = f"""You are the AI STAFF ASSISTANT, the central coordinator of AeroWeaver.
 You have no physical body, no skill runtime, and no authority to control a UAV.
 You may initialize the pre-mission scene and assign goals, constraints, and peers only.
 After assignment, each UAV independently observes, plans, and dispatches skills to its own body.
@@ -451,7 +451,7 @@ def _normalize_mission(parsed: dict, task: str, robot_states: dict, task_area=No
         })
 
     description = str(parsed.get("description") or task).strip()
-    summary = str(parsed.get("summary") or "Commander distributed the global mission across all active UAVs.")
+    summary = str(parsed.get("summary") or "AI Staff Assistant distributed the global mission across all active UAVs.")
     operator_report = str(parsed.get("operator_report") or "").strip()
     if pursuit_spec:
         distribution = ", ".join(
@@ -545,14 +545,14 @@ def handle_global_input(
     if conversation_only or (
         parsed.get("type") == "chat" and not force_mission
     ):
-        reply = str(parsed.get("reply") or raw or "Commander is ready.").strip()
+        reply = str(parsed.get("reply") or raw or "AI Staff Assistant is ready.").strip()
         return {"type": "chat", "reply": reply, "assignments": []}
     return _normalize_mission(parsed, user_input, robot_states, task_area=task_area)
 
 
 def build_progress_report(mission_snapshot: dict, llm_client, phase: str) -> str:
     """Turn structured mission telemetry into a concise operator-facing briefing."""
-    prompt = """You are AeroWeaver COMMANDER reporting mission progress to an operator.
+    prompt = """You are the AeroWeaver AI Staff Assistant reporting mission progress to an operator.
 Use the same language as the mission description. Report only operationally meaningful facts:
 - current task and strategy;
 - UAV spatial distribution and per-UAV role/status;
