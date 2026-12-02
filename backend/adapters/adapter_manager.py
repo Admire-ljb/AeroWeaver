@@ -77,6 +77,11 @@ def _register_builtins():
         register_adapter("gazebo_direct", GazeboDirectAdapter)
     except ImportError:
         pass
+    try:
+        from adapters.afsim_adapter import AfsimSeadAdapter
+        register_adapter("afsim", AfsimSeadAdapter)
+    except ImportError:
+        pass  # AFSIM SEAD 后端未就绪时跳过
 
 _register_builtins()
 

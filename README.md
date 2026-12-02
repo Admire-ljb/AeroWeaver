@@ -36,8 +36,6 @@ Activate the environment: `source .venv/bin/activate` on Linux/macOS, or `.\.ven
 
 ```bash
 pip install -r requirements/mock.txt
-npm --prefix frontend ci
-npm --prefix frontend run build
 python backend/server.py
 ```
 

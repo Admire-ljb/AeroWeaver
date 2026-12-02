@@ -29,7 +29,6 @@ REQUIRED_FILES = [
     ".github/SECURITY.md",
     ".github/workflows/ci.yml",
     "backend/server.py",
-    "frontend/package.json",
     "tests/test_mock_adapter.py",
     "tests/test_server_smoke.py",
     "scripts/smoke_mock.sh",

@@ -302,20 +302,6 @@ PYVER
   warn "Gazebo Python bindings are not importable from the current Python environment; camera panels may show NO SIGNAL."
 }
 
-ensure_frontend_build() {
-  if [ -f "$PROJECT_DIR/frontend/dist/index.html" ]; then
-    ok "Frontend build exists: frontend/dist/index.html"
-    return
-  fi
-  if ! command -v npm >/dev/null 2>&1; then
-    warn "npm not found; backend can still run, but build the frontend later with: cd frontend && npm install && npm run build"
-    return
-  fi
-  info "Building Web UI"
-  (cd "$PROJECT_DIR/frontend" && npm install --no-audit --no-fund && npm run build)
-  ok "Frontend built"
-}
-
 printf "============================================================\n"
 printf " AeroWeaver full simulator quickstart\n"
 printf " Project: %s\n" "$PROJECT_DIR"
@@ -335,7 +321,6 @@ fi
 ensure_python_env
 ensure_app_python_deps
 ensure_gazebo_python_path
-ensure_frontend_build
 
 if [ "$SETUP" = "1" ]; then
   info "Running first-time PX4/Gazebo setup"

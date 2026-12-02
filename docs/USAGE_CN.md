@@ -25,11 +25,6 @@ python -m venv .venv
 source .venv/bin/activate
 pip install -r requirements/mock.txt
 
-cd frontend
-npm ci
-npm run build
-cd ..
-
 SIM_ADAPTER=mock AEROWEAVER_UAV_COUNT=3 python backend/server.py
 ```
 
@@ -182,18 +177,12 @@ OLLAMA_MODEL=qwen2.5:7b
 ```bash
 pip install -r requirements/mock.txt -r requirements/experiments.txt pytest
 python -m pytest
-
-cd frontend
-npm ci
-npm run lint
-npm run build
 ```
 
 ## 仓库结构
 
 ```text
 backend/        Python 服务、适配器、智能体、技能与仿真资源
-frontend/       React Web 操作界面
 deploy/         Dockerfile 与 Compose 部署定义
 docs/           文档、界面截图与中文版 README 源文件
 requirements/   按用途拆分的 Python 依赖

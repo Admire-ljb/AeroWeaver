@@ -45,14 +45,14 @@ def _robot_summary(robot_states: dict) -> str:
     return "\n".join(rows)
 
 
-def _commander_prompt(robot_states: dict, force_mission: bool) -> str:
+def _commander_prompt(robot_states: dict, force_mission: bool, domain_brief: str | None = None) -> str:
     robot_ids = sorted(robot_states)
     mode_rule = (
         "The operator explicitly selected execution mode. Return type=mission."
         if force_mission
         else "Decide whether the input is a conversation/question or an executable global mission."
     )
-    return f"""You are COMMANDER, the central coordinator of AeroWeaver.
+    prompt = f"""You are the AI STAFF ASSISTANT, the central coordinator of AeroWeaver.
 You have no physical body, no skill runtime, and no authority to control a UAV.
 You may initialize the pre-mission scene and assign goals, constraints, and peers only.
 After assignment, each UAV independently observes, plans, and dispatches skills to its own body.
@@ -126,6 +126,10 @@ Mission rules:
 - Include concrete regions, relative sectors, coordinates, altitude, separation, or completion criteria when the operator supplied them.
 - Do not invent unavailable UAV identifiers.
 """
+    # Optional domain context (e.g. a SEAD battlefield brief) supplied by a back end.
+    if domain_brief:
+        prompt += "\n\n" + domain_brief
+    return prompt
 
 
 def _canonical_mission_robot_id(value, available_robot_ids) -> str:
@@ -447,7 +451,7 @@ def _normalize_mission(parsed: dict, task: str, robot_states: dict, task_area=No
         })
 
     description = str(parsed.get("description") or task).strip()
-    summary = str(parsed.get("summary") or "Commander distributed the global mission across all active UAVs.")
+    summary = str(parsed.get("summary") or "AI Staff Assistant distributed the global mission across all active UAVs.")
     operator_report = str(parsed.get("operator_report") or "").strip()
     if pursuit_spec:
         distribution = ", ".join(
@@ -520,9 +524,12 @@ def handle_global_input(
     force_mission: bool = False,
     conversation_only: bool = False,
     task_area=None,
+    domain_brief: str | None = None,
 ) -> dict:
     """Return either a Commander reply or one assignment per active UAV."""
-    system_prompt = _commander_prompt(robot_states, force_mission and not conversation_only)
+    system_prompt = _commander_prompt(
+        robot_states, force_mission and not conversation_only, domain_brief
+    )
     if conversation_only:
         system_prompt += "\nConversation-only mode is active. Always return type=chat and do not dispatch a mission."
     messages = [{"role": "system", "content": system_prompt}]
@@ -538,14 +545,14 @@ def handle_global_input(
     if conversation_only or (
         parsed.get("type") == "chat" and not force_mission
     ):
-        reply = str(parsed.get("reply") or raw or "Commander is ready.").strip()
+        reply = str(parsed.get("reply") or raw or "AI Staff Assistant is ready.").strip()
         return {"type": "chat", "reply": reply, "assignments": []}
     return _normalize_mission(parsed, user_input, robot_states, task_area=task_area)
 
 
 def build_progress_report(mission_snapshot: dict, llm_client, phase: str) -> str:
     """Turn structured mission telemetry into a concise operator-facing briefing."""
-    prompt = """You are AeroWeaver COMMANDER reporting mission progress to an operator.
+    prompt = """You are the AeroWeaver AI Staff Assistant reporting mission progress to an operator.
 Use the same language as the mission description. Report only operationally meaningful facts:
 - current task and strategy;
 - UAV spatial distribution and per-UAV role/status;

@@ -7,6 +7,7 @@ brain/chat_mode.py
 """
 
 import json
+import os
 import re
 import logging
 from pathlib import Path
@@ -65,10 +66,13 @@ def build_unified_prompt(skill_table="", perception_summary="", world_state_str=
     """构建统一 system prompt, 让 LLM 同时具备对话、感知和规划能力。"""
     soul = _read_file(PROFILE_DIR / "SOUL.md")
     body = _read_file(PROFILE_DIR / "BODY.md", max_chars=500)
-    memory = _read_file(PROFILE_DIR / "MEMORY.md", max_chars=400)
-    skills_md = _read_file(PROFILE_DIR / "SKILLS.md", max_chars=400)
+    # AEROWEAVER_ZEROSHOT=1: no prior experience, skill statistics or soft-skill
+    # library in the prompt — decisions come from the current state only.
+    zeroshot = os.getenv("AEROWEAVER_ZEROSHOT", "0") == "1"
+    memory = "" if zeroshot else _read_file(PROFILE_DIR / "MEMORY.md", max_chars=400)
+    skills_md = "" if zeroshot else _read_file(PROFILE_DIR / "SKILLS.md", max_chars=400)
 
-    if not soft_skills_summary:
+    if not soft_skills_summary and not zeroshot:
         soft_skills_summary = _load_soft_skill_summaries()
 
     parts = []

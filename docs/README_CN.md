@@ -34,8 +34,6 @@ python -m venv .venv
 
 ```bash
 pip install -r requirements/mock.txt
-npm --prefix frontend ci
-npm --prefix frontend run build
 python backend/server.py
 ```
 

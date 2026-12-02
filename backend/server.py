@@ -30,21 +30,13 @@ from dataclasses import asdict, dataclass
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Optional
 
-def _resolve_runtime_layout(server_file):
-    backend_dir = os.path.dirname(os.path.abspath(server_file))
-    if os.path.basename(backend_dir).lower() == "backend":
-        project_root = os.path.dirname(backend_dir)
-        ui_dist = os.path.join(project_root, "frontend", "dist")
-    else:
-        project_root = backend_dir
-        ui_dist = os.path.join(project_root, "ui", "dist")
-    return backend_dir, project_root, ui_dist
-
-
-_BACKEND_DIR, _PROJECT_ROOT, _UI_DIST = _resolve_runtime_layout(__file__)
+_BACKEND_DIR = os.path.dirname(os.path.abspath(__file__))
+_PROJECT_ROOT = (os.path.dirname(_BACKEND_DIR)
+                 if os.path.basename(_BACKEND_DIR).lower() == "backend"
+                 else _BACKEND_DIR)
 sys.path.insert(0, _BACKEND_DIR)
 
-from flask import Flask, Response, jsonify, request, send_from_directory, send_file, stream_with_context
+from flask import Flask, Response, jsonify, request, stream_with_context
 from flask_socketio import SocketIO, emit
 from flask_cors import CORS
 from brain.uav_agent_context import UAVAgentContextStore, normalize_robot_id
@@ -84,7 +76,7 @@ def _persist_fleet_count(count: int) -> None:
     os.replace(temp_path, _FLEET_STATE_PATH)
 
 # ── Flask 应用 ─────────────────────────────────────────────────────────────────
-app = Flask(__name__, static_folder=_UI_DIST, static_url_path="")
+app = Flask(__name__, static_folder=None)  # 纯 API 后端；交互界面由 5002 vite preview 服务
 app.config["SECRET_KEY"] = os.environ.get("FLASK_SECRET_KEY", "aeroweaver-dev")
 CORS(app, resources={r"/api/*": {"origins": "*"}, r"/socket.io/*": {"origins": "*"}})
 socketio = SocketIO(app, cors_allowed_origins="*", async_mode="threading",
@@ -522,7 +514,26 @@ _MOCK_HIDDEN_SENSOR_SKILLS = frozenset({
 
 def _skill_profile_name(adapter_name: str | None = None) -> str:
     configured = str(adapter_name or os.getenv("SIM_ADAPTER", "mock")).strip().lower()
+    if configured == "afsim":
+        return "sead"
     return "mock" if configured == "mock" else "default"
+
+
+def _build_sead_registry(robot_id: str, robot_type: str):
+    """AFSIM SEAD profile: only the behavior-tree skills this airframe can perform."""
+    from skills.registry import SkillRegistry
+    from skills.cognitive_skills import Report, Alert, AskUser, UpdateMap
+    from skills.sead_skills import SEAD_SKILL_FACTORIES, doctrine_kind
+
+    kind = doctrine_kind(robot_id)
+    reg = SkillRegistry(auto_generate_doc=False, allowed_skill_names=None, soft_skill_names=set())
+    reg.adapter_profile = "sead"
+    for SkillClass in [*SEAD_SKILL_FACTORIES, Report, Alert, AskUser, UpdateMap]:
+        instance = SkillClass()
+        kinds = getattr(instance, "sead_kinds", None)
+        if not kinds or kind in kinds:
+            reg.register_skill(instance)
+    return reg, len(reg)
 
 
 def _build_robot_registry(
@@ -560,6 +571,8 @@ def _build_robot_registry(
     )
 
     profile = _skill_profile_name(adapter_name)
+    if profile == "sead":
+        return _build_sead_registry(robot_id, robot_type)
 
     # 全量技能工厂（每次都 new 出新实例，避免共享状态）
     ALL_SKILL_FACTORIES = [
@@ -659,6 +672,13 @@ def _initial_robot_specs() -> list[tuple[str, str, list, float]]:
     formation. Real adapters stay single-UAV unless explicitly configured.
     """
     sim_adapter = os.getenv("SIM_ADAPTER", "mock").lower()
+    if sim_adapter == "afsim":
+        # AFSIM SEAD fleet: 1 ISR + 5 anti-radiation drones + 2 bomb trucks.
+        from sead.doctrine import ROSTER, SPAWN, to_display
+        return [
+            (rid, "UAV", to_display(*SPAWN[rid]), 100.0)
+            for rid in sorted(ROSTER, key=lambda value: int(value.split("_")[1]))
+        ]
     if sim_adapter in ("airsim", "airsim_physics", "mock"):
         count = state._desired_airsim_fleet_count
     else:
@@ -739,27 +759,38 @@ def _do_init():
             )
 
         # ── 记忆模块 ─────────────────────────────────────────────────────────
+        # AEROWEAVER_ZEROSHOT=1: no experience memory, reflection, skill evolution
+        # or experience retrieval — every decision is made from the current state only.
+        zeroshot = os.getenv("AEROWEAVER_ZEROSHOT", "0") == "1"
         state.episodic_memory = EpisodicMemory()
         state.skill_memory = SkillMemory()
-        from memory.swarm_experience import SwarmExperienceMemory
-        state.swarm_experience_memory = SwarmExperienceMemory()
-        state.mission_progress.set_experience_memory(state.swarm_experience_memory)
-        state.push_log("success", "shared multi-UAV experience memory initialized")
+        if zeroshot:
+            state.swarm_experience_memory = None
+            state.mission_progress.set_experience_memory(None)
+            state.push_log("info", "Zeroshot 模式：经验记忆 / 反思 / 技能进化 / 经验检索全部关闭")
+        else:
+            from memory.swarm_experience import SwarmExperienceMemory
+            state.swarm_experience_memory = SwarmExperienceMemory()
+            state.mission_progress.set_experience_memory(state.swarm_experience_memory)
+            state.push_log("success", "shared multi-UAV experience memory initialized")
 
         # ── 反思引擎 + 技能进化 ──────────────────────────────────────────────
-        try:
-            from llm_client import get_client
-            reflection_client = get_client(module="planner")
-            reflection_engine = ReflectionEngine(
-                llm_client=reflection_client,
-                skill_memory=state.skill_memory,
-            )
-            skill_evolution = SkillEvolution(persist=True)
-            state.push_log("success", "反思引擎 + 技能进化模块已加载")
-        except Exception as e:
-            reflection_engine = None
-            skill_evolution = None
-            state.push_log("warning", f"反思引擎加载失败(非致命): {e}")
+        reflection_engine = None
+        skill_evolution = None
+        if not zeroshot:
+            try:
+                from llm_client import get_client
+                reflection_client = get_client(module="planner")
+                reflection_engine = ReflectionEngine(
+                    llm_client=reflection_client,
+                    skill_memory=state.skill_memory,
+                )
+                skill_evolution = SkillEvolution(persist=True)
+                state.push_log("success", "反思引擎 + 技能进化模块已加载")
+            except Exception as e:
+                reflection_engine = None
+                skill_evolution = None
+                state.push_log("warning", f"反思引擎加载失败(非致命): {e}")
 
         # ── 运行时（传入 per-robot 注册表字典）───────────────────────────────
         state.runtime = AgentRuntime(
@@ -774,6 +805,8 @@ def _do_init():
 
         # ── 经验向量存储 ──────────────────────────────────────────────────────
         try:
+            if zeroshot:
+                raise RuntimeError("disabled by AEROWEAVER_ZEROSHOT=1")
             from memory.vector_store import VectorStore
             state.experience_store = VectorStore(collection="experiences")
             state.push_log("success", "经验向量存储已初始化")
@@ -826,6 +859,9 @@ def _try_connect_adapter():
                 conn_str = f"{host}:{port}"
                 state.push_log("info", f"Connecting to MAVSDK+AirSim hybrid adapter (AirSim={conn_str})...")
                 ok = init_adapter("mavsdk", connection_str=conn_str, timeout=20)
+            elif sim_adapter == "afsim":
+                state.push_log("info", "Using AFSIM SEAD adapter (aei_state_bridge, P6DOF external control)...")
+                ok = init_adapter("afsim", timeout=5)
             elif sim_adapter == "mock":
                 state.push_log("info", "Using mock adapter (no hardware)...")
                 ok = init_adapter("mock", timeout=5)
@@ -1353,11 +1389,16 @@ def _start_telemetry_sync():
                             time.sleep(max(0.0, position_interval - elapsed))
                             continue
 
-                    if sim_adapter == "mock":
+                    if sim_adapter in ("mock", "afsim"):
                         get_snapshot = getattr(adapter, "get_robot_snapshot", None)
                         fleet = get_snapshot() if callable(get_snapshot) else {}
                         available = state.world_model.get_world_state().get("robots", {})
                         update = {"robots": {}}
+                        if sim_adapter == "afsim" and getattr(adapter, "sim_alive", lambda: False)():
+                            # Sensing and BDA precede tasking: keep the same authoritative
+                            # target snapshot available to both the briefing and the UI.
+                            from sead.runtime import _targets_snapshot
+                            update["targets"] = _targets_snapshot(adapter)
                         for robot_id, telemetry in fleet.items():
                             if robot_id not in available:
                                 continue
@@ -1371,6 +1412,11 @@ def _start_telemetry_sync():
                                 "in_air": in_air,
                                 "velocity": list(telemetry.get("velocity", [0, 0, 0])),
                                 "status": "executing" if moving or state.is_robot_executing(robot_id) else ("airborne" if in_air else "idle"),
+                                # A roster-based adapter (AFSIM SEAD) also reports the role and whether the
+                                # platform is still in the simulation; other adapters leave both at the default.
+                                "role": str(telemetry.get("role") or ""),
+                                "alive": bool(telemetry.get("alive", True)),
+                                "platform_present": bool(telemetry.get("in_air", False)),
                             }
                         if update["robots"]:
                             state.world_model.update_world_state(update)
@@ -1975,6 +2021,7 @@ def _get_system_status() -> dict:
         "mission_active": mission_active,
         "mission_id": mission.get("mission_id", ""),
         "mission_status": mission_status,
+        "sim_adapter": os.getenv("SIM_ADAPTER", "mock").strip().lower(),
     }
 
 
@@ -2545,6 +2592,43 @@ def api_skills():
     """返回全部机器人技能表 {robot_id: [skills]}，或指定机器人 ?robot=UAV_1。"""
     robot_id = request.args.get("robot")
     return jsonify(_get_skill_catalog(robot_id))
+
+
+@app.route("/api/agents/context", methods=["GET"])
+def api_agents_context():
+    """SEAD 每机智能体视图：机体角色 + 本机技能表 + 本次任务选择上下文 + 执行状态。
+
+    数据来自 sead/agent_ctx 的被动快照（选择时记录规划指令与 LLM 原始返回，
+    执行时记录当前技能）。非 afsim profile 返回空 agents，前端面板仅 afsim 挂载。
+    """
+    profile = _skill_profile_name()
+    if profile != "sead":
+        return jsonify({"profile": profile, "agents": {}})
+    from sead import agent_ctx, doctrine
+
+    snapshots = agent_ctx.all_snapshots()
+    selection_keys = ("task", "allowed", "directive", "raw_reply", "plan", "plan_source", "selected_at")
+    agents = {}
+    for rid in doctrine.ROSTER:
+        registry = state.robot_registries.get(rid)
+        if registry is None:
+            continue
+        roster = doctrine.ROSTER.get(rid) or {}
+        catalog = registry.get_skill_catalog()
+        for entry in catalog:
+            entry["origin"] = "sead" if agent_ctx.is_sead_skill(entry.get("name")) else "cognitive"
+        entry_snapshot = snapshots.get(rid, {})
+        execution = dict(entry_snapshot.get("execution") or {})
+        execution["is_sead_skill"] = agent_ctx.is_sead_skill(execution.get("skill", ""))
+        agents[rid] = {
+            "id": rid,
+            "kind": roster.get("kind", ""),
+            "role_label": roster.get("callsign") or roster.get("kind", ""),
+            "skills": catalog,
+            "selection": {key: entry_snapshot.get(key) for key in selection_keys},
+            "execution": execution,
+        }
+    return jsonify({"profile": profile, "agents": agents})
 
 
 # ── 软技能管理 API ────────────────────────────────────────────────────────────
@@ -3439,29 +3523,6 @@ def api_sensor_distance():
         "distance_m": round(distance, 3),
         "hover_target_m": 4.0,
     })
-
-
-# ── 前端静态文件服务 ──────────────────────────────────────────────────────────
-
-@app.route("/")
-def serve_frontend_index():
-    """Serve the AeroWeaver SPA entry point."""
-    index = os.path.join(_UI_DIST, "index.html")
-    if os.path.exists(index):
-        return send_file(index)
-    return "<h2>AeroWeaver frontend is not built. Run the UI production build first.</h2>", 503
-
-@app.route("/<path:path>")
-def serve_frontend(path):
-    """Serve React build dist. Non-API routes fall through to index.html (SPA)."""
-    if path.startswith("api/") or path.startswith("socket.io"):
-        return jsonify({"error": "not found"}), 404
-    if path and os.path.exists(os.path.join(_UI_DIST, path)):
-        return send_from_directory(_UI_DIST, path)
-    index = os.path.join(_UI_DIST, "index.html")
-    if os.path.exists(index):
-        return send_file(index)
-    return "<h2>前端未构建，请先运行 cd frontend && npm run build</h2>", 200
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -5033,7 +5094,33 @@ def _run_uav_agent_assignment(assignment, sid, mission_id):
         _schedule_commander_progress_report(mission_id, sid)
 
 
+def _sead_hooks() -> dict:
+    """Server capabilities handed to the SEAD orchestrator (sead/ never imports server)."""
+    from adapters.adapter_manager import get_adapter
+    return {
+        "state": state,
+        "adapter": get_adapter,
+        "mission_active": lambda: _mission_is_active(state.mission_progress.mission_id()),
+        "uav_states": _active_uav_states,
+        "inventory_reply": _build_skill_inventory_reply,
+        "agent_plan": _generate_uav_response,
+        "execute_plan": _execute_plan_from_chat,
+        "agent_message": _send_agent_network_message,
+        "commander_reply": _emit_uav_agent_reply,
+        "emit_progress": _emit_commander_progress,
+        "emit": socketio.emit,
+        "set_mode": _set_operation_mode,
+        "system_status": _get_system_status,
+    }
+
+
 def _run_commander_input(message, display_message, interaction_mode, sid, task_area=None):
+    if os.getenv("SIM_ADAPTER", "mock").strip().lower() == "afsim":
+        # AFSIM SEAD back end: commander → per-UAV skill selection → behavior trees.
+        from sead.runtime import run_commander_input
+        run_commander_input(_sead_hooks(), message=message, display_message=display_message,
+                            mode=interaction_mode, sid=sid)
+        return
     # Recognize paper-aligned Mock task forms from the operator's natural language.
     if interaction_mode != "chat":
         try:
@@ -5090,7 +5177,7 @@ def _run_commander_input(message, display_message, interaction_mode, sid, task_a
                 role_summary = ", ".join(f"{count} {role}" for role, count in sorted(task.get("role_counts", {}).items()))
                 reply = (
                     f"Initialized {task['title']} in the existing Mock runtime. "
-                    f"Commander assigned {len(task['roles'])} body-bound local agents ({role_summary}); "
+                    f"AI Staff Assistant assigned {len(task['roles'])} body-bound local agents ({role_summary}); "
                     f"layout seed {task['seed']}; they will select skills from local observations "
                     f"and exchange directed peer messages. Task parser: {parser_source}."
                 )
@@ -5132,7 +5219,7 @@ def _run_commander_input(message, display_message, interaction_mode, sid, task_a
             _emit_uav_agent_reply(
                 commander_id,
                 sid,
-                result.get("reply", "Commander is ready."),
+                result.get("reply", "AI Staff Assistant is ready."),
                 intent="CHAT",
                 message=display_message,
             )
@@ -5232,7 +5319,7 @@ def _run_commander_input(message, display_message, interaction_mode, sid, task_a
         _emit_uav_agent_reply(
             commander_id,
             sid,
-            f"Commander failed to process the global task: {exc}",
+            f"AI Staff Assistant failed to process the global task: {exc}",
             intent="ERROR",
             message=display_message,
         )
@@ -5669,11 +5756,18 @@ def _execute_plan_from_chat(task, steps, sid, robot_id=None, reply_to="Operator"
     """Execute one UAV agent's physical plan without blocking other UAVs."""
     robot_id = normalize_robot_id(robot_id or state.current_robot)
     if robot_id == "COMMANDER":
-        reply = "COMMANDER has no physical control authority; assign the task to a UAV agent."
+        reply = "AI Staff Assistant has no physical control authority; assign the task to a UAV agent."
         _emit_execution_reply(robot_id, sid, reply, "DENIED", task, reply_to)
         return {"success": False, "moved_distance_m": 0.0, "summary": reply}
     mission_snapshot = state.mission_progress.snapshot()
-    mission_agent = (mission_snapshot.get("agents") or {}).get(robot_id, {})
+    mission_agents = mission_snapshot.get("agents") or {}
+    # MissionProgressTracker snapshots expose agents as a list; tolerate a dict too.
+    mission_agent = (
+        mission_agents.get(robot_id, {})
+        if isinstance(mission_agents, dict)
+        else next((item for item in mission_agents if isinstance(item, dict)
+                   and item.get("robot_id") == robot_id), {})
+    )
     agent_role = str(mission_agent.get("role") or "agent")
     steps = [
         {**step, "robot": robot_id, "role": agent_role}
@@ -5937,6 +6031,10 @@ def _stop_current_task(reason="Operator stopped the current task.") -> dict:
         robot_ids = [state.current_robot]
 
     state._ai_stop_event.set()
+    from adapters.adapter_manager import get_adapter
+    sead_mission = getattr(get_adapter(), "mission", None)
+    if sead_mission is not None and callable(getattr(sead_mission, "cancel_mission", None)):
+        sead_mission.cancel_mission()
     stopped_robot_ids = _stop_all_adapter_motion(robot_ids)
     _clear_mission_operating_bounds()
     state.is_executing = False
@@ -6446,6 +6544,37 @@ if __name__ == "__main__":
     init_thread.start()
 
     server_port = int(os.getenv("AEROWEAVER_PORT", "5001"))
-    logger.info(f"AeroWeaver 控制台服务启动于 http://localhost:{server_port}")
+    server_host = os.getenv("AEROWEAVER_HOST", "127.0.0.1")
+    logger.info(f"AeroWeaver API 后端启动中: http://127.0.0.1:{server_port}")
 
-    socketio.run(app, host="0.0.0.0", port=server_port, debug=False, use_reloader=False, allow_unsafe_werkzeug=True)
+    # 本机回环监听即可（新 UI 经 vite preview 代理访问 /api 与 /socket.io）；
+    # 屏蔽 Werkzeug 开发服务器横幅，避免误导性的 0.0.0.0/网卡地址出现在终端。
+    import click as _click
+    import flask.cli as _flask_cli
+    import werkzeug.serving as _ws
+
+    _click.echo = lambda *a, **k: None  # " * Serving Flask app / Debug mode" 两行
+    _flask_cli.show_server_banner = lambda *a, **k: None
+
+    class _QuietThreadedServer(_ws.ThreadedWSGIServer):
+        def log_startup(self):  # 替代横幅：一行纯后端 API 提示
+            logger.info(f"AeroWeaver API 就绪: http://127.0.0.1:{self.port}")
+
+    _orig_make_server = _ws.make_server
+
+    def _quiet_make_server(host, port, wsgi_app, threaded=False, processes=1,
+                           request_handler=None, passthrough_errors=False,
+                           ssl_context=None, fd=None):
+        if threaded:
+            return _QuietThreadedServer(
+                host, port, wsgi_app, request_handler, passthrough_errors,
+                ssl_context, fd=fd,
+            )
+        return _orig_make_server(
+            host, port, wsgi_app, threaded, processes, request_handler,
+            passthrough_errors, ssl_context, fd=fd,
+        )
+
+    _ws.make_server = _quiet_make_server
+
+    socketio.run(app, host=server_host, port=server_port, debug=False, use_reloader=False, allow_unsafe_werkzeug=True)
