@@ -1,10 +1,11 @@
 import json
 
-from flask import Flask
 import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 
 from memory.swarm_experience import SwarmExperienceMemory
-from memory.trajectory_api import TrajectoryBrowser, register_trajectory_api
+from memory.trajectory_api import TrajectoryBrowser, configure_trajectory_api, router as trajectory_router
 
 
 @pytest.fixture
@@ -78,19 +79,19 @@ def test_inspection_does_not_mutate_memory_or_call_retrieval(memory):
 
 def test_http_routes_errors_and_unavailable_store(memory):
     record_id = add(memory)
-    app = Flask(__name__)
-    register_trajectory_api(app, lambda: memory)
-    client = app.test_client()
-    assert client.get("/api/memory/trajectory-stats").json["stats"]["records"] == 1
-    assert client.get("/api/memory/episodes").json["items"][0]["episode_id"] == "ep1"
-    assert client.get("/api/memory/episodes/ep1").json["agents"][0]["agent_id"] == "UAV_1"
-    assert client.get("/api/memory/transitions?episode_id=ep1").json["total"] == 1
-    assert client.get("/api/memory/transitions/" + record_id).json["record"]["next_state"] == {"x": 1}
+    configure_trajectory_api(lambda: memory)
+    app = FastAPI()
+    app.include_router(trajectory_router)
+    client = TestClient(app)
+    assert client.get("/api/memory/trajectory-stats").json()["stats"]["records"] == 1
+    assert client.get("/api/memory/episodes").json()["items"][0]["episode_id"] == "ep1"
+    assert client.get("/api/memory/episodes/ep1").json()["agents"][0]["agent_id"] == "UAV_1"
+    assert client.get("/api/memory/transitions?episode_id=ep1").json()["total"] == 1
+    assert client.get("/api/memory/transitions/" + record_id).json()["record"]["next_state"] == {"x": 1}
     for suffix in ("limit=0", "offset=-1", "limit=abc", "limit=201"):
         assert client.get("/api/memory/episodes?" + suffix).status_code == 400
     assert client.get("/api/memory/episodes/absent").status_code == 404
     assert client.get("/api/memory/transitions/absent").status_code == 404
-    unavailable = Flask("unavailable")
-    register_trajectory_api(unavailable, lambda: None)
-    response = unavailable.test_client().get("/api/memory/trajectory-stats")
-    assert response.status_code == 503 and response.json["ok"] is False
+    configure_trajectory_api(lambda: None)
+    response = client.get("/api/memory/trajectory-stats")
+    assert response.status_code == 503 and response.json()["ok"] is False

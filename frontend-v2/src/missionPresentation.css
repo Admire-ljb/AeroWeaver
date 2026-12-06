@@ -155,3 +155,18 @@
 
 .sead-zoom { margin-left: auto; border: 1px solid #426079; border-radius: 10px; background: #0b2237; color: #9db8ca; font-family: inherit; font-size: 10px; padding: 2px 8px; cursor: pointer; }
 .sead-zoom:hover { border-color: #6f93ab; color: #dcebF6; }
+
+/* Red-force ground nodes: APP-6-style symbols with intel gating (TargetOverlay). */
+/* ── v3：屏幕空间 HTML 标记（缩放层纹理会随滚轮倍率拉伸模糊，标记层在
+   `.city-map` 内、缩放层之外，图标按屏幕分辨率光栅化 → 任意倍率都清晰）── */
+.map-target-layer { position: absolute; inset: 0; z-index: 1; pointer-events: none; }
+.map-target-marker { position: absolute; left: 0; top: 0; z-index: 1; display: grid; place-items: center;
+  width: 44px; height: 44px; padding: 0; pointer-events: auto; cursor: default;
+  color: var(--team-color, #ff626b); will-change: transform; }
+.map-target-marker svg { display: block; overflow: visible; }
+.map-target-marker.unobserved { opacity: .5; }
+.map-target-marker .target-unknown-badge { position: absolute; right: 2px; top: 0;
+  font-size: 13px; line-height: 1; font-weight: 700; color: rgba(255,179,174,0.85);
+  text-shadow: 0 0 3px #04121f, 0 0 1px #04121f; }
+.map-target-callout { position: absolute; left: 0; top: 0; z-index: 6; pointer-events: none; }
+.target-callout-dot { width: 11px; height: 11px; border-radius: 50%; border: 2px solid var(--team-color); background: rgba(255,98,107,.3); flex-shrink: 0; }

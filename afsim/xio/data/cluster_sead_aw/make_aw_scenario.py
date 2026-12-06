@@ -8,13 +8,10 @@ bit-identical; only the blue side is rewritten for external control.
 import io
 import os
 
-DATA = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-SRC = os.environ.get(
-    "SEAD_BASELINE_SCENARIO",
-    os.path.join(DATA, "cluster_sead_dedup", "cluster_sead_dedup_scenario.txt"),
-)
-DST_DIR = os.path.dirname(os.path.abspath(__file__))
-DST = os.path.join(DST_DIR, "cluster_sead_aw_scenario.txt")
+DATA = r"E:/pastar/AFSIM/afsim2.9_src/training/developer/core/labs/solution/xio/data/"
+SRC = DATA + "cluster_sead_dedup/cluster_sead_dedup_scenario.txt"
+DST_DIR = DATA + "cluster_sead_aw"
+DST = DST_DIR + "/cluster_sead_aw_scenario.txt"
 
 src = io.open(SRC, encoding="utf-8", newline="").read().replace("\r\n", "\n").split("\n")
 # Sanity-check the anchors before slicing.
@@ -42,7 +39,7 @@ HEADER = r'''# *****************************************************************
 #     （起始点 -> 北向 ~40km -> 西南长段，远离敌区，等效返航）；
 #   - 提供供外部调用的脚本方法（插件脚本通道，动作类走仿真事件队列）：
 #       AwImpact(target)   反辐射无人机撞击指定节点（动作）
-#       AwFire(target)     重型战斗机对指定节点发射滑翔弹（动作）
+#       AwFire(target)     炸弹卡车对指定节点发射滑翔弹（动作）
 #       AwQuerySitrep()    ISR 查询红方节点存活状态（查询，同步返回）
 #       AwQueryStatus()    平台自查：类型 / 弹药（查询，同步返回）
 # 运行方式：必须配合 AeroWeaver 一键脚本 run_sead_aw.ps1；单独加载时仿真
@@ -54,7 +51,7 @@ HEADER = r'''# *****************************************************************
 '''
 
 BLUE = r'''# ============================== 蓝方平台（AeroWeaver 外部受控版）==============================
-# 编成 1-5-2：B_ISR1 侦察机 / B_AR-UAV1..5 反辐射无人机 / B_TRK1..2 重型战斗机。
+# 编成 1-5-2：B_ISR1 侦察机 / B_AR-UAV1..5 反辐射无人机 / B_TRK1..2 炸弹卡车。
 # AeroWeaver 机器人编号映射：UAV_1=ISR，UAV_2..6=ARM1..5，UAV_7..8=TRK1..2。
 
 # --- 侦察无人机（1）：低 RCS + P6DOF + 90km 几何传感器（态势感知来源）---
@@ -179,7 +176,7 @@ platform B_AR-UAV5 SEAD_ARM_DRONE
    end_route
 end_platform
 
-# --- 重型战斗机（2）：P6DOF + 8 枚滑翔弹，发射动作由外部触发 ---
+# --- 炸弹卡车（2）：P6DOF + 8 枚滑翔弹，发射动作由外部触发 ---
 platform_type SEAD_STRIKER WSF_PLATFORM
    side blue
    spatial_domain air

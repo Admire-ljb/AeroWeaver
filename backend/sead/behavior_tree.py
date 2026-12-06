@@ -7,7 +7,7 @@ AFSIM 的权威反馈（平台位置、武器事件、节点存活）推进阶�
     - 失败即事实：节点失败时在 ctx.message 里写明“为什么不行”，交给上层的
       重试 / 重规划处理，绝不假装成功；
     - 中止优先：每个节点先检查任务中止标志；
-    - 交战规则硬约束：炸弹卡车的开火节点前必须有“已获清场许可”条件节点。
+    - 交战规则硬约束：重型战斗机的开火节点前必须有“已获清场许可”条件节点。
 
 两条补充约定（2026-11-25 实战后）：
     - 节点每次进入都会重新初始化（py_trees 的 Retry 重试时同样调用 initialise），
@@ -18,6 +18,7 @@ AFSIM 的权威反馈（平台位置、武器事件、节点存活）推进阶�
 
 from __future__ import annotations
 
+import os
 import time
 
 import py_trees
@@ -29,6 +30,30 @@ from py_trees.composites import Sequence, Selector
 from sead import doctrine
 
 TICK_SECONDS = 0.25
+DEBUG_CLOCK_RATE_ENV = "AEROWEAVER_DEBUG_CLOCK_RATE"
+
+
+def debug_clock_rate() -> float | None:
+    """Development playback also bounds real time spent in flight behavior nodes.
+
+    Normal missions keep their original wall-time limits. In debug mode the
+    AFSIM clock rate translates those budgets to a comparable wall-time scale.
+    """
+    try:
+        rate = float(os.getenv(DEBUG_CLOCK_RATE_ENV, ""))
+    except ValueError:
+        return None
+    return rate if rate > 1.0 else None
+
+
+def flight_wall_timeout(timeout_s: float) -> float:
+    rate = debug_clock_rate()
+    return timeout_s / rate if rate else timeout_s
+
+
+def wall_clock() -> float:
+    """Mission deadline clock; kept module-local for deterministic regression tests."""
+    return time.monotonic()
 
 
 class SeadContext:
@@ -43,6 +68,9 @@ class SeadContext:
         self.alt_m = spec["alt_m"]
         self.speed_mps = spec["speed_mps"]
         self.skill_name = skill_name
+        self.debug_wall_timeout_s = (None if skill_name in {
+            "sead_recon_patrol", "sead_aru_standby", "sead_standoff_hold", "sead_await_clearance",
+        } else 210.0) if debug_clock_rate() else None
         self.logs: list[str] = []
         self.output: dict = {}
         self.message = ""
@@ -159,6 +187,10 @@ class LegCycler:
         if position is None:
             ctx.message = "平台已损失"
             return Status.FAILURE
+        if ctx.mission.is_recalled(ctx.robot_id):
+            # 指挥官单机返航：停止重发本机航路，交给场景默认航线。
+            ctx.message = "已单机返航（释放外部航路控制）"
+            return Status.SUCCESS
         reason = ctx.grounded(respect_cancel=self.respect_cancel)
         if reason:
             ctx.message = reason
@@ -277,7 +309,7 @@ class FlyTo(SeadNode):
         super().__init__(ctx, label)
         self.lat, self.lon, self.alt_m = float(lat), float(lon), float(alt_m)
         self.arrive_km = float(arrive_km)
-        self.timeout_s = float(timeout_s)
+        self.timeout_s = flight_wall_timeout(timeout_s)
         self.commanded = False
 
     def on_enter(self) -> None:
@@ -290,9 +322,11 @@ class FlyTo(SeadNode):
         position = ctx.position()
         if position is None:
             return ctx.fail(self, "平台已损失")
+        if ctx.skill_name == "sead_aru_standby" and ctx.mission.any_marked_radar():
+            ctx.speed_mps = doctrine.ROSTER[ctx.robot_id]["speed_mps"]
+            return ctx.done(self, "ISR 已标记存活雷达目标，集群结束集结转入打击段")
         if ctx.skill_name == "sead_aru_standby":
-            ctx.speed_mps = (doctrine.AR_ATTACK_TRANSITION_SPEED_MPS if self.name == "编队脱离-加速过渡"
-                             else doctrine.ar_formation_speed(ctx.robot_id, position))
+            ctx.speed_mps = doctrine.ar_formation_speed(ctx.robot_id, position)
         range_km = doctrine.distance_km(position["lat_deg"], position["lon_deg"], self.lat, self.lon)
         if range_km <= self.arrive_km:
             return ctx.done(self, f"到达 {self.name}（距离 {range_km:.1f} km）")
@@ -310,21 +344,54 @@ class FlyTo(SeadNode):
 
 
 class FlyToMarked(FlyTo):
-    """Resolve the terminal waypoint only from the latched ISR mark."""
+    """Accelerate within the bridge envelope, then close on the ISR-marked target."""
 
     def __init__(self, ctx: SeadContext, target: str) -> None:
         self.target = target
+        self.last_aim_wall = 0.0
+        self.route_sent = False
+        self.acceleration_sent = False
         super().__init__(ctx, 0.0, 0.0, alt_m=ctx.alt_m,
-                         arrive_km=doctrine.ARM_IMPACT_RANGE_KM,
+                         arrive_km=0.6,
                          timeout_s=1200.0, label=f"抵近已标记雷达目标{target}")
 
     def update(self) -> Status:
         marked = self.ctx.mission.marked_position(self.target)
         if marked is None:
             return self.ctx.fail(self, "缺少真实 ISR 标记位置，禁止撞击")
-        if not self.commanded:
-            self.lat, self.lon = marked
-        return super().update()
+        position = self.ctx.position()
+        if position is None:
+            return self.ctx.fail(self, "平台已损失")
+        self.lat, self.lon = marked
+        range_km = doctrine.distance_km(position["lat_deg"], position["lon_deg"], self.lat, self.lon)
+        if range_km <= doctrine.ARM_IMPACT_RANGE_KM:
+            return self.ctx.done(self, f"进入 {self.target} 终端撞击区（水平距离 {range_km:.2f} km）")
+        if self.aborted():
+            return Status.FAILURE
+        self.ctx.speed_mps = doctrine.ROSTER[self.ctx.robot_id]["speed_mps"]
+        velocity = position.get("velocity_ned_mps") or [0.0, 0.0, 0.0]
+        current_speed = sum(float(value) ** 2 for value in velocity[:3]) ** 0.5
+        if current_speed < 230.0:
+            if not self.acceleration_sent:
+                self.acceleration_sent = True
+                self.last_aim_wall = time.time()
+                ack = self.ctx.adapter.fly_to_marked(self.ctx.robot_id, self.target,
+                                                    speed_mps=doctrine.AR_ATTACK_TRANSITION_SPEED_MPS)
+                if ack.get("status") != "ACCEPTED":
+                    return self.ctx.fail(self, f"终端加速航路未被接受：{ack.get('status')} {ack.get('reason')}")
+                self.ctx.say(f"{self.ctx.robot_id} 从编队速度受控加速至 240 m/s，再进入终端撞击路线。")
+            if self.elapsed() > 30.0:
+                return self.ctx.fail(self, f"终端加速超时，当前速度 {current_speed:.1f} m/s")
+            return Status.RUNNING
+        if not self.route_sent:
+            self.route_sent = True
+            ack = self.ctx.adapter.fly_to_marked(self.ctx.robot_id, self.target)
+            self.last_aim_wall = time.time()
+            if ack.get("status") != "ACCEPTED":
+                return self.ctx.fail(self, f"终端航路未被接受：{ack.get('status')} {ack.get('reason')}")
+        if self.elapsed() > self.timeout_s:
+            return self.ctx.fail(self, f"抵近 {self.target} 超时，剩余 {range_km:.2f} km")
+        return Status.RUNNING
 
 
 class GoToStandoffUnlessCleared(FlyTo):
@@ -427,7 +494,7 @@ class CloseToRange(SeadNode):
     def __init__(self, ctx: SeadContext, target: str, *, timeout_s: float = 900.0) -> None:
         super().__init__(ctx, f"抵近{target}至射程内")
         self.target = target
-        self.timeout_s = float(timeout_s)
+        self.timeout_s = flight_wall_timeout(timeout_s)
         self.last_aim_wall = 0.0
 
     def on_enter(self) -> None:
@@ -485,7 +552,7 @@ class Fire(SeadNode):
         if not ctx.mission.strike_permitted():
             return ctx.fail(self, "清场许可已撤回，取消发射")
         if not doctrine.target_allowed(ctx.kind, self.target):
-            return ctx.fail(self, f"{self.target} 不属于卡车可攻击的残余 SAM/指挥所")
+            return ctx.fail(self, f"{self.target} 不属于重型战斗机可攻击的残余 SAM/指挥所")
         if self.sent_wall is None:
             self.event_index = ctx.adapter.world().event_count()
             ack = ctx.adapter.call_script(ctx.robot_id, "AwFire", self.target)
@@ -605,28 +672,18 @@ def build_isr_patrol(ctx: SeadContext, points=None) -> Behaviour:
     ])
 
 class WaveStationKeep(SeadNode):
-    """One shared racetrack for the wave, with fixed wingman offsets and altitude layers."""
+    """Shared east-west holding leg with fixed wingman offsets, until the group is released."""
 
     def __init__(self, ctx: SeadContext) -> None:
-        super().__init__(ctx, "AR-UAV波次编队待命")
+        super().__init__(ctx, "反辐射集群编队待命")
         self.cycler: LegCycler | None = None
-        self.transition_sent = False
 
     def on_enter(self) -> None:
         ctx = self.ctx
-        self.transition_sent = False
         self.cycler = None
-        if ctx.mission.ar_wave_released(ctx.robot_id) and ctx.mission.arm_target(ctx.robot_id):
-            return  # release is handled before any shared-patrol command is issued
-        lead_id = doctrine.AR_WAVE_LEAD[doctrine.AR_WAVE[ctx.robot_id]]
-        lead = ctx.adapter.position_of(lead_id) or ctx.position()
-        points = standoff_pattern(doctrine.AR_WAVE_CENTRE[doctrine.AR_WAVE[ctx.robot_id]],
-                                  half_leg_km=doctrine.AR_FORMATION_LEG_KM)
-        if lead:
-            points = doctrine.cycle_from(points, lead["lat_deg"], lead["lon_deg"],
-                                         float(lead.get("heading_deg") or doctrine.AR_FORMATION_HEADING_DEG))
-        points = [doctrine.ar_patrol_slot(ctx.robot_id, point) for point in points]
-        self.cycler = LegCycler(ctx, points, label=self.name)
+        if ctx.mission.any_marked_radar():
+            return  # ISR already marked a radar: skip straight to the strike segment
+        self.cycler = LegCycler(ctx, doctrine.ar_wave_holding(ctx.robot_id), label=self.name)
 
     def update(self) -> Status:
         ctx = self.ctx
@@ -634,37 +691,23 @@ class WaveStationKeep(SeadNode):
             return Status.FAILURE
         if ctx.mission.all_destroyed():
             return ctx.done(self, "任务已完成，结束编队待命")
-        if ctx.mission.ar_wave_released(ctx.robot_id) and (ctx.mission.arm_target(ctx.robot_id) or self.transition_sent):
-            position = ctx.position()
-            velocity = (position or {}).get("velocity_ned_mps") or [0.0, 0.0, 0.0]
-            speed = sum(float(value) ** 2 for value in velocity[:3]) ** 0.5
-            if speed >= 230.0:
-                return ctx.done(self, "已完成编队到攻击的速度过渡，脱离编队")
-            if not self.transition_sent:
-                self.transition_sent = True
-                if self.cycler is not None:
-                    self.cycler.commanded = True  # this node owns the transition leg now
-                point = doctrine.ar_standoff(ctx.robot_id)
-                ahead = doctrine.offset_km(point[0], point[1], 0.0, 18.0)
-                ctx.adapter.fly_to(ctx.robot_id, ahead[0], ahead[1], point[2],
-                                   doctrine.AR_ATTACK_TRANSITION_SPEED_MPS,
-                                   label="编队脱离-加速过渡")
-                return Status.RUNNING
-            if self.elapsed() > 120.0:
-                return ctx.fail(self, "编队脱离加速过渡超时")
-            return Status.RUNNING
+        if ctx.mission.any_marked_radar():
+            if ctx.position() is None:
+                return ctx.fail(self, "平台已损失")
+            ctx.speed_mps = doctrine.ROSTER[ctx.robot_id]["speed_mps"]
+            return ctx.done(self, "ISR 已标记存活雷达目标，集群脱离编队进入打击段")
         return self.cycler.step() if self.cycler is not None else Status.FAILURE
 
 
 def build_aru_standby(ctx: SeadContext) -> Behaviour:
-    """Assemble as one wave, then hold a shared racetrack until terminal release."""
+    """Assemble as one strike group, then hold a shared racetrack until group release."""
     point = doctrine.ar_standoff(ctx.robot_id)
     ctx.alt_m = float(point[2])
     ctx.speed_mps = doctrine.AR_FORMATION_MAX_SPEED_MPS
-    return Sequence("AR-UAV进入待命空域", memory=True, children=[
+    return Sequence("反辐射集群进入集结点", memory=True, children=[
         PlatformAlive(ctx, "平台存活"),
         FlyTo(ctx, point[0], point[1], alt_m=point[2], arrive_km=doctrine.ARRIVE_RADIUS_KM,
-              timeout_s=1200.0, label=f"{doctrine.AR_WAVE[ctx.robot_id]}波编队集结"),
+              timeout_s=1200.0, label="集群编队集结"),
         WaveStationKeep(ctx),
     ])
 
@@ -689,7 +732,7 @@ def build_arm_strike(ctx: SeadContext, target: str) -> Behaviour:
 def build_striker_hold(ctx: SeadContext, point) -> Behaviour:
     lat, lon, alt = point
     ctx.alt_m = float(alt)
-    return Sequence("炸弹卡车防区外就位", memory=True, children=[
+    return Sequence("重型战斗机防区外就位", memory=True, children=[
         PlatformAlive(ctx, "平台存活"),
         GoToStandoffUnlessCleared(ctx, lat, lon, alt_m=alt, arrive_km=doctrine.ARRIVE_RADIUS_KM,
                                   timeout_s=1200.0, label="防区外待机位"),
@@ -706,7 +749,7 @@ def build_striker_await(ctx: SeadContext, point) -> Behaviour:
     """
     ctx.alt_m = float(point[2])
     lat, lon, alt = point
-    return Sequence("炸弹卡车待机-等待清场", memory=True, children=[
+    return Sequence("重型战斗机待机-等待清场", memory=True, children=[
         PlatformAlive(ctx, "平台存活"),
         GoToStandoffUnlessCleared(ctx, lat, lon, alt_m=alt, arrive_km=doctrine.ARRIVE_RADIUS_KM,
                                   timeout_s=1200.0, label="防区外待机位"),
@@ -715,7 +758,7 @@ def build_striker_await(ctx: SeadContext, point) -> Behaviour:
 
 
 def build_striker_strike(ctx: SeadContext, target: str) -> Behaviour:
-    strike = Sequence(f"炸弹卡车打击-{target}", memory=True, children=[
+    strike = Sequence(f"重型战斗机打击-{target}", memory=True, children=[
         PlatformAlive(ctx, "平台存活"),
         TargetAlive(ctx, target),
         ClearanceGranted(ctx, "已获清场许可"),
@@ -730,7 +773,7 @@ def build_striker_strike(ctx: SeadContext, target: str) -> Behaviour:
     ])
     # Whoever destroyed the node, the strike is done: a target lost to the wingman on
     # the way in is a completed task, not a failure.
-    return Selector(f"炸弹卡车打击-{target}", memory=True, children=[
+    return Selector(f"重型战斗机打击-{target}", memory=True, children=[
         strike,
         TargetDestroyed(ctx, target, name=f"{target}摧毁确认（兜底）"),
     ])
@@ -739,14 +782,14 @@ def build_striker_strike(ctx: SeadContext, target: str) -> Behaviour:
 def run_tree(root: Behaviour, ctx: SeadContext, *, wall_timeout_s: float | None = None) -> bool:
     """Tick one tree to completion. Returns True on SUCCESS, False on FAILURE/abort/timeout."""
     tree = py_trees.trees.BehaviourTree(root)
-    deadline = None if wall_timeout_s is None else time.monotonic() + wall_timeout_s
+    deadline = None if wall_timeout_s is None else wall_clock() + wall_timeout_s
     try:
         while True:
             tree.tick()
             if root.status != Status.RUNNING:
                 break
-            if deadline is not None and time.monotonic() > deadline:
-                ctx.message = "行为树执行超时"
+            if deadline is not None and wall_clock() > deadline:
+                ctx.message = f"开发调试窗口到期：本技能墙钟执行超过 {wall_timeout_s:.0f} 秒；不是失控判定"
                 break
             time.sleep(TICK_SECONDS)
     finally:

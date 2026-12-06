@@ -1,4 +1,13 @@
-"""Runtime integration for safe, executable online composite Skills."""
+"""Runtime integration for safe, executable online composite Skills.
+
+FastAPI 迁移版：不再 sys.modules 反查 server 模块，改为显式依赖 app.*：
+  - ``install()`` 只在 FastAPI 应用就绪（``app.WEB_READY``）后执行补丁，
+    普通 ``import skills``（如 pytest 纯单元测试）与旧版"找不到 server 即
+    跳过"语义一致，不打任何补丁；
+  - 复合技能 REST 路由改为模块级 APIRouter，由 app.main include；
+  - 原 ``_install_execution_scope``（包装 server._execution_robot_ids 的补丁）
+    并入 ``app.services.task_runner._execution_robot_ids`` 本体。
+"""
 
 from __future__ import annotations
 
@@ -8,23 +17,25 @@ import re
 import sys
 import threading
 
-
 _INSTALLED = False
 
 
-def _server_module():
-    for name in ("server", "backend.server", "__main__"):
-        module = sys.modules.get(name)
-        if module is not None and hasattr(module, "app") and hasattr(module, "state"):
-            return module
-    return None
+def _web_ready() -> bool:
+    app_module = sys.modules.get("app")
+    return bool(app_module and getattr(app_module, "WEB_READY", False))
 
 
-def _component_names(web) -> set[str]:
+def _state():
+    from app.state import state
+
+    return state
+
+
+def _component_names(state) -> set[str]:
     from skills.composite_skill import OnlineCompositeSkill
 
     names = set()
-    for registry in web.state.robot_registries.values():
+    for registry in state.robot_registries.values():
         for metadata in registry.list_skills():
             name = str(metadata.get("name") or "")
             skill = registry.get_skill(name)
@@ -37,13 +48,13 @@ def _component_names(web) -> set[str]:
     return names
 
 
-def _register_definition(web, definition: dict) -> list[str]:
+def _register_definition(state, definition: dict) -> list[str]:
     from skills.composite_skill import OnlineCompositeSkill
 
     supported = set(definition.get("robot_type") or ["UAV"])
-    world = web.state.get_world_snapshot().get("robots", {})
+    world = state.get_world_snapshot().get("robots", {})
     registered = []
-    for robot_id, registry in web.state.robot_registries.items():
+    for robot_id, registry in state.robot_registries.items():
         robot_type = str(world.get(robot_id, {}).get("robot_type", "UAV")).upper()
         if robot_type not in supported:
             continue
@@ -66,30 +77,33 @@ def _register_definition(web, definition: dict) -> list[str]:
     return registered
 
 
-def _create_definition(web, definition: dict) -> dict:
+def _create_definition(state, definition: dict) -> dict:
     from skills.composite_skill_manager import get_composite_skill_manager
 
-    if not web.state.initialized:
+    if not state.initialized:
         raise RuntimeError("System must be initialized before creating an executable Skill")
     manager = get_composite_skill_manager()
     normalized = manager.create_skill(
         definition,
-        allowed_skills=_component_names(web),
+        allowed_skills=_component_names(state),
     )
     registered = []
     try:
-        registered = _register_definition(web, normalized)
+        registered = _register_definition(state, normalized)
     except Exception:
-        for registry in web.state.robot_registries.values():
+        for registry in state.robot_registries.values():
             registry.unregister_skill(normalized["name"])
         manager.remove_skill(normalized["name"])
         raise
-    web.state.push_log(
+    state.push_log(
         "success",
         f"Online executable Skill registered: {normalized['name']} "
         f"({len(registered)} robot(s))",
     )
-    web.socketio.emit("skill_catalog", web._get_skill_catalog())
+    from app.compat.emit import emit
+    from app.services.catalog import _get_skill_catalog
+
+    emit("skill_catalog", _get_skill_catalog())
     return {
         "ok": True,
         "name": normalized["name"],
@@ -98,47 +112,21 @@ def _create_definition(web, definition: dict) -> dict:
     }
 
 
-def _remove_definition(web, name: str) -> bool:
+def _remove_definition(state, name: str) -> bool:
     from skills.composite_skill_manager import get_composite_skill_manager
 
     manager = get_composite_skill_manager()
     removed = manager.remove_skill(name)
-    for registry in web.state.robot_registries.values():
+    for registry in state.robot_registries.values():
         registry.unregister_skill(name)
     if removed:
-        web.state.push_log("info", f"Online executable Skill removed: {name}")
-        web.socketio.emit("skill_catalog", web._get_skill_catalog())
+        state.push_log("info", f"Online executable Skill removed: {name}")
+        from app.compat.emit import emit
+        from app.services.catalog import _get_skill_catalog
+
+        emit("skill_catalog", _get_skill_catalog())
     return removed
 
-
-
-def _install_execution_scope(web) -> None:
-    """Reserve every UAV used by a composite that wraps a swarm Skill."""
-    from skills.composite_skill_manager import get_composite_skill_manager
-
-    if getattr(web, "_online_composite_scope_hook", False):
-        return
-    original = web._execution_robot_ids
-
-    def execution_robot_ids(robot_id: str, skill_name: str, parameters: dict):
-        definition = get_composite_skill_manager().get_definition(skill_name)
-        if definition:
-            swarm_step = next(
-                (
-                    step
-                    for step in definition.get("steps", [])
-                    if step.get("skill") in web._SWARM_SKILL_NAMES
-                ),
-                None,
-            )
-            if swarm_step:
-                merged = dict(definition.get("defaults") or {})
-                merged.update(parameters or {})
-                return original(robot_id, swarm_step["skill"], merged)
-        return original(robot_id, skill_name, parameters)
-
-    web._execution_robot_ids = execution_robot_ids
-    web._online_composite_scope_hook = True
 
 def _parse_json_object(raw) -> dict:
     cleaned = str(raw or "").strip()
@@ -154,12 +142,12 @@ def _parse_json_object(raw) -> dict:
     return value
 
 
-def _generate_definition(web, name: str, requirement: str) -> dict:
+def _generate_definition(state, name: str, requirement: str) -> dict:
     from llm_client import get_client
 
-    allowed = _component_names(web)
+    allowed = _component_names(state)
     catalog = []
-    for registry in web.state.robot_registries.values():
+    for registry in state.robot_registries.values():
         for entry in registry.get_skill_catalog():
             if entry.get("name") in allowed:
                 catalog.append({
@@ -200,7 +188,7 @@ def _generate_definition(web, name: str, requirement: str) -> dict:
     return definition
 
 
-def _install_registry_hook(web) -> None:
+def _install_registry_hook() -> None:
     from skills.composite_skill import (
         CreateCompositeSkill,
         OnlineCompositeSkill,
@@ -231,7 +219,9 @@ def _install_registry_hook(web) -> None:
     SkillRegistry.__init__ = patched_init
     SkillRegistry.unregister_skill = unregister_skill
     SkillRegistry._online_composite_hook = True
-    configure_composite_creator(lambda definition: _create_definition(web, definition))
+    configure_composite_creator(
+        lambda definition: _create_definition(_state(), definition)
+    )
 
 
 def _install_runtime_hook() -> None:
@@ -357,105 +347,94 @@ def _install_agent_guards() -> None:
     )
 
 
-def _add_route(app, rule: str, endpoint: str, view_func, methods) -> None:
-    if endpoint in app.view_functions:
-        return
-    from werkzeug.routing import Rule
+def _build_router():
+    """复合技能 REST 路由（旧版 _install_routes 动态注册的等价 APIRouter）。"""
+    from fastapi import APIRouter, Body  # collection POST 保留 dict（definition 透传语义）
+    from pydantic import BaseModel
 
-    app.url_map.add(Rule(rule, endpoint=endpoint, methods=set(methods)))
-    app.view_functions[endpoint] = view_func
-
-
-def _install_routes(web) -> None:
-    from flask import jsonify, request
+    from app.routers.common import jsonify
     from skills.composite_skill_manager import get_composite_skill_manager
 
-    def collection():
-        manager = get_composite_skill_manager()
-        if request.method == "GET":
-            skills = manager.list_definitions()
-            return jsonify({"ok": True, "count": len(skills), "skills": skills})
-        if web.state.is_executing:
+    class CompositeGenerateRequest(BaseModel):
+        name: str = ""
+        requirement: str = ""
+
+    router = APIRouter()
+
+    @router.get("/api/skills/composite")
+    def composite_collection_get():
+        skills = get_composite_skill_manager().list_definitions()
+        return jsonify({"ok": True, "count": len(skills), "skills": skills})
+
+    @router.post("/api/skills/composite")
+    def composite_collection_post(payload: dict = Body(default={})):
+        state = _state()
+        if state.is_executing:
             return jsonify({
                 "ok": False,
                 "error": "Cannot change executable Skills while a mission is running",
-            }), 409
-        data = request.get_json(silent=True) or {}
+            }, 409)
+        data = payload
         definition = data.get("definition") if isinstance(data.get("definition"), dict) else data
         try:
-            return jsonify(_create_definition(web, definition)), 201
+            return jsonify(_create_definition(state, definition), 201)
         except Exception as exc:
-            return jsonify({"ok": False, "error": str(exc)}), 400
+            return jsonify({"ok": False, "error": str(exc)}, 400)
 
-    def generate():
-        if web.state.is_executing:
+    @router.post("/api/skills/composite/generate")
+    def composite_generate(payload: CompositeGenerateRequest = CompositeGenerateRequest()):
+        state = _state()
+        if state.is_executing:
             return jsonify({
                 "ok": False,
                 "error": "Cannot change executable Skills while a mission is running",
-            }), 409
-        data = request.get_json(silent=True) or {}
+            }, 409)
+        data = payload.model_dump()
         name = str(data.get("name") or "").strip()
         requirement = str(data.get("requirement") or "").strip()
         if not name or not requirement:
-            return jsonify({"ok": False, "error": "name and requirement are required"}), 400
+            return jsonify({"ok": False, "error": "name and requirement are required"}, 400)
         try:
-            definition = _generate_definition(web, name, requirement)
-            return jsonify(_create_definition(web, definition)), 201
+            definition = _generate_definition(state, name, requirement)
+            return jsonify(_create_definition(state, definition), 201)
         except Exception as exc:
-            return jsonify({"ok": False, "error": str(exc)}), 400
+            return jsonify({"ok": False, "error": str(exc)}, 400)
 
-    def detail(name):
-        manager = get_composite_skill_manager()
-        definition = manager.get_definition(name)
-        if request.method == "GET":
-            if definition is None:
-                return jsonify({"ok": False, "error": "Skill not found"}), 404
-            return jsonify({"ok": True, "definition": definition})
-        if web.state.is_executing:
+    @router.get("/api/skills/composite/{name}")
+    def composite_detail_get(name: str):
+        definition = get_composite_skill_manager().get_definition(name)
+        if definition is None:
+            return jsonify({"ok": False, "error": "Skill not found"}, 404)
+        return jsonify({"ok": True, "definition": definition})
+
+    @router.delete("/api/skills/composite/{name}")
+    def composite_detail_delete(name: str):
+        state = _state()
+        definition = get_composite_skill_manager().get_definition(name)
+        if state.is_executing:
             return jsonify({
                 "ok": False,
                 "error": "Cannot change executable Skills while a mission is running",
-            }), 409
+            }, 409)
         if definition is None:
-            return jsonify({"ok": False, "error": "Skill not found"}), 404
-        _remove_definition(web, name)
+            return jsonify({"ok": False, "error": "Skill not found"}, 404)
+        _remove_definition(state, name)
         return jsonify({"ok": True, "removed": name})
 
-    _add_route(
-        web.app,
-        "/api/skills/composite",
-        "online_composite_collection",
-        collection,
-        ["GET", "POST"],
-    )
-    _add_route(
-        web.app,
-        "/api/skills/composite/generate",
-        "online_composite_generate",
-        generate,
-        ["POST"],
-    )
-    _add_route(
-        web.app,
-        "/api/skills/composite/<name>",
-        "online_composite_detail",
-        detail,
-        ["GET", "DELETE"],
-    )
+    return router
+
+
+router = _build_router()
 
 
 def install() -> None:
+    """应用启动时显式调用（app.main）；skills/__init__ 的自动调用在
+    FastAPI 应用未就绪时静默跳过，与旧版语义一致。"""
     global _INSTALLED
-    if _INSTALLED:
-        return
-    web = _server_module()
-    if web is None:
+    if _INSTALLED or not _web_ready():
         return
     _INSTALLED = True
-    _install_registry_hook(web)
+    _install_registry_hook()
     _install_runtime_hook()
     _install_cross_formation()
     _install_agent_guards()
-    _install_execution_scope(web)
-    _install_routes(web)
-

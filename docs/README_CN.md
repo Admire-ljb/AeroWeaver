@@ -34,9 +34,7 @@ python -m venv .venv
 
 ```bash
 pip install -r requirements/mock.txt
-npm --prefix frontend ci
-npm --prefix frontend run build
-python backend/server.py
+python backend/run_server.py
 ```
 
 打开 **[http://127.0.0.1:5001](http://127.0.0.1:5001)**。全新检出的项目默认使用 Mock 和手动模式，选择一架无人机即可尝试执行技能。

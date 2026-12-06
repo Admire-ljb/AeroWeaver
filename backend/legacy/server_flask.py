@@ -30,21 +30,13 @@ from dataclasses import asdict, dataclass
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Optional
 
-def _resolve_runtime_layout(server_file):
-    backend_dir = os.path.dirname(os.path.abspath(server_file))
-    if os.path.basename(backend_dir).lower() == "backend":
-        project_root = os.path.dirname(backend_dir)
-        ui_dist = os.path.join(project_root, "frontend", "dist")
-    else:
-        project_root = backend_dir
-        ui_dist = os.path.join(project_root, "ui", "dist")
-    return backend_dir, project_root, ui_dist
-
-
-_BACKEND_DIR, _PROJECT_ROOT, _UI_DIST = _resolve_runtime_layout(__file__)
+_BACKEND_DIR = os.path.dirname(os.path.abspath(__file__))
+_PROJECT_ROOT = (os.path.dirname(_BACKEND_DIR)
+                 if os.path.basename(_BACKEND_DIR).lower() == "backend"
+                 else _BACKEND_DIR)
 sys.path.insert(0, _BACKEND_DIR)
 
-from flask import Flask, Response, jsonify, request, send_from_directory, send_file, stream_with_context
+from flask import Flask, Response, jsonify, request, stream_with_context
 from flask_socketio import SocketIO, emit
 from flask_cors import CORS
 from brain.uav_agent_context import UAVAgentContextStore, normalize_robot_id
@@ -84,7 +76,7 @@ def _persist_fleet_count(count: int) -> None:
     os.replace(temp_path, _FLEET_STATE_PATH)
 
 # ── Flask 应用 ─────────────────────────────────────────────────────────────────
-app = Flask(__name__, static_folder=_UI_DIST, static_url_path="")
+app = Flask(__name__, static_folder=None)  # 纯 API 后端；交互界面由 5002 vite preview 服务
 app.config["SECRET_KEY"] = os.environ.get("FLASK_SECRET_KEY", "aeroweaver-dev")
 CORS(app, resources={r"/api/*": {"origins": "*"}, r"/socket.io/*": {"origins": "*"}})
 socketio = SocketIO(app, cors_allowed_origins="*", async_mode="threading",
@@ -3533,29 +3525,6 @@ def api_sensor_distance():
     })
 
 
-# ── 前端静态文件服务 ──────────────────────────────────────────────────────────
-
-@app.route("/")
-def serve_frontend_index():
-    """Serve the AeroWeaver SPA entry point."""
-    index = os.path.join(_UI_DIST, "index.html")
-    if os.path.exists(index):
-        return send_file(index)
-    return "<h2>AeroWeaver frontend is not built. Run the UI production build first.</h2>", 503
-
-@app.route("/<path:path>")
-def serve_frontend(path):
-    """Serve React build dist. Non-API routes fall through to index.html (SPA)."""
-    if path.startswith("api/") or path.startswith("socket.io"):
-        return jsonify({"error": "not found"}), 404
-    if path and os.path.exists(os.path.join(_UI_DIST, path)):
-        return send_from_directory(_UI_DIST, path)
-    index = os.path.join(_UI_DIST, "index.html")
-    if os.path.exists(index):
-        return send_file(index)
-    return "<h2>前端未构建，请先运行 cd frontend && npm run build</h2>", 200
-
-
 # ══════════════════════════════════════════════════════════════════════════════
 #  WebSocket 事件
 # ══════════════════════════════════════════════════════════════════════════════
@@ -6575,6 +6544,37 @@ if __name__ == "__main__":
     init_thread.start()
 
     server_port = int(os.getenv("AEROWEAVER_PORT", "5001"))
-    logger.info(f"AeroWeaver 控制台服务启动于 http://localhost:{server_port}")
+    server_host = os.getenv("AEROWEAVER_HOST", "127.0.0.1")
+    logger.info(f"AeroWeaver API 后端启动中: http://127.0.0.1:{server_port}")
 
-    socketio.run(app, host="0.0.0.0", port=server_port, debug=False, use_reloader=False, allow_unsafe_werkzeug=True)
+    # 本机回环监听即可（新 UI 经 vite preview 代理访问 /api 与 /socket.io）；
+    # 屏蔽 Werkzeug 开发服务器横幅，避免误导性的 0.0.0.0/网卡地址出现在终端。
+    import click as _click
+    import flask.cli as _flask_cli
+    import werkzeug.serving as _ws
+
+    _click.echo = lambda *a, **k: None  # " * Serving Flask app / Debug mode" 两行
+    _flask_cli.show_server_banner = lambda *a, **k: None
+
+    class _QuietThreadedServer(_ws.ThreadedWSGIServer):
+        def log_startup(self):  # 替代横幅：一行纯后端 API 提示
+            logger.info(f"AeroWeaver API 就绪: http://127.0.0.1:{self.port}")
+
+    _orig_make_server = _ws.make_server
+
+    def _quiet_make_server(host, port, wsgi_app, threaded=False, processes=1,
+                           request_handler=None, passthrough_errors=False,
+                           ssl_context=None, fd=None):
+        if threaded:
+            return _QuietThreadedServer(
+                host, port, wsgi_app, request_handler, passthrough_errors,
+                ssl_context, fd=fd,
+            )
+        return _orig_make_server(
+            host, port, wsgi_app, threaded, processes, request_handler,
+            passthrough_errors, ssl_context, fd=fd,
+        )
+
+    _ws.make_server = _quiet_make_server
+
+    socketio.run(app, host=server_host, port=server_port, debug=False, use_reloader=False, allow_unsafe_werkzeug=True)

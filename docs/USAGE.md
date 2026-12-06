@@ -30,12 +30,7 @@ python -m venv .venv
 source .venv/bin/activate
 pip install -r requirements/mock.txt
 
-cd frontend
-npm ci
-npm run build
-cd ..
-
-SIM_ADAPTER=mock AEROWEAVER_UAV_COUNT=3 python backend/server.py
+SIM_ADAPTER=mock AEROWEAVER_UAV_COUNT=3 python backend/run_server.py
 ```
 
 On Windows PowerShell, clone the repository and enter its directory first, then run:
@@ -45,14 +40,9 @@ python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements/mock.txt
 
-Set-Location frontend
-npm ci
-npm run build
-Set-Location ..
-
 $env:SIM_ADAPTER = "mock"
 $env:AEROWEAVER_UAV_COUNT = "3"
-python backend/server.py
+python backend/run_server.py
 ```
 
 Open [http://127.0.0.1:5001](http://127.0.0.1:5001).
@@ -138,11 +128,10 @@ AIRSIM_CAMERA_RELAY_ENABLED=true
 AIRSIM_CAMERA_RELAY_URL=http://127.0.0.1:8765
 ```
 
-Then build the UI and start the server:
+Then start the server:
 
 ```bash
-cd frontend && npm ci && npm run build && cd ..
-python backend/server.py
+python backend/run_server.py
 ```
 
 For a remote AirSim instance, set `AIRSIM_HOST` to its reachable address. Keep
@@ -321,20 +310,10 @@ python -m unittest \
   tests.test_basic_skills
 ```
 
-Frontend:
-
-```bash
-cd frontend
-npm ci
-npm run lint
-npm run build
-```
-
 ## Repository Layout
 
 ```text
 backend/        Python service, adapters, agents, skills, and simulation assets
-frontend/       React operations console
 deploy/         Dockerfiles and Compose definitions
 docs/           Documentation, screenshots, and the Chinese README source
 requirements/   Python dependency groups

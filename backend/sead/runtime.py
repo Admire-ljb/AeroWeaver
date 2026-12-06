@@ -72,15 +72,19 @@ def commander_brief(uav_states: dict) -> str:
         "交战规则：\n"
         "1. 侦察机 UAV_1 只负责巡逻、真实几何航迹发现/标记与毁伤评估，不宣称具备 ESM 辐射侦测；\n"
         "2. AR-UAV 只能撞击有雷达的目标 R_S01/R_S02/R_F01/R_G01，严禁攻击无雷达的 R_C01；\n"
-        "3. 第一波 UAV_2/UAV_3 默认分别处理 R_S01/R_S02；第二波 UAV_4/UAV_5/UAV_6 先进入待命空域，"
-        "第一波结束后只接续仍存活、已标记且未被认领的雷达目标，无任务则继续待命；\n"
-        "4. 炸弹卡车 UAV_7/UAV_8 在防区外待机，只有人类指挥官明确下达“清场”后才可攻击残余 "
-        "R_S01/R_S02/R_C01；已被 AR-UAV 摧毁的目标自动跳过；\n"
+        "3. 反辐射突击集群（UAV_2~UAV_6 共 5 机）：受令后集群一起向东机动至任务区东南集结点编队"
+        "待命；ISR 标记任一存活雷达目标后集群同时进入打击段，各机动态认领存活雷达目标实施反辐射"
+        "撞击；某目标被友机摧毁或撞击未中时自动改打其余存活雷达目标，不重复打击已摧毁目标；\n"
+        "4. 重型战斗机 UAV_7/UAV_8 在防区外高空待机，只有人类指挥官明确下达“清场”后才可攻击残余 "
+        "R_S01/R_S02/R_C01；已被反辐射无人机摧毁的目标自动跳过；\n"
         "5. 所有单位保持数据链畅通：每架无人机的 coordination_peers 应包含其余全部无人机；\n"
         "6. initialization 返回空数组 []，movement_budget_m 填 40，scenario.type 填 generic。\n"
-        "任务分解要求：8 架无人机各一条符合机型和波次的子任务；第一波可写明确雷达目标，"
-        "第二波不要预先写死目标编号；不得把 R_C01 分给 AR-UAV。operator_report 只简述任务阶段，"
-        "最终分配清单由系统根据校验结果生成。"
+        "任务分解要求：8 架无人机各一条符合机型和集群角色的子任务；反辐射集群成员（UAV_2~UAV_6）"
+        "的任务统一描述为随集群东进、在集结点编队并动态打击存活雷达目标，不要写死目标编号；"
+        "不得把 R_C01 分给 AR-UAV。operator_report 只简述任务阶段，最终分配清单由系统根据校验"
+        "结果生成。\n"
+        "语言要求：description/summary/operator_report 以及全部 assignments[].task 必须用简体中文"
+        "书写（面向指挥官的一句话可执行任务），平台与目标编号（UAV_1、R_S01 等）保留原样不翻译。"
     )
 
 
@@ -109,14 +113,11 @@ def default_task(robot_id: str) -> str:
         return ("侦察机前出至防区外高空巡逻，建立任务空域态势感知；通过真实 B_ISR1/geo "
                 "几何航迹发现并标记红方节点，为 AR-UAV 提供雷达目标位置并承担毁伤评估。")
     if kind == "arm":
-        if doctrine.AR_WAVE.get(robot_id) == 1:
-            target = doctrine.AR_WAVE1_DEFAULT_TARGET[robot_id]
-            return (f"第一波 AR-UAV：进入指定待命空域；ISR 对已分配目标 {target}"
-                    f"（{doctrine.NODES[target]['label']}）建立有效航迹后，实施反辐射撞击；"
-                    "禁止攻击无雷达的指挥所或擅自改换目标。")
-        return ("第二波 AR-UAV/预备队：进入指定待命空域；第一波结束后，只接续仍存活、"
-                "已获 ISR 标记且未被认领的雷达目标；无有效目标则继续待命，禁止攻击指挥所。")
-    return ("炸弹卡车：在防区外高空待机，准备攻击残余 SAM 发射车 R_S01/R_S02 和指挥所 R_C01；"
+        return ("反辐射突击集群成员（UAV_2~UAV_6 共 5 机）：受令后随集群向东机动至任务区东南"
+                "集结点编队待命；ISR 标记任一存活雷达目标后集群同时进入打击段，各机动态认领"
+                "存活雷达目标实施反辐射撞击；目标被友机摧毁或撞击未中自动改打其余存活雷达；"
+                "禁止攻击无雷达的指挥所。")
+    return ("重型战斗机：在防区外高空待机，准备攻击残余 SAM 发射车 R_S01/R_S02 和指挥所 R_C01；"
             "未收到指挥官明确“清场”指令前禁止开火，已摧毁目标自动跳过。")
 
 
@@ -125,7 +126,7 @@ def _operator_report(assignments: list[dict]) -> str:
     lines = ["已接收 DEAD（摧毁敌方防空）作战命令。经机型、目标类型和波次校验后的任务分解："]
     for item in assignments:
         lines.append(f"• {item['robot_id']}：{item['task'].splitlines()[0]}")
-    lines.append("• 全体保持数据链畅通；AR-UAV 未获真实 ISR 标记不得进入撞击段，卡车未获人工清场不得开火。")
+    lines.append("• 全体保持数据链畅通；反辐射无人机未获真实 ISR 标记不得进入撞击段，重型战斗机未获人工清场不得开火。")
     return "\n".join(lines)
 
 
@@ -143,7 +144,7 @@ def fallback_commander_result(message: str) -> dict:
     return {
         "type": "mission",
         "description": str(message or "")[:300],
-        "summary": "ISR 真实航迹标记；两波 AR-UAV 只打雷达载体；卡车在人工清场后打击残余 SAM 与指挥所。",
+        "summary": "ISR 真实航迹标记；反辐射突击集群（5 机）东进编队后动态打击存活雷达载体；重型战斗机在人工清场后打击残余 SAM 与指挥所。",
         "operator_report": _operator_report(assignments),
         "assignments": assignments,
         "metrics": [{"key": "nodes_destroyed_pct", "label": "红方节点摧毁率", "unit": "%",
@@ -161,9 +162,8 @@ def fallback_commander_result(message: str) -> dict:
 
 
 def normalize_commander_result(result: dict, message: str) -> dict:
-    """Force staff-LLM output into the DEAD role/type/wave contract."""
+    """Force staff-LLM output into the DEAD role/type/strike-group contract."""
     by_robot = {}
-    used_arm_targets: set[str] = set()
     for item in result.get("assignments") or []:
         if not isinstance(item, dict):
             continue
@@ -176,17 +176,8 @@ def normalize_commander_result(result: dict, message: str) -> dict:
         item = by_robot.get(robot_id) or {}
         task = str(item.get("task") or "").strip() or default_task(robot_id)
         if kind == "arm":
-            if doctrine.AR_WAVE.get(robot_id) == 1:
-                node = extract_node(task)
-                if not node or not doctrine.target_allowed(kind, node) or node in used_arm_targets:
-                    free = [candidate for candidate in doctrine.RADAR_TARGET_PRIORITY
-                            if candidate not in used_arm_targets]
-                    node = free[0] if free else doctrine.AR_WAVE1_DEFAULT_TARGET[robot_id]
-                    task = default_task(robot_id)
-                used_arm_targets.add(node)
-            else:
-                # Wave 2 is a dynamic reserve pool, not three stale preassignments.
-                task = default_task(robot_id)
+            # 集群战法：目标由执行段动态认领，任务文本不写死编号（与执行保持一致）。
+            task = default_task(robot_id)
         elif kind == "striker":
             node = extract_node(task)
             if node and not doctrine.target_allowed(kind, node):
@@ -220,13 +211,8 @@ def default_plan(robot_id: str, mission) -> list[dict]:
     if kind == "isr":
         return [{"step": 1, "skill": "sead_recon_patrol", "robot": robot_id, "parameters": {}}]
     if kind == "arm":
-        standby = {"step": 1, "skill": "sead_aru_standby", "robot": robot_id, "parameters": {}}
-        target = mission.arm_target(robot_id) or doctrine.AR_WAVE1_DEFAULT_TARGET.get(robot_id)
-        if not target:
-            return [standby]
-        mission.assign_arm_target(robot_id, target)
-        return [standby, {"step": 2, "skill": "sead_decoy_strike", "robot": robot_id,
-                          "parameters": {"target": target}}]
+        # 集群战法：先集结编队，打击目标由执行段动态认领（不预先写死）。
+        return [{"step": 1, "skill": "sead_aru_standby", "robot": robot_id, "parameters": {}}]
     return [
         {"step": 1, "skill": "sead_standoff_hold", "robot": robot_id, "parameters": {}},
         {"step": 2, "skill": "sead_await_clearance", "robot": robot_id, "parameters": {}},
@@ -239,10 +225,6 @@ def validate_plan(robot_id: str, steps, mission) -> list[dict] | None:
 
     kind = doctrine.ROSTER[robot_id]["kind"]
     allowed = SEAD_SKILLS[kind] | COGNITIVE_PASSTHROUGH
-    assigned = mission.arm_target(robot_id) if kind == "arm" else ""
-    if kind == "arm" and not assigned and doctrine.AR_WAVE.get(robot_id) == 1:
-        assigned = doctrine.AR_WAVE1_DEFAULT_TARGET[robot_id]
-        mission.assign_arm_target(robot_id, assigned)
     cleaned: list[dict] = []
     seen = set()
     for index, step in enumerate(steps or [], start=1):
@@ -253,17 +235,14 @@ def validate_plan(robot_id: str, steps, mission) -> list[dict] | None:
             continue
         parameters = dict(step.get("parameters") or {})
         target = ""
-        if skill in ("sead_decoy_strike", "sead_strike"):
+        if skill == "sead_decoy_strike":
+            # 集群战法：AR 打击目标由执行段动态认领，LLM 计划中的打击步骤一律剔除。
+            continue
+        elif skill == "sead_strike":
             requested = normalize_node(parameters.get("target"))
-            if skill == "sead_decoy_strike":
-                target = requested or assigned
-                # The local model cannot retarget or switch to a non-radar node.
-                if not target or target != assigned or not doctrine.target_allowed(kind, target):
-                    continue
-            else:
-                target = requested or mission.preferred.get(robot_id) or mission.claimable(robot_id) or ""
-                if not target or not doctrine.target_allowed(kind, target):
-                    continue
+            target = requested or mission.preferred.get(robot_id) or mission.claimable(robot_id) or ""
+            if not target or not doctrine.target_allowed(kind, target):
+                continue
             parameters = {"target": target}
         else:
             parameters = {}
@@ -275,14 +254,9 @@ def validate_plan(robot_id: str, steps, mission) -> list[dict] | None:
     if not any(step["skill"] in SEAD_SKILLS[kind] for step in cleaned):
         return None
     if kind == "arm":
-        strikes = [i for i, step in enumerate(cleaned) if step["skill"] == "sead_decoy_strike"]
-        if doctrine.AR_WAVE.get(robot_id) == 1 and not strikes and assigned:
-            cleaned.append({"step": 0, "skill": "sead_decoy_strike", "robot": robot_id,
-                            "parameters": {"target": assigned}})
-            strikes = [len(cleaned) - 1]
-        if strikes and not any(step["skill"] == "sead_aru_standby" for step in cleaned):
-            cleaned.insert(strikes[0], {"step": 0, "skill": "sead_aru_standby", "robot": robot_id,
-                                        "parameters": {}})
+        if not any(step["skill"] == "sead_aru_standby" for step in cleaned):
+            cleaned.insert(0, {"step": 0, "skill": "sead_aru_standby", "robot": robot_id,
+                               "parameters": {}})
     if kind == "striker":
         if any(step["skill"] == "sead_strike" for step in cleaned) and not any(
                 step["skill"] == "sead_await_clearance" for step in cleaned):
@@ -323,7 +297,7 @@ def run_commander_input(hooks: dict, *, message: str, display_message: str, mode
         hooks["commander_reply"]("COMMANDER", sid, inventory_reply, intent="CHAT", message=display_message)
         return
     conversational = mode == "chat" or (mode == "auto" and looks_like_question(message))
-    result = _commander_plan(hooks, message, conversational)
+    result = _commander_plan(hooks, message, conversational, sid=sid)
     if result.get("type") == "chat":
         state.agent_contexts.append_history("COMMANDER", "user", message)
         state.agent_contexts.append_history("COMMANDER", "assistant", str(result.get("reply") or ""))
@@ -333,11 +307,22 @@ def run_commander_input(hooks: dict, *, message: str, display_message: str, mode
     _start_mission(hooks, result, message=message, display_message=display_message, sid=sid)
 
 
-def _commander_plan(hooks: dict, message: str, conversational: bool) -> dict:
-    from brain.commander import handle_global_input
+def _commander_plan(hooks: dict, message: str, conversational: bool, sid: str = "") -> dict:
+    from brain.commander import handle_global_input, render_order_reply
     from llm_client import get_client
 
     state = hooks["state"]
+    emit_fn = hooks.get("emit")
+
+    def _stream_mark(payload: dict) -> None:
+        """One commander_stream frame to the operator's socket (best-effort)."""
+        if emit_fn and sid:
+            try:
+                emit_fn("commander_stream", payload, to=sid)
+            except Exception:
+                pass
+
+    _stream_mark({"stage": "planning", "done": False})
     try:
         uav_states = hooks["uav_states"]()
         with state.agent_contexts.conversation_lock("COMMANDER"):
@@ -352,6 +337,7 @@ def _commander_plan(hooks: dict, message: str, conversational: bool) -> dict:
         state.push_log("warning", f"参谋LLM 规划失败，回退到确定性任务分解：{exc}")
         result = None
     if conversational:
+        _stream_mark({"done": True})
         return {"type": "chat", "reply": str((result or {}).get("reply") or
                                              _status_text(hooks) + "\n（可用指挥命令：清场 / 暂停 / 返航 / 汇报战况）")}
     if not result or result.get("type") != "mission" or not result.get("assignments"):
@@ -360,9 +346,32 @@ def _commander_plan(hooks: dict, message: str, conversational: bool) -> dict:
     else:
         normalized = normalize_commander_result(result, message)
         source = "llm"
-    normalized["operator_report"] += f"\n\n〔任务分解来源：{'参谋LLM' if source == 'llm' else '确定性回退（LLM 输出不可用）'}〕"
+    # 第二次调用：基于校验后的分配流式生成正式作战命令正文（纯文本流式）。
+    # 确定性兜底：渲染失败或漏掉任一分配机时，回退到既有 operator_report 模板文本。
+    fallback_reply = normalized["operator_report"]
+    _stream_mark({"stage": "reply", "done": False})
+    rendered = None
+    if source == "llm":
+        def _on_reply(delta: str) -> None:
+            if delta:
+                _stream_mark({"stage": "reply", "delta": delta, "done": False})
+
+        rendered = render_order_reply(get_client(module="planner"), normalized, on_chunk=_on_reply)
+        if rendered:
+            missing = [
+                robot_id for robot_id in (item.get("robot_id") for item in normalized.get("assignments") or [])
+                if robot_id and robot_id not in rendered and robot_id.replace("_", "-") not in rendered
+            ]
+            if missing:
+                logger.warning("参谋回复渲染缺少 %s，回退确定性文本", missing)
+                rendered = None
+    if not rendered:
+        _stream_mark({"stage": "reply", "delta": fallback_reply, "done": False})
+        rendered = fallback_reply
+    normalized["operator_report"] = rendered + f"\n\n〔任务分解来源：{'参谋LLM' if source == 'llm' else '确定性回退（LLM 输出不可用）'}〕"
     normalized["source"] = source
     state.push_log("info", f"DEAD 任务分解完成（来源：{source}）", {"intent": "sead_commander", "source": source})
+    _stream_mark({"done": True})
     return normalized
 
 
@@ -391,10 +400,9 @@ def _start_mission(hooks: dict, result: dict, *, message: str, display_message: 
         for item in assignments:
             robot_id = item["robot_id"]
             kind = doctrine.ROSTER[robot_id]["kind"]
-            node = extract_node(item["task"]) if kind in ("arm", "striker") else None
-            if kind == "arm":
-                sead.assign_arm_target(robot_id, node)
-            elif kind == "striker":
+            node = extract_node(item["task"]) if kind == "striker" else None
+            if kind == "striker":
+                # 集群战法：AR 目标由执行段动态认领，仅 striker 保留 LLM 偏好目标。
                 sead.set_preferred(robot_id, node)
         sead.log("任务开始：" + str(result.get("description") or display_message), kind="mission")
     except Exception as exc:
@@ -451,8 +459,12 @@ def _start_mission(hooks: dict, result: dict, *, message: str, display_message: 
                      name="sead-supervisor").start()
 
 
-def _notify(robot_id: str, text: str, kind: str, details: dict | None = None) -> None:
-    """Operator-facing channel for behavior trees (installed on the adapter)."""
+def _notify(robot_id: str, text: str, kind: str, details: dict | None = None,
+            chat: bool = True, log_text: str | None = None) -> None:
+    """Operator-facing channel for behavior trees (installed on the adapter).
+
+    chat=False 的技术性报文（航路 ACK 正常确认等）只进日志流水，不进指挥通信；
+    log_text 允许日志保留全字段诊断而聊天只显示精简文案。"""
     with _live_lock:
         live = dict(_live)
     hooks = live.get("hooks")
@@ -463,9 +475,10 @@ def _notify(robot_id: str, text: str, kind: str, details: dict | None = None) ->
         if details:
             metadata.update({key: value for key, value in details.items() if key != "message"})
         level = kind if kind in ("info", "success", "warning", "error") else "info"
-        hooks["state"].push_log(level, f"[{robot_id}] {text}", metadata)
-        hooks["agent_message"](robot_id, "COMMANDER", text, live.get("sid"),
-                               mission_id=live.get("mission_id") or "", kind="agent", inject=True)
+        hooks["state"].push_log(level, f"[{robot_id}] {log_text or text}", metadata)
+        if chat:
+            hooks["agent_message"](robot_id, "COMMANDER", text, live.get("sid"),
+                                   mission_id=live.get("mission_id") or "", kind="agent", inject=True)
     except Exception:
         logger.exception("SEAD notify failed")
 
@@ -482,9 +495,15 @@ def _run_assignment(hooks: dict, assignment: dict, sid: str, mission_id: str) ->
     state.agent_contexts.update_task(robot_id, task, "planning")
     hooks["agent_message"]("COMMANDER", robot_id, task, sid, mission_id=mission_id,
                            kind="assignment", inject=False)
-    hooks["agent_message"](robot_id, peers[0] if peers else "COMMANDER",
-                           f"数据链已建立（与其余 {len(peers)} 机互通）。受领任务：{task.splitlines()[0]}",
-                           sid, mission_id=mission_id, kind="peer", inject=True)
+    # 建链报文：逐 peer 维护链路图与对方 LLM 上下文，但只进日志，不再刷指挥通信。
+    for peer in peers:
+        hooks["agent_message"](robot_id, peer,
+                               f"数据链已建立（受领任务：{task.splitlines()[0]}）",
+                               sid, mission_id=mission_id, kind="peer", inject=True, chat=False)
+    # 受领确认回告指挥官（中文一句话；单机视图只落在发言机自己的视图）。
+    hooks["agent_message"](robot_id, "COMMANDER",
+                           f"已建立数据链（与其余 {len(peers)} 机互通），受领任务：{task.splitlines()[0]}",
+                           sid, mission_id=mission_id, kind="agent", inject=True)
     try:
         state.mission_progress.record_decision(mission_id, robot_id)
         hooks["emit_progress"](sid)
@@ -499,33 +518,47 @@ def _run_assignment(hooks: dict, assignment: dict, sid: str, mission_id: str) ->
         success = bool(execution.get("success"))
         summary = str(execution.get("summary") or "")
 
-        # Wave 2 has already moved to its holding airspace by this point. Once
-        # wave 1 is terminal, allocate only surviving, unclaimed radar targets.
-        if (kind == "arm" and doctrine.AR_WAVE.get(robot_id) == 2 and success
-                and adapter.alive(robot_id) and not sead.cancelled()):
-            target = sead.claim_next(robot_id)
-            if target:
-                task = task + f"\n〔第二波确定性接续：{target}（{doctrine.NODES[target]['label']}）〕"
+        # 反辐射突击集群：集结编队（standby）返回后进入动态接续段——循环认领存活
+        # 雷达目标逐一撞击；目标被友机抢先摧毁（树 SUCCESS）或撞击未中（FAILURE，
+        # 技能收尾已释放认领）时自动改打其余存活雷达；暂无可领目标时在编队掩护位
+        # 等待队友撞击结果；全部雷达摧毁则本机转掩护位结束。
+        if kind == "arm" and success and adapter.alive(robot_id) and not sead.cancelled():
+            from sead import agent_ctx
+
+            cluster_deadline = time.monotonic() + 2400.0   # 集群段安全上限
+            while (not sead.cancelled() and adapter.alive(robot_id)
+                   and time.monotonic() < cluster_deadline):
+                if all(sead.target_destroyed(node) for node in doctrine.RADAR_TARGET_PRIORITY):
+                    success = True
+                    summary = (summary + "；" if summary else "") + "全部存活雷达目标已摧毁，本机转编队掩护位"
+                    break
+                target = sead.claim_next(robot_id)
+                if not target:
+                    if sead.claimable(robot_id):
+                        continue            # 刚被队友抢认领 → 立即重试
+                    time.sleep(2.0)         # 队友打击进行中：编队掩护位等待
+                    continue
+                task = task + f"\n〔集群动态认领：{target}（{doctrine.NODES[target]['label']}）〕"
                 steps = [{"step": 1, "skill": "sead_decoy_strike", "robot": robot_id,
                           "parameters": {"target": target}}]
                 source = "fallback"
                 sead.plan_source[robot_id] = source
-                from sead import agent_ctx
                 agent_ctx.record_selection(
                     robot_id, task=task, kind=kind, allowed=sorted(SEAD_SKILLS[kind]),
                     directive=_planning_directive(task, kind, sorted(SEAD_SKILLS[kind])),
-                    response="第二波由任务黑板确定性分配，无需再次调用 LLM。",
+                    response="集群动态认领由任务黑板确定性分配，无需再次调用 LLM。",
                     plan=steps, source=source)
                 state.agent_contexts.update_task(robot_id, task, "executing")
                 hooks["agent_message"](robot_id, "COMMANDER",
-                                       f"{robot_id} 第二波接续已标记雷达目标 {target}，目标类型与认领校验通过。",
+                                       f"{robot_id} 集群动态认领存活雷达目标 {target}，目标类型与认领校验通过。",
                                        sid, mission_id=mission_id, kind="agent", inject=True)
                 execution = hooks["execute_plan"](task, steps, sid, robot_id, reply_to="COMMANDER") or {}
                 success = bool(execution.get("success"))
                 summary = str(execution.get("summary") or "")
-            else:
-                success = True
-                summary = (summary + "；" if summary else "") + "第二波预备队无需出动，继续在待命空域保持"
+                if target in sead.arm_impact:
+                    break                   # 本机撞击已在飞（终端段），等 AwImpact 结果
+                # 未消耗且树结束（被友机摧毁 SUCCESS / 撞击未中 FAILURE）→ 释放认领后改打下一目标
+                sead.release_claim(target, robot_id)
 
         if kind == "striker":
             success, summary = _truck_mopup(hooks, robot_id, task, sid, mission_id, success, summary)
@@ -601,13 +634,12 @@ def _planning_directive(task: str, kind: str, allowed: list[str]) -> str:
     """
     target_rule = {
         "isr": "你只能使用 sead_recon_patrol（不需要参数）。",
-        "arm": ("你是 AR-UAV。先用 sead_aru_standby 进入指定待命空域；只有任务已分配雷达目标时，"
-                "才使用 sead_decoy_strike，parameters.target 必须与受领任务完全一致。"
-                "只允许 R_S01/R_S02/R_F01/R_G01，禁止 R_C01；不得自行改换目标。"
-                "第二波未分配目标时只返回待命技能。"),
+        "arm": ("你是反辐射突击集群成员。只用 sead_aru_standby 进入任务区东南集结点编队；"
+                "打击目标由集群执行段动态认领（不需要你选 sead_decoy_strike，选了也会被剔除）。"
+                "只允许 R_S01/R_S02/R_F01/R_G01，禁止 R_C01。"),
         "striker": ("你可以使用 sead_standoff_hold、sead_await_clearance、sead_strike。"
                     "sead_strike 只允许残余 R_S01/R_S02/R_C01，parameters 必须包含 target；"
-                    "清场前禁止开火，独立雷达不是卡车主动认领目标。"),
+                    "清场前禁止开火，独立雷达不是重型战斗机主动认领目标。"),
     }[kind]
     lines = [
         task,
@@ -650,8 +682,13 @@ def _truck_mopup(hooks: dict, robot_id: str, task: str, sid: str, mission_id: st
         if not target:
             if not idle_announced:
                 idle_announced = True
+                if sead.strike_permitted():
+                    detail = ("清场已生效，残余 SAM 发射车与指挥所已全部摧毁，本机打击任务完成；"
+                              "在防区外待命，可下令返航。")
+                else:
+                    detail = "暂无可认领的残余 SAM/指挥所目标，在防区外保持待机。"
                 hooks["agent_message"](robot_id, "COMMANDER",
-                                       f"{robot_id} 暂无可认领的残余 SAM/指挥所目标，在防区外保持待机。",
+                                       f"{robot_id} {detail}",
                                        sid, mission_id=mission_id, kind="agent", inject=True)
             held = hooks["execute_plan"](
                 task, [{"step": 1, "skill": "sead_standoff_hold", "robot": robot_id, "parameters": {}}],
@@ -686,7 +723,7 @@ def _status_text(hooks: dict) -> str:
     destroyed = [f"{node}（{doctrine.NODES[node]['label']}，{info['node_destroyed_by'].get(node) or '?'}）"
                  for node in info["nodes_destroyed"]]
     alive = [f"{node}（{doctrine.NODES[node]['label']}）" for node in info["nodes_alive"]]
-    clearance = "已下达" if info["clearance"] else "未下达（炸弹卡车禁止开火）"
+    clearance = "已下达" if info["clearance"] else "未下达（重型战斗机禁止开火）"
     fleet = []
     snapshot = hooks["adapter"]().get_robot_snapshot()
     for robot_id in doctrine.ROBOT_IDS:
@@ -712,22 +749,43 @@ def _followup(hooks: dict, *, message: str, display_message: str, sid: str) -> N
     order = classify_followup(message)
     intent = "ORDER"
     if order == "CLEARANCE" and sead.phase == "complete":
-        # A finished mission needs no clearance; the trucks are back on their standoff pattern.
+        # A finished mission needs no clearance; the fighters are back on their standoff pattern.
         reply = "任务已完成：全部红方节点均已摧毁，无需再下达清场指令。"
         hooks["commander_reply"]("COMMANDER", sid, reply, intent="ORDER", message=display_message,
                                  mission_id=sead.mission_id or "")
         return
     if order == "CLEARANCE":
+        # 清场回复必须如实反映当前可打击目标集：反辐射集群可能已把 SAM 阵地打完，
+        # 只剩指挥所甚至什么都不剩——这时"获准开火"式回复会误导指挥官。
         fresh = sead.grant_clearance(message)
-        reply = ("清场指令已下达：炸弹卡车获准对残余 SAM 发射车和指挥所开火，将自动抵近、"
-                 "毁伤评估并在未命中时补射。" if fresh else "清场许可此前已生效，炸弹卡车已在打击序列中。")
-        if not sead.radar_clear():
-            reply += ("\n注意：雷达网尚未全部清除，仍存活雷达载体："
-                      + "、".join(sead.surviving_radars())
-                      + "。本次清场按您的人工指挥决策执行，不伪报雷达已清除。")
+        destroyed_by = sead.summary().get("node_destroyed_by") or {}
+        ground_targets = [node for node in doctrine.STRIKER_TARGET_PRIORITY
+                          if not sead.target_destroyed(node)]
+        if ground_targets:
+            target_text = "、".join(f"{node}（{doctrine.NODES[node]['label']}）" for node in ground_targets)
+            reply = (f"清场指令已下达：重型战斗机获准开火，可打击目标：{target_text}；"
+                     "将自动抵近、毁伤评估并在未命中时补射。" if fresh else
+                     f"清场许可此前已生效，重型战斗机正在打击序列中（可打击目标：{target_text}）。")
+            if not sead.radar_clear():
+                reply += ("\n注意：雷达网尚未全部清除，仍存活雷达载体："
+                          + "、".join(sead.surviving_radars())
+                          + "。本次清场按您的人工指挥决策执行，不伪报雷达已清除。")
+        else:
+            attribution = "、".join(f"{node}（{destroyed_by.get(node) or '?'} 战果）"
+                                   for node in doctrine.STRIKER_TARGET_PRIORITY
+                                   if sead.target_destroyed(node))
+            reply = (f"清场指令已下达；SAM 发射车与指挥所已全部摧毁（{attribution}），"
+                     "重型战斗机已无空地打击目标。" if fresh else
+                     f"清场许可此前已生效；SAM 发射车与指挥所已全部摧毁（{attribution}），本次无新增打击任务。")
+            surviving = [node for node in doctrine.NODE_PRIORITY if not sead.target_destroyed(node)]
+            if surviving:
+                survivor_text = "、".join(f"{node}（{doctrine.NODES[node]['label']}）" for node in surviving)
+                reply += (f"\n当前存活节点：{survivor_text}——均为雷达载体，只可由反辐射无人机打击"
+                          "（本任务反辐射机已全部损失或消耗，无法继续）。")
+            reply += "\n重型战斗机保持防区外待命，可下令返航。"
     elif order == "HOLD":
         fresh = sead.order_hold()
-        reply = "暂停指令已下达：炸弹卡车保持待机，不再发射。" if fresh else "炸弹卡车已处于待机状态。"
+        reply = "暂停指令已下达：重型战斗机保持待机，不再发射。" if fresh else "重型战斗机已处于待机状态。"
     elif order == "ABORT":
         sead.order_abort()
         for robot_id in doctrine.ROBOT_IDS:
@@ -740,7 +798,7 @@ def _followup(hooks: dict, *, message: str, display_message: str, sid: str) -> N
         reply = _status_text(hooks)
     else:
         intent = "CHAT"
-        reply = _converse(hooks, message)
+        reply = _converse(hooks, message, sid=sid)
     state.agent_contexts.append_history("COMMANDER", "user", message)
     state.agent_contexts.append_history("COMMANDER", "assistant", reply)
     state.push_log("info", f"指挥官后续指令（{order or '对话'}）：{display_message}",
@@ -749,23 +807,113 @@ def _followup(hooks: dict, *, message: str, display_message: str, sid: str) -> N
                              mission_id=sead.mission_id or "")
 
 
-def _converse(hooks: dict, message: str) -> str:
-    from brain.commander import handle_global_input
+def _converse(hooks: dict, message: str, sid: str = "") -> str:
+    from brain.commander import CommanderNarrativeStream, handle_global_input
     from llm_client import get_client
 
+    emit_fn = hooks.get("emit")
+
+    def _stream_mark(payload: dict) -> None:
+        if emit_fn and sid:
+            try:
+                emit_fn("commander_stream", payload, to=sid)
+            except Exception:
+                pass
+
+    narrative = CommanderNarrativeStream()
+
+    def _on_chunk(delta: str) -> None:
+        visible = narrative.feed(delta) if delta else ""
+        if visible:
+            _stream_mark({"stage": "reply", "delta": visible, "done": False})
+
+    _stream_mark({"stage": "reply", "done": False})
     try:
         with hooks["state"].agent_contexts.conversation_lock("COMMANDER"):
             result = handle_global_input(
                 message, hooks["state"].agent_contexts.history("COMMANDER"), get_client(module="planner"),
                 hooks["uav_states"](), conversation_only=True, task_area=None,
                 domain_brief=commander_brief(hooks["uav_states"]()) + "\n\n当前战况：\n" + _status_text(hooks),
+                on_chunk=_on_chunk,
             )
         reply = str(result.get("reply") or "").strip()
         if reply:
             return reply
     except Exception:
         logger.exception("SEAD conversation LLM failed")
+    finally:
+        _stream_mark({"done": True})
     return _status_text(hooks) + "\n（可用指挥命令：清场 / 暂停 / 返航 / 汇报战况）"
+
+
+# ═══════════════════════════════ per-UAV operator input ═══════════════════════════════
+def _agent_status_text(robot_id: str, hooks: dict) -> str:
+    """一行该机状态：任务/阶段 + 实时位置与运动（来自 AFSIM 状态流）。"""
+    state = hooks["state"]
+    context = state.agent_contexts.ensure(robot_id)
+    task = str(context.get("last_task") or "").strip() or "未分配任务"
+    status = str(context.get("status") or "idle")
+    own = state.world_model.get_world_state().get("robots", {}).get(robot_id, {})
+    position = own.get("position") or []
+    line = f"{robot_id} 当前任务：{task}（阶段={status}）"
+    if position:
+        line += f"；位置[km 北,km 东,-高度]={position}"
+    heading = own.get("heading_deg")
+    speed = own.get("speed_mps")
+    if heading is not None:
+        line += f"；航向={float(heading):.0f}°"
+    if speed is not None:
+        line += f"；速度={float(speed):.0f}m/s"
+    return line
+
+
+def run_agent_input(robot_id: str, message: str, display_message: str, sid: str) -> None:
+    """SEAD 单机通路：指挥官在某架 UAV 的视图里下达本机指令或提问。
+
+    返航/中止 → 仅释放该机外部航路（真实返航，其余无人机不受影响）；状态 → 一行该机
+    状态；清场/暂停类交战规则无单机 API → 诚实引导走 AI智能参谋；其余文本 → 该机上下文
+    LLM 对话（chat 模式，不触发技能计划执行）。"""
+    with _live_lock:
+        live = dict(_live)
+    hooks = live.get("hooks")
+    if not hooks:
+        # 没有进行中的 SEAD 任务：退回通用单机对话（chat 模式，无执行副作用）。
+        from app.services.chat_service import uav_agent_reply
+        uav_agent_reply(message, display_message, robot_id, "chat", sid)
+        return
+
+    state = hooks["state"]
+    adapter = hooks["adapter"]()
+    sead = adapter.mission
+    order = classify_followup(message)
+    intent = "COMM"
+    if order == "ABORT":
+        fresh = sead.recall(robot_id)
+        try:
+            adapter.release(robot_id)
+        except Exception:
+            logger.exception("Per-UAV release failed: %s", robot_id)
+        context = state.agent_contexts.ensure(robot_id)
+        state.agent_contexts.update_task(robot_id, context.get("last_task", ""), "rtb")
+        reply = ("返航指令已下达：本机已释放外部航路控制，恢复场景默认航线，其余无人机不受影响。"
+                 if fresh else "本机此前已收到返航指令，正在恢复场景默认航线。")
+    elif order == "STATUS":
+        reply = _agent_status_text(robot_id, hooks)
+    elif order in ("CLEARANCE", "HOLD"):
+        reply = "本机不支持单独下达清场/暂停：交战规则由 AI智能参谋统一管理，请选中 AI智能参谋下达。"
+        intent = "ANSWER"
+    else:
+        # 其余文本 → 该机上下文 LLM 对话（无技能执行副作用）。
+        from app.services.chat_service import uav_agent_reply
+        uav_agent_reply(message, display_message, robot_id, "chat", sid)
+        return
+
+    state.agent_contexts.append_history(robot_id, "user", message)
+    state.agent_contexts.append_history(robot_id, "assistant", reply)
+    state.push_log("info", f"单机指令（{robot_id}，{order or '对话'}）：{display_message}",
+                   {"intent": "sead_agent_input", "order": order, "robot_id": robot_id})
+    hooks["commander_reply"](robot_id, sid, reply, intent=intent, message=display_message,
+                             mission_id=sead.mission_id or "")
 
 
 # ═══════════════════════════════ supervision ═══════════════════════════════
@@ -811,6 +959,14 @@ def _post_mission_hold(hooks: dict, mission_id: str) -> None:
             continue
         lost_since = None
         for robot_id, cycler in list(cyclers.items()):
+            if sead.is_recalled(robot_id):
+                # 单机返航：该机脱离待机循环，立即释放外部航路。
+                try:
+                    adapter.release(robot_id)
+                except Exception:
+                    logger.exception("could not release %s", robot_id)
+                del cyclers[robot_id]
+                continue
             if cycler.step() != Status.RUNNING:
                 del cyclers[robot_id]   # platform gone or no longer controllable
     # Recalled or stopped: hand the aircraft back to their scenario routes.
@@ -835,7 +991,7 @@ def _facts_text(info: dict, sead) -> str:
     arm_kills = [node for node in doctrine.NODE_PRIORITY if kind_of.get(node) == "arm"]
     truck_kills = [node for node in doctrine.NODE_PRIORITY if kind_of.get(node) == "striker"]
     lines.append(f"AR-UAV（反辐射无人机）撞击摧毁的节点：{'、'.join(arm_kills) or '无'}")
-    lines.append(f"炸弹卡车滑翔弹摧毁的节点：{'、'.join(truck_kills) or '无'}")
+    lines.append(f"重型战斗机滑翔弹摧毁的节点：{'、'.join(truck_kills) or '无'}")
     lines.append(f"清场指令：{'已下达' if info['clearance'] else '未下达'}")
     lines.append(f"雷达网：{'全部雷达载体已确认摧毁' if info['radar_clear'] else '尚未全部清除：' + '、'.join(info['surviving_radars'])}")
     return chr(10).join(lines)
@@ -871,6 +1027,7 @@ def _targets_snapshot(adapter) -> list[dict]:
         marked = node in observations
         targets.append({
             "target_id": node,
+            "target_type": doctrine.NODES[node]["target_type"],
             "label": f"{node} {doctrine.NODES[node]['label']}" + ("（已摧毁）" if destroyed else ""),
             "position": doctrine.to_display(lat, lon, 0.0),
             "confidence": 0.0 if destroyed else 1.0,
@@ -913,17 +1070,6 @@ def _final_report(hooks: dict, sid: str, mission_id: str, *, timed_out: bool) ->
                              message="DEAD 任务战报", mission_id=mission_id)
 
 
-def _release_wave2_when_wave1_terminal(adapter) -> None:
-    """Release the reserve from AFSIM terminal facts, never generic executor callbacks."""
-    sead = adapter.mission
-    if sead.ar_wave_released("UAV_4"):
-        return
-    for robot_id in doctrine.AR_WAVES[1]:
-        if not adapter.alive(robot_id):
-            sead.finish_arm_assignment(robot_id)
-    sead.ar_wave_released("UAV_4")
-
-
 def _supervise(hooks: dict, sid: str, mission_id: str) -> None:
     state = hooks["state"]
     adapter = hooks["adapter"]()
@@ -957,7 +1103,6 @@ def _supervise(hooks: dict, sid: str, mission_id: str) -> None:
                                      message="任务中止", mission_id=mission_id)
             reported = True
             return
-        _release_wave2_when_wave1_terminal(adapter)
         if adapter.sim_alive():
             saw_sim = True
             lost_sim_wall = None

@@ -25,4 +25,4 @@ trap cleanup EXIT
 
 # Give Gazebo time to advertise world services before the adapter connects.
 sleep "${GAZEBO_STARTUP_DELAY:-8}"
-python3 /app/backend/server.py
+python3 backend/run_server.py

@@ -109,11 +109,13 @@ def _dms(deg: float, minute: float, second: float = 0.0) -> float:
 
 SPAWN: dict[str, tuple[float, float, float]] = {
     "UAV_1": (_dms(24, 20), _dms(120, 55), 10000.0),
-    "UAV_2": (_dms(24, 21, 10), _dms(120, 56), 3500.0),
-    "UAV_3": (_dms(24, 20, 30), _dms(120, 56), 3500.0),
-    "UAV_4": (_dms(24, 19, 50), _dms(120, 56), 3500.0),
-    "UAV_5": (_dms(24, 20, 10), 121.0, 3500.0),
-    "UAV_6": (_dms(24, 21, 40), 121.0, 3500.0),
+    # AR 出生高度 5000 m：保证集结槽位（7000+0~2000 m 层）与出生高度差全部
+    # 落在 fly_to 4000 m 高度差安全包线内（3500 m 时高层槽位会被拒收）。
+    "UAV_2": (_dms(24, 21, 10), _dms(120, 56), 5000.0),
+    "UAV_3": (_dms(24, 20, 30), _dms(120, 56), 5000.0),
+    "UAV_4": (_dms(24, 19, 50), _dms(120, 56), 5000.0),
+    "UAV_5": (_dms(24, 20, 10), 121.0, 5000.0),
+    "UAV_6": (_dms(24, 21, 40), 121.0, 5000.0),
     "UAV_7": (_dms(24, 22), _dms(120, 42), 5000.0),
     "UAV_8": (_dms(24, 19), _dms(120, 42), 5000.0),
 }
@@ -140,27 +142,29 @@ STRIKER_TARGET_PRIORITY = [node for node in NODE_PRIORITY
 # Every platform the bridge maps: the blue fleet and the red nodes.
 MAPPED_PLATFORMS = [spec["platform"] for spec in ROSTER.values()] + sorted(NODES)
 
-AR_WAVES = {1: ("UAV_2", "UAV_3"), 2: ("UAV_4", "UAV_5", "UAV_6")}
-AR_WAVE = {robot: wave for wave, robots in AR_WAVES.items() for robot in robots}
-AR_WAVE_LEAD = {wave: robots[0] for wave, robots in AR_WAVES.items()}
-# Compact, deconflicted wave geometry. Every member uses the same patrol centre;
+# 反辐射突击集群：5 机单集群（2026-12-04 集群战法，波次机制废除）——
+# 受令后集群向东机动到任务区东南集结点编队；ISR 标记任一存活雷达后集群同时放行，
+# 成员各自动态认领存活雷达目标实施撞击（已摧毁/被认领自动跳过）。
+AR_STRIKE_GROUP = ("UAV_2", "UAV_3", "UAV_4", "UAV_5", "UAV_6")
+AR_WAVES = {1: AR_STRIKE_GROUP}
+AR_WAVE = {robot: 1 for robot in AR_STRIKE_GROUP}
+AR_WAVE_LEAD = {1: "UAV_2"}
+# Compact, deconflicted group geometry. Every member uses the same assembly centre;
 # lateral/longitudinal offsets and altitude layers avoid a single-point merge.
-AR_WAVE_CENTRE = {1: (24.36, 121.00, 7000.0), 2: (24.22, 120.90, 7000.0)}
+AR_GROUP_CENTRE = (24.12, 121.40, 6500.0)   # 任务区东南安全边（红簇以南 ≈20 km；含 0~2000 m 高度分层后与出生 5000 m 的高度差 ≤3500 m，全部落在 4000 m 安全包线内）
+AR_WAVE_CENTRE = {1: AR_GROUP_CENTRE}       # 兼容别名
 AR_FORMATION_SLOT = {
-    "UAV_2": (0.0, 0.0, 0.0), "UAV_3": (-3.0, 6.0, 500.0),
-    "UAV_4": (0.0, 0.0, 0.0), "UAV_5": (-3.0, 6.0, 500.0),
-    "UAV_6": (-6.0, -6.0, 1000.0),
+    "UAV_2": (0.0, 0.0, 0.0), "UAV_3": (-3.0, -6.0, 500.0),
+    "UAV_4": (3.0, -6.0, 1000.0), "UAV_5": (-3.0, 6.0, 1500.0),
+    "UAV_6": (3.0, 6.0, 2000.0),
 }
 AR_FORMATION_HEADING_DEG = 90.0
 AR_FORMATION_MAX_SPEED_MPS = 180.0
 AR_FORMATION_LEAD_SPEED_MPS = 160.0
 AR_ASSEMBLY_RADIUS_KM = 3.0
-AR_FORMATION_LEG_KM = 10.0
+AR_FORMATION_LEG_KM = 8.0
 AR_ATTACK_TRANSITION_SPEED_MPS = 240.0
 AR_ATTACK_TRANSITION_RADIUS_KM = 8.0
-AR_WAVE1_DEFAULT_TARGET = {"UAV_2": "R_S01", "UAV_3": "R_S02"}
-# Legacy import alias: only first-wave defaults, never five arbitrary pairings.
-ARM_DEFAULT_TARGET = dict(AR_WAVE1_DEFAULT_TARGET)
 
 
 def target_allowed(kind: str, node: str) -> bool:
@@ -187,6 +191,15 @@ def ar_standoff(robot: str) -> tuple[float, float, float]:
     north, east, layer = AR_FORMATION_SLOT[robot]
     lat, lon = offset_km(lat, lon, north, east)
     return lat, lon, alt + layer
+
+
+def ar_wave_holding(robot: str) -> list[tuple[float, float]]:
+    """A short west-east leg, always entered toward the red air-defence area."""
+    centre = AR_WAVE_CENTRE[AR_WAVE[robot]]
+    return [
+        ar_patrol_slot(robot, offset_km(centre[0], centre[1], 0.0, -AR_FORMATION_LEG_KM)),
+        ar_patrol_slot(robot, offset_km(centre[0], centre[1], 0.0, AR_FORMATION_LEG_KM)),
+    ]
 
 
 def ar_patrol_slot(robot: str, point) -> tuple[float, float]:

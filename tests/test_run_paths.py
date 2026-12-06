@@ -6,7 +6,6 @@ from urllib.parse import urlsplit
 def test_repository_uses_role_based_top_level_layout():
     for directory in [
         "backend",
-        "frontend",
         "deploy",
         "docs",
         "requirements",
@@ -35,12 +34,13 @@ def test_readme_documents_all_runnable_user_paths():
         for expected in [
             "python -m venv .venv",
             "pip install -r requirements/mock.txt",
-            "npm --prefix frontend ci",
-            "npm --prefix frontend run build",
-            "python backend/server.py",
+            "python backend/run_server.py",
             "http://127.0.0.1:5001",
         ]:
             assert expected in readme
+        # The landing page may list npm as a prerequisite but must not hand out raw
+        # npm build commands: users run the packaged start scripts instead.
+        assert not re.search(r"\bnpm\s+(run|install|ci|exec|start|test)\b", readme)
         assert re.search(r"\]\([^)]*USAGE(?:_CN)?\.md\)", readme)
 
     # Detailed commands live in the linked guides, not on the project landing page.
@@ -50,13 +50,12 @@ def test_readme_documents_all_runnable_user_paths():
         for path in guides:
             guide = path.read_text(encoding="utf-8")
             for expected in [
-                "SIM_ADAPTER=mock AEROWEAVER_UAV_COUNT=3 python backend/server.py",
+                "SIM_ADAPTER=mock AEROWEAVER_UAV_COUNT=3 python backend/run_server.py",
                 "python -m pytest",
-                "npm ci",
-                "npm run build",
                 "AIRSIM_HOST=127.0.0.1",
             ]:
                 assert expected in guide
+            assert "npm ci" not in guide
     else:
         # The legacy zh branch directs readers to the maintained main-branch guide.
         for path in [Path("README.md"), Path("docs/README_CN.md")]:
@@ -115,13 +114,8 @@ def test_readme_project_tree_does_not_claim_runtime_profile_files_are_shipped():
 
 def test_ci_and_compose_files_match_the_published_runtime():
     workflow = Path(".github/workflows/ci.yml").read_text(encoding="utf-8")
-    for expected in [
-        "python -m pytest",
-        "npm ci",
-        "npm run lint",
-        "npm run build",
-    ]:
-        assert expected in workflow
+    assert "python -m pytest" in workflow
+    assert "npm" not in workflow
 
     gazebo_compose = Path("deploy/compose.gazebo.yml").read_text(encoding="utf-8")
     for expected in [
@@ -134,5 +128,5 @@ def test_ci_and_compose_files_match_the_published_runtime():
         assert expected in gazebo_compose
 
     mock_dockerfile = Path("deploy/docker/Dockerfile.mock").read_text(encoding="utf-8")
-    assert 'CMD ["python", "backend/server.py"]' in mock_dockerfile
-    assert "/app/frontend/dist" in mock_dockerfile
+    assert 'CMD ["python", "-u", "backend/run_server.py"]' in mock_dockerfile
+    assert "frontend" not in mock_dockerfile

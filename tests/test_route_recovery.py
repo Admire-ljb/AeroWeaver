@@ -1,5 +1,6 @@
 import math
 import os
+import time
 import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
@@ -12,6 +13,11 @@ from sead import behavior_tree as bt
 from sead import doctrine
 from sead.mission import SeadMission
 from sead import runtime
+
+
+class _RunningTree(py_trees.behaviour.Behaviour):
+    def update(self):
+        return Status.RUNNING
 
 
 class RouteRecoveryTests(unittest.TestCase):
@@ -51,7 +57,7 @@ class RouteRecoveryTests(unittest.TestCase):
             "last_ack": {},
         }
 
-    def _notify(self, robot_id, text, kind, details=None):
+    def _notify(self, robot_id, text, kind, details=None, chat=True, log_text=None):
         self.notifications.append((robot_id, text, kind, details))
 
     def test_diagnostic_contains_exact_altitude_speed_and_identity(self):
@@ -175,8 +181,8 @@ class RouteRecoveryTests(unittest.TestCase):
         self.assertEqual(cycler.step(), Status.FAILURE)
         self.assertIn("bad_altitude", ctx.message)
 
-    def test_standby_pattern_uses_position_and_heading(self):
-        # At the south end and flying south: the south endpoint must come first.
+    def test_standby_pattern_uses_short_eastbound_shared_leg(self):
+        # The two-wave standby always enters eastward, independent of the spawn turn.
         adapter = SimpleNamespace(
             mission=self.adapter.mission,
             position_of=lambda robot_id: {
@@ -189,36 +195,20 @@ class RouteRecoveryTests(unittest.TestCase):
         self.assertIsInstance(root.children[-2], bt.FlyTo)
         root.children[-1].on_enter()
         lead_position = adapter.position_of("UAV_4")
-        expected = doctrine.cycle_from(
-            bt.standoff_pattern(doctrine.AR_WAVE_CENTRE[2], half_leg_km=doctrine.AR_FORMATION_LEG_KM), lead_position["lat_deg"],
-            lead_position["lon_deg"], lead_position["heading_deg"])
-        expected = [doctrine.ar_patrol_slot("UAV_4", point) for point in expected]
+        expected = doctrine.ar_wave_holding("UAV_4")
         self.assertEqual(root.children[-1].cycler.points, expected)
 
     def test_wave_slots_are_compact_and_deconflicted(self):
-        for robots in doctrine.AR_WAVES.values():
-            points = [doctrine.ar_standoff(robot) for robot in robots]
-            centre = doctrine.AR_WAVE_CENTRE[doctrine.AR_WAVE[robots[0]]]
-            for point in points:
-                self.assertLess(doctrine.distance_km(point[0], point[1], centre[0], centre[1]), 10.0)
-            for index, left in enumerate(points):
-                for right in points[index + 1:]:
-                    separation = doctrine.distance_km(left[0], left[1], right[0], right[1])
-                    self.assertGreater(separation, 5.0)
-                    self.assertGreaterEqual(abs(left[2] - right[2]), 500.0)
-
-    def test_wave_release_is_not_blocked_by_assembly(self):
-        self.adapter.mission.finish_arm_assignment("UAV_2")
-        self.adapter.mission.finish_arm_assignment("UAV_3")
-        self.assertTrue(self.adapter.mission.ar_wave_released("UAV_4"))
-        self.adapter.mission.reset("supervised-release")
-        adapter = SimpleNamespace(mission=self.adapter.mission,
-                                  alive=lambda robot_id: robot_id == "UAV_3")
-        runtime._release_wave2_when_wave1_terminal(adapter)
-        self.assertFalse(self.adapter.mission.ar_wave_released("UAV_4"))
-        adapter.alive = lambda robot_id: False
-        runtime._release_wave2_when_wave1_terminal(adapter)
-        self.assertTrue(self.adapter.mission.ar_wave_released("UAV_4"))
+        robots = doctrine.AR_STRIKE_GROUP
+        points = [doctrine.ar_standoff(robot) for robot in robots]
+        centre = doctrine.AR_GROUP_CENTRE
+        for point in points:
+            self.assertLess(doctrine.distance_km(point[0], point[1], centre[0], centre[1]), 10.0)
+        for index, left in enumerate(points):
+            for right in points[index + 1:]:
+                separation = doctrine.distance_km(left[0], left[1], right[0], right[1])
+                self.assertGreater(separation, 5.0)
+                self.assertGreaterEqual(abs(left[2] - right[2]), 500.0)
 
     def test_ack_timeout_is_not_a_rejection_or_unresponsive(self):
         self.adapter._leases["B_AR-UAV3"] = self.lease
@@ -243,9 +233,9 @@ class RouteRecoveryTests(unittest.TestCase):
         self.assertFalse(self.adapter.unresponsive("UAV_4"))
         self.assertEqual(self.adapter.route_error("UAV_4"), "")
 
-    def test_wave_release_accelerates_before_terminal_attack(self):
-        self.adapter.mission.arm_targets["UAV_4"] = "R_G01"
-        self.adapter.mission._wave1_done.set()
+    def test_wave_release_enters_terminal_guidance_without_extra_transition(self):
+        # 集群放行信号：ISR 标记任一存活雷达目标 → 编队待命立即 SUCCESS（转入打击段）。
+        self.adapter.mission.mark_observed("R_G01", 24.3, 121.6, 10.0)
         position = {"lat_deg": 24.22, "lon_deg": 120.9, "alt_m": 7000.0,
                     "heading_deg": 90.0, "velocity_ned_mps": [0.0, 180.0, 0.0]}
         adapter = SimpleNamespace(
@@ -260,12 +250,36 @@ class RouteRecoveryTests(unittest.TestCase):
         ctx = bt.SeadContext(adapter, "UAV_4", "sead_aru_standby")
         node = bt.WaveStationKeep(ctx)
         node.on_enter()
+        self.assertEqual(node.update(), Status.SUCCESS)
+        adapter.fly_to.assert_not_called()
+
+    def test_terminal_guidance_accelerates_and_requires_actual_close_range(self):
+        self.adapter.mission.mark_observed("R_S01", 24.3, 121.63, 100.0)
+        self.adapter.mission.assign_arm_target("UAV_2", "R_S01")
+        position = {"lat_deg": 24.3, "lon_deg": 121.0, "alt_m": 7000.0,
+                    "speed_mps": 180.0, "velocity_ned_mps": [0.0, 180.0, 0.0]}
+        adapter = SimpleNamespace(mission=self.adapter.mission,
+                                  position_of=lambda robot_id: position,
+                                  fly_to=Mock(return_value={"status": "ACCEPTED"}),
+                                  fly_to_marked=Mock(return_value={"status": "ACCEPTED"}),
+                                  say=Mock(),
+                                  unresponsive=lambda robot_id: False,
+                                  route_error=lambda robot_id: "",
+                                  world=lambda: SimpleNamespace(sim_time_s=100.0))
+        ctx = bt.SeadContext(adapter, "UAV_2", "sead_decoy_strike")
+        node = bt.FlyToMarked(ctx, "R_S01")
+        node.initialise()
         self.assertEqual(node.update(), Status.RUNNING)
-        self.assertEqual(adapter.fly_to.call_args_list[0].args[4], 240.0)
+        adapter.fly_to.assert_not_called()
+        self.assertEqual(adapter.fly_to_marked.call_args.kwargs["speed_mps"],
+                         doctrine.AR_ATTACK_TRANSITION_SPEED_MPS)
         position["velocity_ned_mps"] = [0.0, 235.0, 0.0]
+        self.assertEqual(node.update(), Status.RUNNING)
+        adapter.fly_to_marked.assert_called_with("UAV_2", "R_S01")
+        position["lon_deg"] = 121.63
         self.assertEqual(node.update(), Status.SUCCESS)
 
-    def test_non_ar_fly_to_keeps_original_speed(self):
+
         self.adapter._bridge.send_flight = Mock(return_value={"status": "ACCEPTED"})
         fly_to = Mock(return_value={"status": "ACCEPTED"})
         adapter = SimpleNamespace(
@@ -291,7 +305,25 @@ class RouteRecoveryTests(unittest.TestCase):
             spec=doctrine.ROSTER["UAV_4"], watch_goal=(24.5, 120.95))
         self.assertEqual(self.adapter.route_error("UAV_4"), "")
 
-    def test_failed_tree_releases_its_route(self):
+    def test_debug_clock_rate_scales_flight_deadlines_only_in_debug(self):
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop(bt.DEBUG_CLOCK_RATE_ENV, None)
+            self.assertIsNone(bt.debug_clock_rate())
+            self.assertEqual(bt.flight_wall_timeout(1200.0), 1200.0)
+        with patch.dict(os.environ, {bt.DEBUG_CLOCK_RATE_ENV: "4.0"}):
+            self.assertEqual(bt.flight_wall_timeout(1200.0), 300.0)
+            adapter = SimpleNamespace(mission=self.adapter.mission, release=Mock(), stop_watching=Mock())
+            ctx = bt.SeadContext(adapter, "UAV_4", "sead_aru_standby")
+            self.assertIsNone(ctx.debug_wall_timeout_s)
+            strike_ctx = bt.SeadContext(adapter, "UAV_4", "sead_decoy_strike")
+            self.assertEqual(strike_ctx.debug_wall_timeout_s, 210.0)
+            # A real wall-clock deadline avoids coupling py_trees timing to a mock clock.
+            self.assertFalse(bt.run_tree(_RunningTree(name="debug"), ctx, wall_timeout_s=0.01))
+            self.assertIn("开发调试窗口到期", ctx.message)
+            self.assertNotIn("不受控", ctx.message)
+            adapter.release.assert_called_once_with("UAV_4")
+
+
         adapter = SimpleNamespace(release=Mock(), stop_watching=Mock())
         ctx = SimpleNamespace(adapter=adapter, message="", robot_id="UAV_4")
 

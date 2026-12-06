@@ -64,12 +64,12 @@ def main():
             raise RuntimeError(err.read().decode())
         entries = []
         with ssh.open_sftp() as sftp:
-            for relative in ("backend/server.py", "backend/sim/mock_task_api.py", "backend/sim/mock_tasks.py"):
+            for relative in ("backend/app/main.py", "backend/app/services/task_runner.py", "backend/sim/mock_task_api.py", "backend/sim/mock_tasks.py"):
                 with sftp.open(f"{REMOTE}/{relative}", "rb") as handle:
                     before = handle.read()
                 live = before.decode("utf-8-sig").replace("\r\n", "\n")
                 local = (ROOT / relative).read_text(encoding="utf-8-sig")
-                if relative == "backend/server.py":
+                if relative == "backend/app/main.py":
                     after = transplant(live, local, ["_run_commander_input"])
                 elif relative == "backend/sim/mock_tasks.py":
                     after = transplant(live, local, [

@@ -74,7 +74,7 @@ def test_px4_failure_stays_disconnected(monkeypatch, isolated_manager):
 def test_server_startup_seeds_mock_and_emits_status(monkeypatch, isolated_manager, configured):
     # Load only the startup function; importing server would start unrelated I/O.
     source = Path(os.environ.get("AEROWEAVER_STARTUP_SERVER_SOURCE",
-                                str(Path(__file__).resolve().parents[1] / "backend/server.py")))
+                                str(Path(__file__).resolve().parents[1] / "backend/app/services/init_service.py")))
     tree = ast.parse(source.read_text(encoding="utf-8"))
     function = next(node for node in tree.body
                     if isinstance(node, ast.FunctionDef) and node.name == "_try_connect_adapter")
@@ -89,7 +89,7 @@ def test_server_startup_seeds_mock_and_emits_status(monkeypatch, isolated_manage
         "robots": {"UAV_1": {"position": [1, 2, -5], "in_air": True}}}
     thread = Mock()
     thread.Thread.side_effect = lambda target, **kwargs: Mock(start=target)
-    namespace = {"threading": thread, "state": state, "socketio": Mock()}
+    namespace = {"threading": thread, "state": state, "os": os, "emit": Mock()}
     for name in ["_refresh_robot_skill_profiles", "_start_telemetry_sync",
                  "_get_skill_catalog", "_get_system_status", "_start_airsim_camera_stream",
                  "_start_passive_perception", "_start_sensor_bridge"]:
@@ -103,5 +103,5 @@ def test_server_startup_seeds_mock_and_emits_status(monkeypatch, isolated_manage
     namespace["_refresh_robot_skill_profiles"].assert_called_once_with("mock")
     namespace["_start_telemetry_sync"].assert_called_once()
     namespace["_start_airsim_camera_stream"].assert_not_called()
-    assert {call.args[0] for call in namespace["socketio"].emit.call_args_list} == {
+    assert {call.args[0] for call in namespace["emit"].call_args_list} == {
         "world_state", "skill_catalog", "system_status"}

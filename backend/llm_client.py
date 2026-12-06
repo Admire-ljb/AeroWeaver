@@ -24,10 +24,12 @@ llm_client.py  —— 统一 LLM 调用层
 
 from __future__ import annotations
 
+import asyncio
 import json
 import math
 import logging
 import re
+import threading
 import time
 import urllib.request
 import urllib.error
@@ -189,6 +191,131 @@ class LLMClient:
             return self._chat_openai_compat(messages, temperature, max_tokens, on_chunk=on_chunk, **kwargs)
         else:
             raise NotImplementedError(f"api_type '{self._api_type}' 暂不支持")
+
+    # ── async 双轨层（二期）：并发热点在事件循环上走真异步 HTTP ────────────────
+
+    async def achat(
+        self,
+        messages: list[dict[str, str]],
+        temperature: float = 0.7,
+        max_tokens: int | None = None,
+        on_chunk: Any = None,
+        **kwargs: Any,
+    ) -> str:
+        """chat() 的协程版本（httpx.AsyncClient 真异步流式）。
+
+        契约与 chat() 逐条对齐：返回纯 str（过 _strip_thinking）；重试码集、
+        退避算法一致；流式中已收到任何 content 即禁重试（on_chunk 永不重复）；
+        一切失败收敛为 LLMUserError（复用同一套中文文案）。
+        on_chunk 仍是同步回调（app.compat.emit 非阻塞线程安全，可在事件循环内直接调）。
+        """
+        if self._api_type == "openai_compat":
+            return await self._achat_openai_compat(messages, temperature, max_tokens, on_chunk=on_chunk, **kwargs)
+        raise NotImplementedError(f"api_type '{self._api_type}' 暂不支持 async chat")
+
+    async def _await_before_retry(self, operation: str, attempt: int, reason: Any) -> None:
+        delay = min(0.5 * (2 ** attempt), 2.0)
+        logger.warning(
+            "%s transient failure for model %s; retry %d/%d in %.1fs: %s",
+            operation,
+            self._model,
+            attempt + 1,
+            self._max_retries,
+            delay,
+            reason,
+        )
+        await asyncio.sleep(delay)
+
+    async def _achat_openai_compat(
+        self,
+        messages: list[dict],
+        temperature: float,
+        max_tokens: int | None,
+        on_chunk=None,
+        **kwargs,
+    ) -> str:
+        import httpx
+
+        url = f"{self._base_url}/chat/completions"
+        payload: dict = {
+            "model":       self._model,
+            "messages":    messages,
+            "stream":      True,
+            "temperature": temperature,
+            **kwargs,
+        }
+        if max_tokens is not None:
+            payload["max_tokens"] = max_tokens
+        if self._thinking is not None:
+            payload["thinking"] = self._thinking
+
+        headers = {
+            "Content-Type":  "application/json",
+            "Authorization": f"Bearer {self._api_key}",
+        }
+
+        for attempt in range(self._max_retries + 1):
+            chunks: list[str] = []
+            try:
+                client = _get_async_client()
+                async with client.stream(
+                    "POST", url, json=payload, headers=headers,
+                    timeout=httpx.Timeout(self._timeout),
+                ) as resp:
+                    # 对齐 urllib：HTTPError 在读 body 前抛出 → 此处必然 0 chunk，重试安全
+                    if resp.status_code >= 400:
+                        body = (await resp.aread()).decode("utf-8", errors="replace")
+                        code = resp.status_code
+                        if code in _TRANSIENT_HTTP_CODES and attempt < self._max_retries:
+                            await self._await_before_retry("achat", attempt, f"HTTP {code}")
+                            continue
+                        raise LLMUserError(
+                            _friendly_http_error(code, body, self._model),
+                            detail=f"HTTP {code} from {url}: {body[:400]}",
+                        )
+                    async for raw_line in resp.aiter_lines():
+                        line = raw_line.strip()
+                        if not line or not line.startswith("data:"):
+                            continue
+                        payload_str = line[5:].strip()
+                        if payload_str == "[DONE]":
+                            break
+                        try:
+                            chunk = json.loads(payload_str)
+                            delta = chunk["choices"][0].get("delta", {})
+                            content = delta.get("content")
+                            if content:
+                                chunks.append(content)
+                                if on_chunk:
+                                    on_chunk(content)
+                        except (json.JSONDecodeError, KeyError, IndexError):
+                            continue
+
+                reply = _strip_thinking("".join(chunks).strip())
+                if not reply:
+                    raise LLMUserError(
+                        "模型服务未返回有效答复：请检查模型模式与输出配置。",
+                        detail=f"Empty streamed content from {url}; model={self._model}",
+                    )
+                return reply
+            except httpx.TimeoutException as e:
+                # 对齐 sync：流中途（chunks 非空）禁重试
+                if attempt < self._max_retries and not chunks:
+                    await self._await_before_retry("achat", attempt, e)
+                    continue
+                raise LLMUserError(
+                    _friendly_connection_error(e),
+                    detail=f"Timeout from {url} after {attempt + 1} attempt(s): {e}",
+                ) from e
+            except httpx.HTTPError as e:
+                # TransportError 族（连接失败/流中途断开）；HTTPStatusError 不会出现（未用 raise_for_status）
+                if attempt < self._max_retries and not chunks:
+                    await self._await_before_retry("achat", attempt, e)
+                    continue
+                raise LLMUserError(
+                    _friendly_connection_error(e),
+                    detail=f"Network error from {url} after {attempt + 1} attempt(s): {e}",
+                ) from e
 
     def rank_candidates(
         self,
@@ -516,6 +643,36 @@ class LLMClient:
 
     def __repr__(self) -> str:
         return f"<LLMClient provider={self._base_url} model={self._model}>"
+
+
+# ── async 共享连接池（二期）─────────────────────────────────────────────────
+_async_client = None
+_async_client_lock = threading.Lock()
+
+
+def _get_async_client():
+    """模块级共享 httpx.AsyncClient（连接池）。
+
+    LLMClient 实例无连接状态，async 路径的连接复用收敛到这里。
+    测试可 monkeypatch 本工厂注入 httpx.MockTransport。
+    """
+    global _async_client
+    if _async_client is None or _async_client.is_closed:
+        with _async_client_lock:
+            if _async_client is None or _async_client.is_closed:
+                import httpx
+
+                _async_client = httpx.AsyncClient(timeout=httpx.Timeout(60.0))
+    return _async_client
+
+
+async def close_async_client() -> None:
+    """应用停机时释放共享连接池（main._on_shutdown 调用）。"""
+    global _async_client
+    with _async_client_lock:
+        if _async_client is not None and not _async_client.is_closed:
+            await _async_client.aclose()
+        _async_client = None
 
 
 # ── 工厂函数 ──────────────────────────────────────────────────────────────────

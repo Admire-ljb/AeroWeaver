@@ -167,7 +167,7 @@ def main() -> int:
     execute_skill("takeoff", {"altitude": 6})
     execute_skill("fly_to", {"target_position": [8, 4, -6], "speed": 15})
 
-    print("[7/8] verifying world state for frontend display")
+    print("[7/8] verifying world state for UI display")
 
     def world_has_uav():
         world = session.get(f"{base}/api/world", timeout=2).json()
@@ -180,13 +180,12 @@ def main() -> int:
     world = wait_for(world_has_uav, 20, label="UAV_1 airborne world state")
     assert device_id in world.get("robots", {}), world
 
-    print("[8/8] loading frontend HTML")
+    print("[8/8] confirming the API backend no longer serves the retired UI")
     page = session.get(f"{base}/", timeout=5)
-    page.raise_for_status()
-    assert "<html" in page.text.lower() or "<!doctype html" in page.text.lower()
+    assert page.status_code == 404, page.status_code
 
     sio.disconnect()
-    print("OK: DEVICE_PROTOCOL demo, mock UAV simulation, and frontend endpoint verified")
+    print("OK: DEVICE_PROTOCOL demo and mock UAV simulation verified")
     return 0
 
 

@@ -471,14 +471,14 @@ class Report(Skill):
         msg = f"{icon} 巡检报告 #{entry['id']} [{entry['time']}] {pos_str}\n{content}"
 
         try:
-            from server import socketio
-            socketio.emit("ai_chat_reply", {
+            from app.compat.emit import emit
+            emit("ai_chat_reply", {
                 "ok": True,
                 "reply": msg,
                 "intent": "patrol_report",
             })
             # 同时推送位置标注到地图
-            socketio.emit("map_report", {
+            emit("map_report", {
                 "id": entry["id"],
                 "n": _n,
                 "e": _e,
@@ -557,14 +557,14 @@ class Alert(Skill):
         msg = f"{icon} **警报 #{alert_id}** [{level.upper()}]\n📍 位置: {pos_str}\n{message}"
 
         try:
-            from server import socketio
-            socketio.emit("ai_chat_reply", {
+            from app.compat.emit import emit
+            emit("ai_chat_reply", {
                 "ok": True,
                 "reply": msg,
                 "intent": "alert",
                 "level": level,
             })
-            socketio.emit("alert", {"id": alert_id, "level": level, "message": message, "position": pos_str})
+            emit("alert", {"id": alert_id, "level": level, "message": message, "position": pos_str})
         except Exception as e:
             logger.warning(f"推送警报失败: {e}")
 
@@ -620,8 +620,8 @@ class AskUser(Skill):
         msg = f"🙋 **无人机提问** 📍{pos_str}\n{question}\n\n💬 请在聊天框回复，60秒内有效"
 
         try:
-            from server import socketio
-            socketio.emit("ai_chat_reply", {
+            from app.compat.emit import emit
+            emit("ai_chat_reply", {
                 "ok": True,
                 "reply": msg,
                 "intent": "ask_user",
@@ -711,8 +711,8 @@ class UpdateMap(Skill):
 
             # 实时推送新地标到前端
             try:
-                from server import socketio
-                socketio.emit("map_landmark", {
+                from app.compat.emit import emit
+                emit("map_landmark", {
                     "name": name,
                     "n": round(n, 1),
                     "e": round(e, 1),

@@ -34,6 +34,86 @@ def _extract_json(text: str) -> dict | None:
     return None
 
 
+class CommanderNarrativeStream:
+    """Incrementally decode the operator-facing narrative out of the commander's JSON token stream.
+
+    The commander LLM emits a JSON object whose ``operator_report`` / ``reply`` /
+    ``summary`` field carries the human-readable narrative. :meth:`feed` consumes raw
+    LLM deltas and returns only the newly visible plain-text characters of the first
+    such field; partial escape sequences (``\\n``, ``\\uXXXX`` …) are held back until
+    complete, and everything after the field's closing quote is ignored. Used by the
+    conversation-only path (sead.runtime._converse) so chat replies stream as plain
+    text instead of raw JSON.
+    """
+
+    _FIELD_PATTERN = re.compile(r'"(?:operator_report|reply|summary)"\s*:\s*"')
+    _ESCAPES = {'"': '"', "\\": "\\", "/": "/", "b": "\b", "f": "\f", "n": "\n", "r": "\r", "t": "\t"}
+
+    def __init__(self) -> None:
+        self._buffer = ""        # not yet decoded tail of the raw stream
+        self._phase = "find"     # find -> string -> done
+        self._escape = False     # last char was a backslash inside the string
+        self._unicode = None     # pending hex digits of a \uXXXX escape ("" while collecting)
+
+    def feed(self, delta: str) -> str:
+        """Consume one raw LLM delta, return newly visible narrative characters."""
+        if self._phase == "done" or not delta:
+            return ""
+        self._buffer += delta
+        if self._phase == "find":
+            match = self._FIELD_PATTERN.search(self._buffer)
+            if match is None:
+                # Keep a tail that could still complete into the field header.
+                self._buffer = self._buffer[-28:]
+                return ""
+            self._phase = "string"
+            self._buffer = self._buffer[match.end():]
+        return self._decode_string()
+
+    def _decode_string(self) -> str:
+        out: list[str] = []
+        i, n = 0, len(self._buffer)
+        while i < n:
+            if self._unicode is not None:
+                take = self._buffer[i:i + 4 - len(self._unicode)]
+                self._unicode += take
+                i += len(take)
+                if len(self._unicode) < 4:
+                    break
+                try:
+                    out.append(chr(int(self._unicode, 16)))
+                except ValueError:
+                    pass
+                self._unicode = None
+                self._escape = False
+                continue
+            ch = self._buffer[i]
+            if self._escape:
+                self._escape = False
+                if ch == "u":
+                    self._unicode = ""
+                    i += 1
+                    continue
+                mapped = self._ESCAPES.get(ch)
+                if mapped:
+                    out.append(mapped)
+                i += 1
+                continue
+            if ch == "\\":
+                self._escape = True
+                i += 1
+                continue
+            if ch == '"':
+                self._phase = "done"
+                self._buffer = ""
+                break
+            out.append(ch)
+            i += 1
+        if self._phase != "done":
+            self._buffer = self._buffer[i:]
+        return "".join(out)
+
+
 def _robot_summary(robot_states: dict) -> str:
     rows = []
     for robot_id, state in sorted(robot_states.items()):
@@ -68,8 +148,8 @@ For conversation, return JSON only:
 For a mission, return JSON only:
 {{
   "type":"mission",
-  "description":"operator-facing mission description",
-  "summary":"short global strategy",
+  "description":"operator-facing mission description, written in Simplified Chinese",
+  "summary":"short global strategy, written in Simplified Chinese",
   "operator_report":"brief mission-start report in the operator's language",
   "movement_budget_m":15,
   "max_world_steps":48,
@@ -84,7 +164,7 @@ For a mission, return JSON only:
     {{"id":"agent_consensus","description":"Every active UAV reports no unresolved local task or safety issue"}}
   ],
   "assignments":[
-    {{"robot_id":"UAV_1","task":"specific executable subtask","coordination_peers":["UAV_2"]}}
+    {{"robot_id":"UAV_1","task":"one executable subtask sentence in Simplified Chinese","coordination_peers":["UAV_2"]}}
   ],
   "scenario":{{
     "type":"generic",
@@ -108,6 +188,7 @@ For a mission, return JSON only:
 Mission rules:
 - Treat initialization poses as one-time scene-reset data, never as in-mission control actions.
 - Assign goals and constraints, not step-by-step skill plans. UAV agents choose their own actions.
+- Language contract: description, summary, operator_report, and every assignments[].task must be written in Simplified Chinese for the commander interface. Keep hardware identifiers verbatim (e.g. UAV_1, R_S01) and never translate them.
 - Assign exactly one useful, non-duplicated subtask to every active UAV: {', '.join(robot_ids)}.
 - Provide one distinct, collision-safe initialization pose for every UAV. Down must be negative.
 - Set one shared movement_budget_m (5-40 m) for this decision round. Every assigned UAV should move that aggregate distance unless its subtask is already complete or a safety constraint requires holding.
@@ -525,8 +606,14 @@ def handle_global_input(
     conversation_only: bool = False,
     task_area=None,
     domain_brief: str | None = None,
+    on_chunk=None,
 ) -> dict:
-    """Return either a Commander reply or one assignment per active UAV."""
+    """Return either a Commander reply or one assignment per active UAV.
+
+    ``on_chunk`` receives raw LLM deltas while the JSON streams; callers use it to
+    stream the operator-facing narrative (see CommanderNarrativeStream). The returned
+    dict is only built after the full payload has been parsed and normalized.
+    """
     system_prompt = _commander_prompt(
         robot_states, force_mission and not conversation_only, domain_brief
     )
@@ -540,7 +627,7 @@ def handle_global_input(
     )
     messages.append({"role": "user", "content": user_input})
 
-    raw = llm_client.chat(messages, temperature=0.4, max_tokens=1600)
+    raw = llm_client.chat(messages, temperature=0.4, max_tokens=1600, on_chunk=on_chunk)
     parsed = _extract_json(raw) or {}
     if conversation_only or (
         parsed.get("type") == "chat" and not force_mission
@@ -548,6 +635,50 @@ def handle_global_input(
         reply = str(parsed.get("reply") or raw or "AI Staff Assistant is ready.").strip()
         return {"type": "chat", "reply": reply, "assignments": []}
     return _normalize_mission(parsed, user_input, robot_states, task_area=task_area)
+
+
+def render_order_reply(llm_client, normalized: dict, on_chunk=None) -> str | None:
+    """Second commander pass: render the VALIDATED assignment as the formal
+    mission-order reply, streaming every token via on_chunk (plain text — no JSON,
+    no extractor needed).
+
+    Presentation only: assignments come from the validated JSON and must not be
+    altered. Returns the full reply, or None on failure / empty assignment list —
+    callers fall back to the deterministic operator_report.
+    """
+    assignments = normalized.get("assignments") or []
+    if not assignments:
+        return None
+    payload = {
+        "mission": normalized.get("description") or "",
+        "assignments": [
+            {
+                "robot_id": item.get("robot_id"),
+                "task": item.get("task"),
+                "coordination_peers": item.get("coordination_peers") or [],
+            }
+            for item in assignments
+        ],
+        "metrics": [m.get("label") for m in (normalized.get("metrics") or []) if m.get("label")],
+    }
+    system_prompt = (
+        "You are the AI STAFF ASSISTANT. Render the VALIDATED mission assignment below as the formal "
+        "mission-order reply to the operator. Rules:\n"
+        "- Write in the same language as the assignment tasks (they are in the operator's language).\n"
+        "- Start with a one-line acknowledgment of the DEAD order.\n"
+        "- Then exactly one bullet per assigned robot, in the given order, format: 'UAV_x：任务描述'.\n"
+        "- Never add, drop, merge, or alter any assignment, robot id, target, phase, or constraint.\n"
+        "- Keep it concise; no JSON, no markdown fences, no internal skill names.\n"
+        "Output plain text only."
+    )
+    messages = [
+        {"role": "system", "content": system_prompt},
+        {"role": "user", "content": "VALIDATED ASSIGNMENT JSON:\n" + json.dumps(payload, ensure_ascii=False)},
+    ]
+    try:
+        return llm_client.chat(messages, temperature=0.3, max_tokens=700, on_chunk=on_chunk).strip()
+    except Exception:
+        return None
 
 
 def build_progress_report(mission_snapshot: dict, llm_client, phase: str) -> str:

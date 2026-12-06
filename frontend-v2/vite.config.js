@@ -1,10 +1,9 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
-const target = process.env.AEROWEAVER_UI_BACKEND || 'http://127.0.0.1:5001'
 const proxy = {
-  '/api': { target, changeOrigin: true },
-  '/socket.io': { target, ws: true, changeOrigin: true },
-  '/reports': { target, changeOrigin: true },
+  '/api': { target: 'http://127.0.0.1:5001', changeOrigin: true },
+  '/socket.io': { target: 'http://127.0.0.1:5001', ws: true, changeOrigin: true },
+  '/reports': { target: 'http://127.0.0.1:5001', changeOrigin: true },
 }
 export default defineConfig({
   plugins: [react()],

@@ -84,7 +84,7 @@
 
 .brand-lockup h1 {
   margin: 0;
-  font-size: clamp(20px, 1.65vw, 26px);
+  font-size: clamp(25px, 2vw, 30px);
   line-height: 1.08;
   letter-spacing: 0;
   font-weight: 800;
@@ -2894,6 +2894,50 @@ button.status-card {
   margin-top: 12px;
 }
 
+/* 日志页过滤工具条：级别（全部/信息/告警/错误）+ 关键词搜索 */
+.log-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 12px 0;
+  padding: 6px 8px;
+  border: 1px solid rgba(99, 152, 204, 0.32);
+  border-radius: 6px;
+  background: rgba(6, 24, 42, 0.55);
+}
+
+.log-toolbar button {
+  padding: 3px 12px;
+  border: 1px solid rgba(99, 152, 204, 0.45);
+  border-radius: 4px;
+  background: transparent;
+  color: #a8c4da;
+  font-size: 12px;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.log-toolbar button.active {
+  border-color: #35d3e2;
+  background: rgba(23, 90, 112, 0.6);
+  color: #eafaff;
+}
+
+.log-toolbar input {
+  flex: 1;
+  min-width: 120px;
+  padding: 3px 10px;
+  border: 1px solid rgba(99, 152, 204, 0.4);
+  border-radius: 4px;
+  background: rgba(4, 16, 30, 0.7);
+  color: #eaf6ff;
+  font-size: 12px;
+}
+
+.log-toolbar input::placeholder {
+  color: rgba(150, 184, 210, 0.55);
+}
+
 .workspace-body .dialogue-list.embedded {
   margin: 0;
 }
@@ -2990,32 +3034,6 @@ button.status-card {
 
 .composer-head h2 {
   margin: 0;
-}
-
-.composer-mode {
-  display: inline-flex;
-  gap: 5px;
-  padding: 3px;
-  border: 1px solid rgba(142, 194, 229, 0.34);
-  border-radius: 5px;
-  background: rgba(4, 17, 32, 0.62);
-}
-
-.composer-mode button {
-  height: 24px;
-  border: 0;
-  border-radius: 3px;
-  padding: 0 10px;
-  color: rgba(222, 239, 252, 0.76);
-  background: transparent;
-  font-size: 12px;
-  font-weight: 800;
-  cursor: pointer;
-}
-
-.composer-mode button.active {
-  color: #061927;
-  background: #f2ac23;
 }
 
 .task-row {
@@ -3275,8 +3293,14 @@ button.status-card {
   display: none;
 }
 
+/* 屏幕空间红方标记层（.map-target-layer, z1）在本层之下：本层自身必须穿透
+   指针事件，否则悬停/进出事件永远落不到红方标记上；仅 UAV 按钮保持可命中。 */
 .map-world-objects {
   z-index: 2;
+  pointer-events: none;
+}
+.map-world-objects .uav-marker {
+  pointer-events: auto;
 }
 
 .city-map.no-grid .map-extent-grid {
@@ -3566,3 +3590,38 @@ button.status-card {
 .mock-task-error { color: #ff9999; font-size: 12px; }
 .mock-role-label { display: block; font-size: 10px; font-weight: normal; color: #c5e4ed; }
 .mock-task-overlay text { fill: currentColor; font-size: 1.5px; paint-order: stroke; stroke: #071a25; stroke-width: 0.4px; letter-spacing: 0; }
+
+/* ── AI 参谋线程聊天化：气泡 + 流式草拟（commander_stream） ── */
+.agent-dialogue-workspace .scroll-feed { position:relative; display:flex; flex-direction:column; flex:1 1 auto; min-height:180px; }
+.agent-dialogue-workspace .scroll-feed > .agent-message-list { flex:1 1 auto; min-height:0; overflow-y:auto; overscroll-behavior:contain; padding-right:2px; }
+.chat-thread { display:flex; flex-direction:column; gap:4px; }
+.chat-bubble-row { display:flex; margin:4px 0; }
+.chat-bubble-row.from-right { justify-content:flex-end; }
+.chat-bubble-row.from-agent { justify-content:flex-start; }
+.chat-bubble { max-width:92%; padding:8px 12px; border-radius:10px; background:rgba(8,49,72,.35); border:1px solid #2c4d66; }
+/* 三类气泡定稿（2026-12-04）：AI参谋命令=金色靠左、UAV 回复=蓝色靠左、指挥官命令=绿色靠右 */
+.chat-bubble.operator { background:rgba(15,66,52,.30); border-color:#2f8a6e; }
+.chat-bubble.commander { background:rgba(97,62,7,.14); border-color:#9a7a22; }
+.chat-bubble.uav { border-color:#3d6f96; }
+.chat-bubble.commander .chat-bubble-meta strong { color:#f0cf85; }
+.chat-bubble.operator .chat-bubble-meta strong { color:#8fe3c3; }
+.chat-bubble.uav .chat-bubble-meta strong { color:#a8d8f5; }
+.chat-bubble.streaming { border-color:#f2ac23; box-shadow:0 0 0 1px rgba(242,172,35,.25); }
+.chat-bubble-meta { display:flex; align-items:center; gap:7px; margin-bottom:4px; font-size:12px; color:#9db8ca; }
+.chat-bubble-meta strong { color:#dceefa; font-size:13px; }
+.chat-bubble-meta span[aria-hidden] { color:#5a7d94; }
+.chat-bubble-meta time { margin-left:auto; }
+.chat-badge { padding:1px 8px; border-radius:9px; font-size:10px; font-weight:600; }
+.chat-badge.validated { background:#14351f; color:#4ade80; border:1px solid #2c5a3a; }
+.chat-badge.validating { background:#2a2410; color:#f0c96b; border:1px solid #8a6d1f; }
+.chat-badge.report { background:#0e2f3d; color:#7bd1ef; border:1px solid #2c6a8a; }
+.chat-badge.draft { background:#3a2a14; color:#f2ac23; border:1px solid #5a452c; }
+.chat-elapsed { color:#8fb0c4; font-size:11px; }
+.chat-bubble p { margin:0; white-space:pre-wrap; overflow-wrap:anywhere; font-size:14px; line-height:1.6; color:#e7f2fa; }
+.cursor-blink { animation:cursor-blink 1s steps(2) infinite; color:#f2ac23; }
+@keyframes cursor-blink { 50% { opacity:0; } }
+.staff-busy-strip { display:flex; align-items:center; gap:8px; margin:0 0 8px; padding:6px 10px; border:1px solid #5a452c; border-radius:6px; background:#2a2410; color:#f0c96b; font-size:12px; }
+
+/* ── AI 参谋对话：拟制状态行 + 阶段徽标 ── */
+.chat-thread-head { padding: 4px 2px 8px; font-size: var(--reading-size, 16px); font-weight: 700; color: #c7e4f5; }
+.chat-badge.thinking { background: #132c3d; color: #9fc8e1; border: 1px solid #355369; }

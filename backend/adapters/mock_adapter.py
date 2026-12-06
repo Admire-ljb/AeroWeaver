@@ -247,10 +247,17 @@ class MockAdapter(SimAdapter):
 
             state["position"] = next_position
             state["velocity"] = next_velocity
-            state["heading_deg"] = (
-                float(state["heading_deg"])
-                + float(state["yaw_rate"]) * self._dynamics.dt
-            ) % 360.0
+            yaw_rate = float(state["yaw_rate"])
+            if yaw_rate:
+                state["heading_deg"] = (
+                    float(state["heading_deg"]) + yaw_rate * self._dynamics.dt
+                ) % 360.0
+            else:
+                # Simplified-model kinematics: with no body-rate command the nose follows
+                # the velocity course, so waypoint/velocity flights don't point north forever.
+                north, east = float(next_velocity[0]), float(next_velocity[1])
+                if math.hypot(north, east) > 0.5:
+                    state["heading_deg"] = math.degrees(math.atan2(east, north)) % 360.0
             state["physics_steps"] += 1
 
             if arrived:

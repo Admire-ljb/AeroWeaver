@@ -7,7 +7,7 @@ export const SKILL_NAMES_ZH = {
   sead_recon_patrol: '前沿侦察巡逻',
   sead_aru_standby: 'AR-UAV进入待命空域',
   sead_decoy_strike: '反辐射雷达目标撞击',
-  sead_standoff_hold: '防区外就位待机',
+  sead_standoff_hold: '防区外待命',
   sead_await_clearance: '待机等待清场',
   sead_strike: '滑翔弹打击',
   report: '战况报告',

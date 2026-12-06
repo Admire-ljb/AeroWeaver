@@ -39,11 +39,12 @@ class DeadDoctrineTests(unittest.TestCase):
         self.assertIn("DEAD", result["operator_report"])
         self.assertIn("AR-UAV", result["operator_report"])
         tasks = {item["robot_id"]: item["task"] for item in result["assignments"]}
-        self.assertIn("R_S01", tasks["UAV_2"])
-        self.assertIn("R_S02", tasks["UAV_3"])
-        for robot in doctrine.AR_WAVES[2]:
+        # 集群战法：AR 任务为集群级描述（不写死目标编号），禁止出现 R_C01。
+        for robot in doctrine.AR_STRIKE_GROUP:
+            self.assertIn("集群", tasks[robot])
             self.assertNotIn("R_C01", tasks[robot])
-            self.assertIn("待命", tasks[robot])
+        self.assertIn("R_S01", tasks["UAV_7"])
+        self.assertIn("R_C01", tasks["UAV_8"])
 
     def test_commander_wrong_type_and_duplicate_targets_are_rebuilt(self):
         result = normalize_commander_result({
@@ -55,11 +56,10 @@ class DeadDoctrineTests(unittest.TestCase):
             "operator_report": "未经校验的错误文本",
         }, "启动 DEAD")
         tasks = {item["robot_id"]: item["task"] for item in result["assignments"]}
-        self.assertIn("R_S01", tasks["UAV_2"])
-        self.assertIn("R_S02", tasks["UAV_3"])
-        self.assertNotIn("撞击 R_C01", tasks["UAV_2"])
-        self.assertNotIn("撞击 R_C01", tasks["UAV_3"])
-        self.assertNotIn("R_C01", tasks["UAV_4"])
+        # 集群战法：AR 任务文本一律改写为集群级描述（目标由执行段动态认领）。
+        for robot in doctrine.AR_STRIKE_GROUP:
+            self.assertIn("集群", tasks[robot])
+            self.assertNotIn("R_C01", tasks[robot])
         self.assertNotEqual(result["operator_report"], "未经校验的错误文本")
         self.assertIn("UAV_2", result["operator_report"])
 
@@ -68,12 +68,13 @@ class DeadDoctrineTests(unittest.TestCase):
             {"robot_id": "UAV_3", "task": "撞击 R_G01"},
         ]}, "启动 DEAD")
         valid_tasks = {item["robot_id"]: item["task"] for item in valid["assignments"]}
-        self.assertIn("R_F01", valid_tasks["UAV_2"])
-        self.assertIn("R_G01", valid_tasks["UAV_3"])
+        self.assertIn("集群", valid_tasks["UAV_2"])
+        self.assertIn("集群", valid_tasks["UAV_3"])
 
     def test_local_plan_cannot_retarget_or_use_command_post(self):
-        self.mission.assign_arm_target("UAV_2", "R_S01")
-        for bad_target in ("R_C01", "R_S02"):
+        # 集群战法：LLM 计划里的 AR 打击步骤一律剔除（目标由执行段动态认领），
+        # 只保留/补齐 sead_aru_standby。
+        for bad_target in ("R_C01", "R_S01"):
             steps = [{"skill": "sead_decoy_strike", "parameters": {"target": bad_target}}]
             self.assertIsNone(validate_plan("UAV_2", steps, self.mission), bad_target)
 
@@ -81,18 +82,12 @@ class DeadDoctrineTests(unittest.TestCase):
             {"skill": "sead_decoy_strike", "parameters": {"target": "R_S01"}},
             {"skill": "sead_decoy_strike", "parameters": {"target": "R_S01"}},
         ], self.mission)
-        self.assertEqual([step["skill"] for step in valid],
-                         ["sead_aru_standby", "sead_decoy_strike"])
-        self.assertEqual(valid[1]["parameters"]["target"], "R_S01")
+        # 打击步骤被剔除后无剩余 → 返回 None，由 _select_skills 回退默认计划（=[standby]）。
+        self.assertIsNone(valid)
         default = default_plan("UAV_2", self.mission)
-        self.assertEqual(default[0]["skill"], "sead_aru_standby")
-        self.assertEqual(default[1]["parameters"]["target"], "R_S01")
-
-        # A second-wave reserve cannot invent a strike before receiving a target.
-        invalid_reserve = [{"skill": "sead_decoy_strike", "parameters": {"target": "R_F01"}}]
-        self.assertIsNone(validate_plan("UAV_4", invalid_reserve, self.mission))
-        self.assertEqual([step["skill"] for step in default_plan("UAV_4", self.mission)],
-                         ["sead_aru_standby"])
+        self.assertEqual([step["skill"] for step in default], ["sead_aru_standby"])
+        default = default_plan("UAV_4", self.mission)
+        self.assertEqual([step["skill"] for step in default], ["sead_aru_standby"])
 
     def test_atomic_claims_and_terminal_impact_gates(self):
         self.mission.assign_arm_target("UAV_2", "R_S01")
@@ -111,17 +106,17 @@ class DeadDoctrineTests(unittest.TestCase):
         self.assertNotIn("UAV_7", self.mission.preferred)
         self.assertEqual(self.mission.claim_next("UAV_7"), "R_C01")
 
-    def test_wave_release_and_claim_cleanup(self):
+    def test_cluster_release_and_claim_cleanup(self):
+        # 集群放行信号 = 任一存活雷达目标已被 ISR 标记（波次机制已废除）。
+        self.assertFalse(self.mission.any_marked_radar())
         self.mission.assign_arm_target("UAV_2", "R_S01")
         self.mission.claim_next("UAV_2")
-        self.assertFalse(self.mission.ar_wave_released("UAV_4"))
+        self.assertFalse(self.mission.any_marked_radar())
+        self.mission.mark_observed("R_S01", 24.3, 121.6, 10.0)
+        self.assertTrue(self.mission.any_marked_radar())
+        # finish_arm_assignment 释放无撞击在飞的认领。
         self.mission.finish_arm_assignment("UAV_2")
-        self.assertFalse(self.mission.ar_wave_released("UAV_4"))
         self.assertNotIn("R_S01", self.mission.claims)
-        self.mission.finish_arm_assignment("UAV_3")
-        self.assertTrue(self.mission.ar_wave_released("UAV_4"))
-        self.assertTrue(self.mission.ar_wave_released("UAV_6"))
-        self.assertTrue(self.mission.ar_wave_released("UAV_2"))
 
     def test_clearance_resume_and_radar_clear_are_independent(self):
         self.assertFalse(self.mission.strike_permitted())

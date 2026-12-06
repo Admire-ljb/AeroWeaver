@@ -1,14 +1,7 @@
-# Prebuilt AeroWeaver Gazebo demo image.
+# Prebuilt AeroWeaver Gazebo demo image (pure API backend; UI served separately).
 # This is intentionally separate from the lightweight mock image because Gazebo
 # adds large system dependencies.
-FROM node:22-slim AS frontend
-WORKDIR /frontend
-COPY frontend/package*.json ./
-RUN npm ci
-COPY frontend/ ./
-RUN npm run build
-
-FROM ubuntu:24.04 AS final
+FROM ubuntu:24.04
 ENV DEBIAN_FRONTEND=noninteractive \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
@@ -35,7 +28,6 @@ WORKDIR /app
 COPY requirements/mock.txt requirements/mock.txt
 RUN python3 -m pip install --break-system-packages --no-cache-dir -r requirements/mock.txt
 COPY backend/ ./backend/
-COPY --from=frontend /frontend/dist /app/frontend/dist
 COPY deploy/docker/start_gazebo_demo.sh /usr/local/bin/start-aeroweaver-gazebo
 RUN chmod +x /usr/local/bin/start-aeroweaver-gazebo
 EXPOSE 5001

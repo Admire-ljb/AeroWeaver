@@ -44,17 +44,5 @@ echo "Using Python: $("${PYTHON_CMD[@]}" --version)"
 "${PYTHON_CMD[@]}" scripts/check_repository.py
 "${PYTHON_CMD[@]}" -m compileall -q backend scripts
 "${PYTHON_CMD[@]}" -m pytest
-(
-  cd frontend
-  if [ ! -d node_modules ]; then
-    if [ -f package-lock.json ]; then
-      npm ci
-    else
-      npm install
-    fi
-  fi
-  npm run lint
-  npm run build
-)
 
 echo "mock demo smoke checks passed"

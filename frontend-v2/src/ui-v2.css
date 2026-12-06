@@ -37,13 +37,14 @@
 .right-column .fleet-workspace .split-list { display: flex; flex-direction: column; flex: 0 0 auto; }
 .right-column .fleet-workspace .scroll-box { max-height: none; overflow: visible; }
 .right-column .fleet-workspace .status-grid { grid-template-columns: repeat(auto-fit, minmax(125px, 1fr)); }
-.fleet-workspace .fleet-node-row { grid-template-columns:62px minmax(0,1fr); gap:10px; align-items:center; min-height:45px; padding:9px 5px; }
+.fleet-workspace .fleet-node-row { grid-template-columns:minmax(0,1fr); row-gap:3px; align-items:start; min-height:0; padding:8px 6px; }
 .fleet-workspace .fleet-node-row:last-child { border-bottom:1px solid transparent; }
-.fleet-workspace .fleet-node-row > strong { color:#9fc8e1; font-size:var(--reading-size); }
-.fleet-workspace .fleet-node-row .fleet-node-summary { display:flex; align-items:center; min-width:0; gap:0; white-space:nowrap; }
-.fleet-workspace .fleet-node-summary > span:first-child { flex-shrink:0; }
-.fleet-workspace .fleet-node-summary > span:nth-child(2) { flex-shrink:0; }
-.fleet-workspace .fleet-node-row .fleet-node-detail { min-width:0; overflow:hidden; text-overflow:ellipsis; overflow-wrap:normal; color:#b7cddd; }
+.fleet-workspace .fleet-node-main { display:flex; align-items:center; gap:8px; min-width:0; }
+.fleet-workspace .fleet-node-main > strong { color:#9fc8e1; font-size:var(--reading-size); flex-shrink:0; }
+.fleet-workspace .fleet-node-skill { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:#f0c16b; font-size:13px; }
+.fleet-workspace .fleet-node-status { margin-left:auto; flex-shrink:0; font-size:12px; white-space:nowrap; }
+.fleet-workspace .fleet-node-status.lost { color:#f39d9d; }
+.fleet-workspace .fleet-node-sub { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:#b7cddd; font-size:12px; }
 .fleet-workspace .fleet-node-terminal { border-left:3px solid #c69079; background:#1e2b36; }
 .fleet-workspace .fleet-node-terminal-status { color:#f2b89f; font-weight:600; }
 .fleet-workspace .target-state { color:#e8c987; white-space:nowrap; }
@@ -111,7 +112,7 @@
 .skill-read-panel .skill-catalog-group { margin-top: 16px; }
 
 /* Aircraft silhouettes use role colour; marker hit areas and hover labels remain independent. */
-.aircraft-glyph { display:block; width:36px; height:36px; color:var(--uav-color, #b2d1e4); pointer-events:none; }
+.aircraft-glyph { display:block; width:36px; height:36px; color:var(--uav-color, #b2d1e4); pointer-events:none; transition:transform .12s linear; }
 .aircraft-glyph .aircraft-detail { fill:#082136; stroke:none; }
 .uav-marker.team-marker.aircraft-marker { width:40px; height:40px; border-radius:50%; }
 .aircraft-marker > .aircraft-glyph { filter:drop-shadow(0 1px 2px #000b); }
@@ -183,3 +184,4 @@
 .skill-read-panel .skill-disclosure-content[hidden] { display:none; }
 
 .skill-read-panel .sead-selection > .sead-task { margin-bottom:14px; }
+

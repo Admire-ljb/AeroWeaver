@@ -50,7 +50,7 @@ safety_min_waypoint_range_m 1000
 safety_max_waypoint_range_m 200000
 
 xio_interface
-   unicast 127.0.0.1 send_port 1235 receive_port 1234
+   unicast 127.0.0.1 send_port 1234 receive_port 1235
    connect_to_simulations
    heartbeat_interval 1 sec
    show_connections enable

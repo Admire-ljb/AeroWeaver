@@ -1,8 +1,10 @@
 // Stylized map symbols inspired by WZ-7, FL300A and J-16 silhouettes.
-// These are display assets, not aircraft geometry or telemetry-derived headings.
-export default function AircraftGlyph({ role, className = '' }) {
+// Display assets: the nose points up (north) unless a telemetry heading (compass
+// degrees, clockwise) is provided — e.g. the mission map rotates it with the aircraft.
+export default function AircraftGlyph({ role, heading, className = '' }) {
   if (!['isr', 'arm', 'striker'].includes(role)) return null
-  return <svg className={'aircraft-glyph ' + className} viewBox="0 0 80 80" aria-hidden="true" focusable="false">
+  return <svg className={'aircraft-glyph ' + className} viewBox="0 0 80 80" aria-hidden="true" focusable="false"
+    style={Number.isFinite(heading) ? { transform: `rotate(${heading}deg)` } : undefined}>
     <g fill="currentColor" stroke="#061a2b" strokeWidth="1.2" strokeLinejoin="round" strokeLinecap="round">
       {role === 'isr' && <>
         <path d="M37 25 4 47 4 51 37 36Z M43 25 76 47 76 51 43 36Z"/>

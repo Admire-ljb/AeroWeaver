@@ -76,9 +76,9 @@ export function TeamRoster({ uavs, task, language, selectedUavId, onSelectUav, t
  * and the duty of each role. Aircraft no longer in the simulation are not listed. */
 function FleetRoster({ uavs, language, selectedUavId, onSelectUav, total }) {
   const zh = language === 'zh'
-  return <section className="team-roster fleet-roster" aria-label={zh ? '编成与角色' : 'Fleet and roles'}>
+  return <section className="team-roster fleet-roster" aria-label={zh ? '编队组成与角色' : 'Fleet composition and roles'}>
     <div className="team-roster-heading">
-      <strong>{zh ? 'DEAD（摧毁敌方防空） · 编成与角色' : 'DEAD (Destruction of Enemy Air Defenses) · Fleet & roles'}</strong>
+      <strong>{zh ? 'DEAD（摧毁敌方防空） · 编队组成与角色' : 'DEAD (Destruction of Enemy Air Defenses) · Fleet composition & roles'}</strong>
       <small>{zh ? `在场 ${uavs.length} / ${total} · 点击选择无人机` : `${uavs.length} / ${total} on scene · Select a UAV`}</small>
     </div>
     <div className="team-roster-groups"><div className="team-roster-group neutral">

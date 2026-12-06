@@ -14,9 +14,19 @@ export const TEAM_COLORS = { friendly: '#55aaff', opposing: '#ff626b', neutral: 
 // Fleet roles: marker/label colour, tag inside the marker, and the duty shown to the operator.
 export const ROLE_COLORS = { isr: '#4ade80', arm: '#fbbf24', striker: '#c084fc' }
 export const ROLE_TAGS = { isr: '侦', arm: '反', striker: '重' }
+// Red-force ground nodes (AFSIM SEAD): target_type → [zh, en] label for map icons.
+export const TARGET_TYPES = {
+  surveillance_radar: ['预警雷达', 'EW Radar'],
+  fire_control_radar: ['火控雷达', 'FC Radar'],
+  command_post: ['指挥所', 'Cmd Post'],
+  sam_launcher: ['SAM 阵地', 'SAM Site'],
+}
+export function targetTypeLabel(type, language) {
+  return TARGET_TYPES[type]?.[language === 'zh' ? 0 : 1] || String(type || '').replaceAll('_', ' ')
+}
 export const ROLE_DUTIES = {
   isr: ['前出侦察、态势感知、毁伤评估', 'Reconnaissance, situational awareness, damage assessment'],
-  arm: ['分两波撞击雷达目标 R_S01/R_S02/R_F01/R_G01；无撞击任务的预备机保持待机', 'Two waves strike radar targets R_S01/R_S02/R_F01/R_G01; reserves without a strike assignment keep holding'],
+  arm: ['组成反辐射突击集群机动至集结点待命；ISR 标记存活雷达后集群动态认领并撞击（已摧毁目标自动跳过）', 'Form an anti-radiation strike cluster and hold at the assembly point; once ISR marks a surviving radar, members dynamically claim and strike it (destroyed targets are skipped)'],
   striker: ['防区外待机，获人工清场许可后打击残余地空导弹与指挥所', 'Holds outside the SAM ring; strikes residual SAMs and the command post only after human clearance'],
 }
 export const isFleetRole = (role) => Boolean(ROLE_COLORS[role])

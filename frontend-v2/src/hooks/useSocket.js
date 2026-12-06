@@ -28,7 +28,7 @@ export function useSocket() {
     executing_robots: [],
     current_robot: 'UAV_1',
   })
-  const [worldState, setWorldState] = useState({ robots: {}, targets: [] })
+  const [worldState, setWorldState] = useState({ robots: {}, targets: [], sim: {} })
   // skillCatalog: { robot_id: [skills] } -- each robot owns an independent skill catalog and execution history.
   const [skillCatalog, setSkillCatalog] = useState({})
   const [logs, setLogs] = useState([])
@@ -46,6 +46,12 @@ export function useSocket() {
   const [cockpitInitialView, setCockpitInitialView] = useState('front')
   const [chatHistory, setChatHistory] = useState([])
   const [agentMessages, setAgentMessages] = useState([])
+  // AI 参谋流式对话（commander_stream）：与推理页 aiStream 单流完全隔离。
+  // 生命周期：planning(拟制状态行) → reply(正文逐字) → done(awaiting=校验中)
+  //           → 权威命令消息入列（intent=COMMAND），流态随之结束，由正式气泡顶替。
+  const [commanderStream, setCommanderStream] = useState({
+    active: false, phase: 'planning', text: '', startedAt: 0, awaiting: false,
+  })
   const [commLinks, setCommLinks] = useState([])
   const [commanderProgress, setCommanderProgress] = useState({
     mission_id: '',
@@ -124,6 +130,30 @@ export function useSocket() {
       if (data.done) return { text: '', done: true }
       return { text: (prev.done ? '' : (prev.text || '')) + data.token, done: false }
     }))
+    socket.on('commander_stream', (data) => {
+      if (!data) return
+      if (data.done) {
+        // 流结束：进入"校验中"，权威命令（intent=COMMAND 的 uav_agent_message）到达后
+        // 清空流态，由正式气泡（已校验徽标）顶替。
+        setCommanderStream(prev => ({ ...prev, active: false, awaiting: true }))
+        return
+      }
+      if (data.stage === 'planning') {
+        // 新一轮对话：全量重置
+        setCommanderStream({
+          active: true, phase: 'planning', text: '', startedAt: Date.now(), awaiting: false,
+        })
+        return
+      }
+      setCommanderStream(prev => ({
+        ...prev,
+        active: true,
+        awaiting: false,
+        phase: data.stage === 'reply' ? 'reply' : (prev.phase || 'planning'),
+        text: data.stage === 'reply' ? (prev.text || '') + (data.delta || '') : (prev.text || ''),
+        startedAt: prev.startedAt || Date.now(),
+      }))
+    })
     socket.on('sensor_camera', (data) => setSensorCamera(data))
     socket.on('sensor_cameras', (data) => setSensorCameras(data))
     socket.on('sensor_scene', (data) => setSensorScene(data))
@@ -142,12 +172,19 @@ export function useSocket() {
     })
     socket.on('uav_agent_message', (data) => {
       if (!data?.id || !data?.robot_id) return
+      if (data.sender === 'COMMANDER' && data.intent !== 'REPORT') {
+        // 参谋的任何回复（作战命令/指令回服/对话）到达：结束拟制/校验状态，由正式气泡顶替。
+        // （REPORT 为任务执行中的周期报告，不参与对话流生命周期。）
+        setCommanderStream({ active: false, phase: 'planning', text: '', startedAt: 0, awaiting: false })
+      }
       setAgentMessages(prev => {
         if (prev.some(message => message.id === data.id)) return prev
         return [...prev, data].slice(-2000)
       })
     })
     socket.on('ai_chat_reply', (data) => {
+      // 注意：ai_chat_reply 先于权威 uav_agent_message 到达，不得在此清空流态
+      //（生命周期由 uav_agent_message 单一驱动；错误路径后端同样会发 uav_agent_message）。
       if (data.ok && data.reply) {
         const now = Date.now()
         setChatHistory(prev => [
@@ -314,6 +351,7 @@ export function useSocket() {
     aiThinking,
     aiThoughts,
     aiStream,
+    commanderStream,
     sensorCamera,
     sensorCameras,
     sensorScene,

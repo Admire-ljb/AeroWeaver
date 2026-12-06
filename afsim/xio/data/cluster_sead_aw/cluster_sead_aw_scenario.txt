@@ -15,7 +15,7 @@
 #     （起始点 -> 北向 ~40km -> 西南长段，远离敌区，等效返航）；
 #   - 提供供外部调用的脚本方法（插件脚本通道，动作类走仿真事件队列）：
 #       AwImpact(target)   反辐射无人机撞击指定节点（动作）
-#       AwFire(target)     重型战斗机对指定节点发射滑翔弹（动作）
+#       AwFire(target)     炸弹卡车对指定节点发射滑翔弹（动作）
 #       AwQuerySitrep()    ISR 查询红方节点存活状态（查询，同步返回）
 #       AwQueryStatus()    平台自查：类型 / 弹药（查询，同步返回）
 # 运行方式：必须配合 AeroWeaver 一键脚本 run_sead_aw.ps1；单独加载时仿真
@@ -468,7 +468,7 @@ end_script
 end_platform
 
 # ============================== 蓝方平台（AeroWeaver 外部受控版）==============================
-# 编成 1-5-2：B_ISR1 侦察机 / B_AR-UAV1..5 AR-UAV（B_AR-UAV 为兼容键）/ B_TRK1..2 重型战斗机。
+# 编成 1-5-2：B_ISR1 侦察机 / B_AR-UAV1..5 AR-UAV（B_AR-UAV 为兼容键）/ B_TRK1..2 炸弹卡车。
 # AeroWeaver 编号：UAV_1=ISR，UAV_2..6=AR-UAV，UAV_7..8=TRK1..2。
 
 # --- 侦察无人机（1）：低 RCS + P6DOF + 90km 几何传感器（态势感知来源）---
@@ -532,76 +532,84 @@ platform_type SEAD_ARM_DRONE WSF_PLATFORM
    end_script
    # 动作：AR-UAV 撞击雷达载体。R_C01 无雷达，脚本层也必须拒绝；
    # 命中 SAM 阵地会摧毁整个平台（不是单独的雷达部件毁伤模型）。
+   # 目标已被友机摧毁/目标非法时保留本机（不自删），交回上层改派其余存活雷达目标。
    script void AwImpact(string aTarget)
-      if ((aTarget != "R_S01") && (aTarget != "R_S02")
-          && (aTarget != "R_F01") && (aTarget != "R_G01"))
+      if ((aTarget == "R_S01") || (aTarget == "R_S02")
+          || (aTarget == "R_F01") || (aTarget == "R_G01"))
       {
-         writeln("AR_UAV_ABORT t=", TIME_NOW, " drone=", Name(),
-                 " target=", aTarget, " reason=target_not_radar_carrier by=aeroweaver");
-         return;
-      }
-      WsfPlatform t = WsfSimulation.FindPlatform(aTarget);
-      if (t.IsValid() && (t.DamageFactor() < 0.5))
-      {
-         writeln("AR_UAV_IMPACT t=", TIME_NOW, " drone=", Name(),
-                 " target=", aTarget, " by=aeroweaver");
-         WsfSimulation.DeletePlatform(aTarget);
+         WsfPlatform t = WsfSimulation.FindPlatform(aTarget);
+         if (t.IsValid() && (t.DamageFactor() < 0.5))
+         {
+            writeln("AR_UAV_IMPACT t=", TIME_NOW, " drone=", Name(),
+                    " target=", aTarget, " by=aeroweaver");
+            WsfSimulation.DeletePlatform(aTarget);
+            WsfSimulation.DeletePlatform(Name());
+         }
+         else
+         {
+            writeln("AR_UAV_ABORT t=", TIME_NOW, " drone=", Name(),
+                    " target=", aTarget, " reason=target_down by=aeroweaver keep_drone=1");
+         }
       }
       else
       {
          writeln("AR_UAV_ABORT t=", TIME_NOW, " drone=", Name(),
-                 " reason=target_down(", aTarget, ") by=aeroweaver");
+                 " target=", aTarget, " reason=target_not_radar_carrier keep_drone=1 by=aeroweaver");
       }
-      WsfSimulation.DeletePlatform(Name());
    end_script
 end_platform_type
 
 platform B_AR-UAV1 SEAD_ARM_DRONE
    icon ucav
    route
-      position 24:21:10.000n 120:56:00.000e altitude 3500 m speed 180 m/s
-      position 24:22:00.000n 121:02:00.000e altitude 3500 m
-      position 24:20:00.000n 120:58:00.000e altitude 3500 m
+      position 24:21:10.000n 120:56:00.000e altitude 5000 m speed 180 m/s
+      position 24:57:10.000n 120:56:00.000e altitude 5000 m
+      position 24:21:10.000n 120:56:00.000e altitude 5000 m
+      position 24:51:10.000n 120:56:00.000e altitude 5000 m
    end_route
 end_platform
 
 platform B_AR-UAV2 SEAD_ARM_DRONE
    icon ucav
    route
-      position 24:20:30.000n 120:56:00.000e altitude 3500 m speed 180 m/s
-      position 24:21:30.000n 121:02:00.000e altitude 4000 m
-      position 24:19:30.000n 120:58:00.000e altitude 4000 m
+      position 24:20:30.000n 120:56:00.000e altitude 5000 m speed 180 m/s
+      position 24:56:30.000n 120:56:00.000e altitude 5000 m
+      position 24:20:30.000n 120:56:00.000e altitude 5000 m
+      position 24:50:30.000n 120:56:00.000e altitude 5000 m
    end_route
 end_platform
 
 platform B_AR-UAV3 SEAD_ARM_DRONE
    icon ucav
    route
-      position 24:19:50.000n 120:56:00.000e altitude 3500 m speed 180 m/s
-      position 24:20:50.000n 121:02:00.000e altitude 3500 m
-      position 24:18:50.000n 120:58:00.000e altitude 3500 m
+      position 24:19:50.000n 120:56:00.000e altitude 5000 m speed 180 m/s
+      position 24:55:50.000n 120:56:00.000e altitude 5000 m
+      position 24:19:50.000n 120:56:00.000e altitude 5000 m
+      position 24:49:50.000n 120:56:00.000e altitude 5000 m
    end_route
 end_platform
 
 platform B_AR-UAV4 SEAD_ARM_DRONE
    icon ucav
    route
-      position 24:20:10.000n 121:00:00.000e altitude 3500 m speed 180 m/s
-      position 24:20:40.000n 121:02:00.000e altitude 4000 m
-      position 24:19:10.000n 120:58:00.000e altitude 4000 m
+      position 24:20:10.000n 121:00:00.000e altitude 5000 m speed 180 m/s
+      position 24:56:10.000n 121:00:00.000e altitude 5000 m
+      position 24:20:10.000n 121:00:00.000e altitude 5000 m
+      position 24:50:10.000n 121:00:00.000e altitude 5000 m
    end_route
 end_platform
 
 platform B_AR-UAV5 SEAD_ARM_DRONE
    icon ucav
    route
-      position 24:21:40.000n 121:00:00.000e altitude 3500 m speed 180 m/s
-      position 24:21:10.000n 121:02:00.000e altitude 4500 m
-      position 24:19:40.000n 120:58:00.000e altitude 4500 m
+      position 24:21:40.000n 121:00:00.000e altitude 5000 m speed 180 m/s
+      position 24:57:40.000n 121:00:00.000e altitude 5000 m
+      position 24:21:40.000n 121:00:00.000e altitude 5000 m
+      position 24:51:40.000n 121:00:00.000e altitude 5000 m
    end_route
 end_platform
 
-# --- 重型战斗机（2）：P6DOF + 8 枚滑翔弹，发射动作由外部触发 ---
+# --- 炸弹卡车（2）：P6DOF + 8 枚滑翔弹，发射动作由外部触发 ---
 platform_type SEAD_STRIKER WSF_PLATFORM
    side blue
    spatial_domain air
@@ -704,7 +712,7 @@ end_platform
 
 # XIO：等待 AeroWeaver 桥连接后才放开 T=0（先规划、后开演）。
 xio_interface
-   unicast 127.0.0.1 send_port 1234 receive_port 1235
+   unicast 127.0.0.1 send_port 1235 receive_port 1234
    pause_for_connection yes
 end_xio_interface
 
@@ -714,3 +722,4 @@ end_time 30 min
 clock_rate 2.0
 
 realtime
+

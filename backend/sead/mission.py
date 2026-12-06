@@ -3,7 +3,7 @@
 
 它不是记忆模块（zeroshot：不跨任务学习），而是一次任务运行期内所有无人机
 行为树共享的“作战黑板”：交战规则（清场许可 / 暂停 / 中止）、目标节点存活、
-目标认领（防止两辆卡车打同一个节点），以及给操作员看的事件流水。
+目标认领（防止两架重型战斗机打同一个节点），以及给操作员看的事件流水。
 """
 
 from __future__ import annotations
@@ -81,9 +81,7 @@ class SeadMission:
             self.commander_source = ""
             self.plan_source: dict[str, str] = {}
             self.arm_impact: dict[str, str] = {}
-            self.wave_on_station: dict[int, set[str]] = {wave: set() for wave in doctrine.AR_WAVES}
-            self._wave1_pending: set[str] = set(doctrine.AR_WAVES[1])
-            self._wave1_done = threading.Event()
+            self.recalled: set[str] = set()   # 指挥官单机返航（巡逻循环据此停发航路）
 
     def cancel_mission(self) -> None:
         with self._lock:
@@ -130,7 +128,7 @@ class SeadMission:
             if self.hold:
                 return False
             self.hold = True
-            self._log("order", "指挥官下达暂停指令：炸弹卡车保持待机")
+            self._log("order", "指挥官下达暂停指令：重型战斗机保持待机")
             return True
 
     def order_abort(self) -> None:
@@ -139,6 +137,20 @@ class SeadMission:
             self.cancel.set()
             self.hold_stop.set()
             self._log("order", "指挥官下达中止指令：全体返航（恢复默认待机航线）")
+
+    # ---- per-UAV recall -------------------------------------------------------------
+    def recall(self, robot_id: str) -> bool:
+        """指挥官对单机下达返航：标记该机（巡逻循环据此停发航路）。返回是否为新召回。"""
+        with self._lock:
+            fresh = robot_id not in self.recalled
+            self.recalled.add(robot_id)
+            if fresh:
+                self._log("order", f"指挥官单机返航指令：{robot_id} 释放外部航路")
+            return fresh
+
+    def is_recalled(self, robot_id: str) -> bool:
+        with self._lock:
+            return robot_id in self.recalled
 
     def strike_permitted(self) -> bool:
         """Trucks may only launch after an explicit operator clearance."""
@@ -287,44 +299,18 @@ class SeadMission:
         with self._lock:
             return self.arm_targets.get(robot) or ""
 
-    # ---- AR-UAV wave and terminal-impact ownership -----------------------------------
-    def wave_formed(self, robot: str) -> bool:
-        """All surviving members of this wave are on station before holding as a group."""
+    # ---- AR-UAV strike-group release and terminal-impact ownership -------------------
+    def any_marked_radar(self) -> bool:
+        """集群放行信号：任一存活雷达目标已有有效 ISR 标记（5 机同时进入打击段）。"""
         with self._lock:
-            wave = doctrine.AR_WAVE[robot]
-            return all(member in self.wave_on_station[wave] for member in doctrine.AR_WAVES[wave])
-
-    def mark_wave_on_station(self, robot: str) -> None:
-        with self._lock:
-            self.wave_on_station[doctrine.AR_WAVE[robot]].add(robot)
-
-    def ar_wave_released(self, robot: str) -> bool:
-        wave = doctrine.AR_WAVE.get(robot)
-        if wave == 2 and not self._wave1_done.is_set():
-            # Combat termination is independent of generic executor retries or chat.
-            # A platform gone from AFSIM is terminal, even if no outer callback ran.
-            terminal = set(self.arm_impact)
-            for member in doctrine.AR_WAVES[1]:
-                assigned = self.arm_targets.get(member)
-                if assigned and assigned in terminal:
-                    self._wave1_pending.discard(member)
-            if not self._wave1_pending:
-                self._wave1_done.set()
-        return wave == 1 or (wave == 2 and self._wave1_done.is_set())
+            return any(self.is_marked(node) for node in doctrine.RADAR_TARGET_PRIORITY)
 
     def finish_arm_assignment(self, robot: str) -> None:
-        """Mark first-wave termination and release only claims with no impact in flight."""
-        wave = doctrine.AR_WAVE.get(robot)
+        """Mark the arm member terminal and release only claims with no impact in flight."""
         with self._lock:
-            if wave is not None:
-                self.wave_on_station[wave].discard(robot)
             target = self.arm_targets.get(robot)
             if target and target not in self.arm_impact and self.node_alive.get(target, False):
                 self.release_claim(target, robot)
-            if doctrine.AR_WAVE.get(robot) == 1:
-                self._wave1_pending.discard(robot)
-                if not self._wave1_pending:
-                    self._wave1_done.set()
 
     def try_begin_arm_impact(self, node: str, robot: str) -> bool:
         with self._lock:

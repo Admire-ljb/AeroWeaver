@@ -3,8 +3,10 @@ import pytest
 from adapters import adapter_manager
 from adapters.mock_adapter import MockAdapter
 from memory.world_model import WorldModel
+from app.services.fleet import _synchronize_mock_fleet
+from app.services.registries import _build_robot_registry
+from app.state import _FLEET_STATE_PATH, state
 from skills.fleet_skills import SetFleetSize, configure_fleet_resize_handler
-import server
 
 
 def test_set_fleet_size_calls_injected_handler():
@@ -56,16 +58,16 @@ def isolated_mock_fleet(monkeypatch, tmp_path):
     adapter.seed_fleet(world.get_world_state()["robots"])
 
     monkeypatch.setenv("SIM_ADAPTER", "mock")
-    monkeypatch.setattr(server, "_FLEET_STATE_PATH", str(tmp_path / "fleet.json"))
-    monkeypatch.setattr(server.state, "world_model", world)
-    monkeypatch.setattr(server.state, "robot_registries", {
-        robot_id: server._build_robot_registry(robot_id, "UAV")[0]
+    monkeypatch.setattr("app.state._FLEET_STATE_PATH", str(tmp_path / "fleet.json"))
+    monkeypatch.setattr(state, "world_model", world)
+    monkeypatch.setattr(state, "robot_registries", {
+        robot_id: _build_robot_registry(robot_id, "UAV")[0]
         for robot_id in world.get_world_state()["robots"]
     })
-    monkeypatch.setattr(server.state, "runtime", None)
-    monkeypatch.setattr(server.state, "current_robot", "UAV_4")
-    monkeypatch.setattr(server.state, "is_executing", False)
-    monkeypatch.setattr(server.state, "executing_robots", set())
+    monkeypatch.setattr(state, "runtime", None)
+    monkeypatch.setattr(state, "current_robot", "UAV_4")
+    monkeypatch.setattr(state, "is_executing", False)
+    monkeypatch.setattr(state, "executing_robots", set())
     adapter_manager._adapter = adapter
     adapter_manager._adapter_connection_str = "mock://"
 
@@ -76,23 +78,23 @@ def isolated_mock_fleet(monkeypatch, tmp_path):
 
 
 def test_mock_fleet_resize_updates_world_registries_and_adapter(isolated_mock_fleet):
-    reduced = server._synchronize_mock_fleet(2)
+    reduced = _synchronize_mock_fleet(2)
 
     assert reduced["active_count"] == 2
     assert reduced["deactivated"] == ["UAV_3", "UAV_4"]
-    assert set(server.state.world_model.get_world_state()["robots"]) == {"UAV_1", "UAV_2"}
-    assert set(server.state.robot_registries) == {"UAV_1", "UAV_2"}
+    assert set(state.world_model.get_world_state()["robots"]) == {"UAV_1", "UAV_2"}
+    assert set(state.robot_registries) == {"UAV_1", "UAV_2"}
     assert set(isolated_mock_fleet.get_robot_snapshot()) == {"UAV_1", "UAV_2"}
-    assert server.state.current_robot == "UAV_1"
+    assert state.current_robot == "UAV_1"
 
-    expanded = server._synchronize_mock_fleet(5)
+    expanded = _synchronize_mock_fleet(5)
 
     assert expanded["active_count"] == 5
     assert expanded["activated"] == ["UAV_3", "UAV_4", "UAV_5"]
-    assert set(server.state.world_model.get_world_state()["robots"]) == {
+    assert set(state.world_model.get_world_state()["robots"]) == {
         "UAV_1", "UAV_2", "UAV_3", "UAV_4", "UAV_5",
     }
-    assert set(server.state.robot_registries) == {
+    assert set(state.robot_registries) == {
         "UAV_1", "UAV_2", "UAV_3", "UAV_4", "UAV_5",
     }
     assert set(isolated_mock_fleet.get_robot_snapshot()) == {
@@ -104,13 +106,13 @@ def test_mock_fleet_resize_updates_world_registries_and_adapter(isolated_mock_fl
             "lidar": False,
             "microphone": False,
         }
-        for robot in server.state.world_model.get_world_state()["robots"].values()
+        for robot in state.world_model.get_world_state()["robots"].values()
     )
 
 
 def test_llm_fleet_skill_may_resize_during_ai_mission(isolated_mock_fleet):
-    server.state.is_executing = True
-    skill = server.state.robot_registries["UAV_1"].get_skill("set_fleet_size")
+    state.is_executing = True
+    skill = state.robot_registries["UAV_1"].get_skill("set_fleet_size")
 
     result = skill.execute({
         "count": 3,
@@ -121,7 +123,7 @@ def test_llm_fleet_skill_may_resize_during_ai_mission(isolated_mock_fleet):
     assert result.success
     assert result.output["active_count"] == 3
     assert result.output["adapter"] == "mock"
-    assert set(server.state.world_model.get_world_state()["robots"]) == {
+    assert set(state.world_model.get_world_state()["robots"]) == {
         "UAV_1", "UAV_2", "UAV_3",
     }
 
