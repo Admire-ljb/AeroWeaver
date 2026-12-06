@@ -120,6 +120,23 @@ SPAWN: dict[str, tuple[float, float, float]] = {
     "UAV_8": (_dms(24, 19), _dms(120, 42), 5000.0),
 }
 
+def ar_idle_hold(robot: str) -> list[tuple[float, float, float]]:
+    """任务前空闲驻留的往返柱（确认门审阅期）：初始朝北，驻留西南缓冲区。
+
+    两点往返：① 出生点正北 25 km——初始状态一律朝北（与场景出生航向一致，
+    指挥官对初始姿态的要求）；② 西南缓冲区端点（出生点西 45 km 南 15 km）。
+    cycle_from 就近排序：出生点距正北点 25 km < 缓冲区端点 ~47 km，首段自动
+    向北。选位约束：驻留主体须全程远离红方传感接战包线——出生柱原地驻留曾
+    在确认门等待期发生整队损失（红方接战边界远于 SAM 的 48 km 弹包线），
+    西南缓冲区距最近红方节点 ≥110 km，为实战验证过的安全驻留区；正北点仅
+    作为转弯端点短暂经过（~80 km），不做停留。桥激活 control_platform 后
+    场景出生航路失效，由 runtime._idle_hold 循环下发。"""
+    lat, lon, alt = SPAWN[robot]
+    north_pt = offset_km(lat, lon, 25.0, 0.0)
+    buffer_pt = offset_km(lat, lon, -15.0, -45.0)
+    return [(north_pt[0], north_pt[1], alt), (buffer_pt[0], buffer_pt[1], alt)]
+
+
 # ── red air-defence nodes (frozen cluster_sead_dedup geometry) ────────────────
 NODES: dict[str, dict] = {
     "R_G01": {"lat": _dms(24, 20), "lon": _dms(121, 40), "label": "监视雷达",

@@ -891,46 +891,6 @@ body.splitter-dragging {
   text-anchor: middle;
 }
 
-.track-map-status {
-  position: absolute;
-  right: 18px;
-  top: 54px;
-  z-index: 6;
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  height: 26px;
-  padding: 0 9px;
-  border: 1px solid rgba(145, 199, 229, 0.4);
-  border-radius: 4px;
-  color: rgba(235, 248, 255, 0.86);
-  background: rgba(4, 20, 34, 0.78);
-  font-size: 11px;
-  font-weight: 800;
-  pointer-events: none;
-}
-
-.track-map-status i {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: rgba(142, 170, 188, 0.74);
-}
-
-.track-map-status.recording {
-  border-color: rgba(255, 82, 114, 0.62);
-}
-
-.track-map-status.recording i {
-  background: #ff526f;
-  box-shadow: 0 0 10px rgba(255, 82, 111, 0.82);
-  animation: pulse 1.15s ease-in-out infinite;
-}
-
-.track-map-status strong {
-  color: #ffffff;
-}
-
 .uav-marker {
   position: absolute;
   z-index: 6;
@@ -3616,6 +3576,28 @@ button.status-card {
 .chat-badge.validating { background:#2a2410; color:#f0c96b; border:1px solid #8a6d1f; }
 .chat-badge.report { background:#0e2f3d; color:#7bd1ef; border:1px solid #2c6a8a; }
 .chat-badge.draft { background:#3a2a14; color:#f2ac23; border:1px solid #5a452c; }
+.chat-badge.pending { background:#2a2410; color:#f0c96b; border:1px solid #8a6d1f; }
+.chat-badge.cancelled { background:#3d1a1a; color:#ef8a8a; border:1px solid #7a3a3a; }
+
+/* 人在回路：任务分解确认操作条（PENDING 气泡下方） */
+.plan-confirm-group { display:flex; flex-direction:column; }
+.plan-confirm-bar {
+  display:flex; align-items:center; gap:10px;
+  margin:-2px 0 6px 4px; padding:6px 12px;
+  border:1px solid #5a452c; border-radius:8px;
+  background:rgba(42,36,16,.55); max-width:92%;
+}
+.plan-confirm-hint { font-size:12px; color:#f0c96b; }
+.plan-confirm-btn, .plan-cancel-btn {
+  padding:4px 14px; border-radius:6px; font-size:12px; font-weight:700; cursor:pointer;
+}
+.plan-confirm-btn { background:#14351f; color:#4ade80; border:1px solid #2c5a3a; }
+.plan-confirm-btn:hover { background:#1a4a28; }
+.plan-cancel-btn { background:transparent; color:#9db8ca; border:1px solid #2c4d66; }
+.plan-cancel-btn:hover { color:#e7f2fa; border-color:#426079; }
+.plan-decision { font-size:12px; font-weight:700; }
+.plan-decision.confirmed { color:#4ade80; }
+.plan-decision.cancelled { color:#ef8a8a; }
 .chat-elapsed { color:#8fb0c4; font-size:11px; }
 .chat-bubble p { margin:0; white-space:pre-wrap; overflow-wrap:anywhere; font-size:14px; line-height:1.6; color:#e7f2fa; }
 .cursor-blink { animation:cursor-blink 1s steps(2) infinite; color:#f2ac23; }

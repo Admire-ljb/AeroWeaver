@@ -1276,6 +1276,18 @@ def _sead_hooks() -> dict:
     }
 
 
+def confirm_sead_pending(approved: bool, sid: str = "") -> None:
+    """人在回路：转发指挥官对任务分解的确认/取消（DEAD 确认门）。"""
+    from sead.runtime import confirm_pending_plan
+    confirm_pending_plan(_sead_hooks(), approved=bool(approved), sid=sid or "")
+
+
+def start_sead_idle_hold() -> None:
+    """任务前待命驻留（进程级单例）：桥接管会清场景航路，后端下发待命往返防漂移。"""
+    from sead.runtime import start_idle_hold_once
+    start_idle_hold_once(_sead_hooks())
+
+
 def _run_commander_input(message, display_message, interaction_mode, sid, task_area=None):
     if os.getenv("SIM_ADAPTER", "mock").strip().lower() == "afsim":
         # AFSIM SEAD back end: commander → per-UAV skill selection → behavior trees.

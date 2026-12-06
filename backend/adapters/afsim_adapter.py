@@ -97,6 +97,10 @@ class AfsimSeadAdapter(SimAdapter):
         # The bridge requires a strictly increasing seq per (platform, session) stream,
         # across NEW commands as well as renewals — never restart at 1.
         self._flight_seq: dict[str, int] = {}
+        # 任务控制锁：_start_mission 置位后，任务前待命驻留（idle_hold）的航路指令
+        # 一律拒收、现存待命租约立即丢弃——待命驻留与任务树争夺同一架飞机的控制权
+        # 是 2026-12-06 UAV_6 "慢半拍/自己飞偏" 事故的根因，这里从控制层根除。
+        self._mission_control = False
 
     # ═══════════════════════════════ lifecycle ═══════════════════════════════
     def connect(self, connection_str: str = "", timeout: float = 15.0) -> bool:
@@ -335,7 +339,31 @@ class AfsimSeadAdapter(SimAdapter):
         return self._bridge.state.entity(self.platform_of(robot_id))
 
     def alive(self, robot_id: str) -> bool:
-        return self._bridge.state.is_present(self.platform_of(robot_id))
+        # 被武器事件击毁的平台可能以残骸形式重新出现在状态流里（entities 重新收录），
+        # is_present 会随之翻真——必须同时排除 KILLED 记录，否则树/驻留循环会向残骸下指令。
+        platform = self.platform_of(robot_id)
+        return (self._bridge.state.is_present(platform)
+                and not self._bridge.state.was_killed(platform))
+
+    @property
+    def mission_control_active(self) -> bool:
+        return self._mission_control
+
+    def begin_mission_control(self) -> None:
+        """任务启动瞬间调用：控制权整体移交任务行为树。
+
+        - 丢弃全部 idle_hold 租约：后台续租泵停止重发待命航点（事故中待命点以
+          15-30 sim-s 的节奏持续重发，把执行任务的飞机反复拽回待命柱）。
+        - 置位任务控制锁：此后 fly_to/fly_to_marked 拒收 idle_hold 来源的指令。
+        不发送 RELEASE_ROUTE：飞机保持当前临时航路，数秒内由任务树接管。"""
+        with self._lock:
+            self._mission_control = True
+            dropped = [p for p, lease in self._leases.items() if lease.get("owner") == "idle_hold"]
+            for platform in dropped:
+                self._leases.pop(platform, None)
+        if dropped:
+            logger.info("[afsim] mission control: dropped %d idle_hold lease(s): %s",
+                        len(dropped), ",".join(dropped))
 
     def range_km(self, robot_id: str, lat: float, lon: float) -> float | None:
         entity = self.position_of(robot_id)
@@ -359,15 +387,20 @@ class AfsimSeadAdapter(SimAdapter):
 # 全机基础工具：
     # 飞往航点：下发单个航路点（含标签 / 目标 / 终点参数）。同一航段只下发一次，租约由后台自动续期；安全层可拒收（REJECTED，带原因）；看门狗判定航路是否真的生效
     def fly_to(self, robot_id: str, lat: float, lon: float, alt_m: float, speed_mps: float,
-               *, label: str = "waypoint", target: str = "", goal=None) -> dict:
+               *, label: str = "waypoint", target: str = "", goal=None,
+               owner: str = "mission") -> dict:
         """Command one robot to a waypoint (lat/lon deg, altitude m, speed m/s).
 
         ``goal`` is the point the aircraft must close on when it differs from the
         commanded waypoint (the firing point tracked while closing on ``target``).
-        Returns the bridge acknowledgement — which says nothing about whether the
-        route is being flown; the watchdog judges that.  The lease is renewed in the
-        background until replaced or released.
+        ``owner`` tags the lease with its controller (behavior-tree skill name); a
+        pre-mission idle-hold request is refused outright once the mission owns
+        control.  Returns the bridge acknowledgement — which says nothing about
+        whether the route is being flown; the watchdog judges that.  The lease is
+        renewed in the background until replaced or released.
         """
+        if owner == "idle_hold" and self._mission_control:
+            return {"status": "REJECTED", "reason": "mission_in_progress"}
         platform = self.platform_of(robot_id)
         spec = doctrine.ROSTER[robot_id]
         # Stay inside the bridge/plugin safety envelope (alt 1000-15000 m, speed 120-350 m/s).
@@ -382,10 +415,13 @@ class AfsimSeadAdapter(SimAdapter):
         }
         return self._set_lease(platform, "WAYPOINT", params, label=label, target=target,
                                target_display=doctrine.to_display(lat, lon, alt_m), spec=spec,
-                               watch_goal=goal or (lat, lon))
+                               watch_goal=goal or (lat, lon), owner=owner)
 
-    def fly_to_marked(self, robot_id: str, target: str, *, speed_mps: float | None = None) -> dict:
+    def fly_to_marked(self, robot_id: str, target: str, *, speed_mps: float | None = None,
+                      owner: str = "mission") -> dict:
         """One fixed lead-in-to-target route, using only the current ISR mark."""
+        if owner == "idle_hold" and self._mission_control:
+            return {"status": "REJECTED", "reason": "mission_in_progress"}
         marked = self.mission.marked_position(target)
         position = self.position_of(robot_id)
         if marked is None or position is None:
@@ -408,7 +444,7 @@ class AfsimSeadAdapter(SimAdapter):
         return self._set_lease(self.platform_of(robot_id), "ROUTE_PLAN", params,
                                label=f"AR-UAV终端引导-{target}", target=target,
                                target_display=doctrine.to_display(*marked, alt_m), spec=spec,
-                               watch_goal=marked)
+                               watch_goal=marked, owner=owner)
 
     def _next_flight_seq(self, platform: str) -> int:
         with self._lock:
@@ -416,12 +452,14 @@ class AfsimSeadAdapter(SimAdapter):
             return self._flight_seq[platform]
 
     def _set_lease(self, platform: str, mode: str, params: dict, *, label: str, target: str = "",
-                   target_display=None, spec: dict | None = None, watch_goal=None) -> dict:
+                   target_display=None, spec: dict | None = None, watch_goal=None,
+                   owner: str = "mission") -> dict:
         with self._lock:
             previous = self._leases.get(platform)
             lease = {
                 "mode": mode,
                 "params": params,
+                "owner": owner,
                 "id": str(uuid.uuid4()),
                 "seq": self._next_flight_seq(platform),
                 "label": label,
@@ -819,9 +857,14 @@ class AfsimSeadAdapter(SimAdapter):
                     lease = self._leases.get(platform)
                     if lease is None:
                         continue
+                    if self._mission_control and lease.get("owner") == "idle_hold":
+                        # 任务已接管：待命租约残留也绝不续租（与 begin_mission_control 双保险）。
+                        del self._leases[platform]
+                        continue
                     watch = lease.get("watch")
                     settling = bool(watch) and watch["stage"] == "settling"
-                    present = self._bridge.state.is_present(platform)
+                    present = (self._bridge.state.is_present(platform)
+                               and not self._bridge.state.was_killed(platform))
                     if not present:
                         # A consumed or shot-down platform has no control lease to renew.
                         del self._leases[platform]

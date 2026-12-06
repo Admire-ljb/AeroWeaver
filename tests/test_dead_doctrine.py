@@ -101,10 +101,13 @@ class DeadDoctrineTests(unittest.TestCase):
         self.mission.cancel_arm_impact("R_S01", "UAV_2")
         self.assertNotIn("R_S01", self.mission.arm_impact)
 
-        # Trucks skip radar-only nodes and targets already owned by AR-UAVs.
+        # Trucks skip radar-only nodes (R_G01 进不了 preferred)；认领按机种分表后，
+        # AR 对 R_S01/R_S02 的撞击认领不再阻塞战斗机的投弹打击（互补并行）。
         self.mission.set_preferred("UAV_7", "R_G01")
         self.assertNotIn("UAV_7", self.mission.preferred)
-        self.assertEqual(self.mission.claim_next("UAV_7"), "R_C01")
+        self.assertEqual(self.mission.claim_next("UAV_7"), "R_S01")
+        self.assertEqual(self.mission.striker_claims["R_S01"], "UAV_7")
+        self.assertEqual(self.mission.claims["R_S01"], "UAV_2")   # AR 认领位不受影响
 
     def test_cluster_release_and_claim_cleanup(self):
         # 集群放行信号 = 任一存活雷达目标已被 ISR 标记（波次机制已废除）。

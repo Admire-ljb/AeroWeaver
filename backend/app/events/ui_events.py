@@ -44,6 +44,10 @@ from app.services.chat_service import uav_agent_reply
 async def on_connect(sid, environ):
     logger.info("客户端连接: %s", sid)
     spawn_thread("initial-state", send_initial_state, sid)
+    if os.getenv("SIM_ADAPTER", "mock").strip().lower() == "afsim":
+        # DEAD 主路径：首个客户端连接后启动一次任务前待命驻留（桥接管会清场景航路）。
+        from app.services.task_runner import start_sead_idle_hold
+        spawn_thread("sead-idle-hold-start", start_sead_idle_hold)
 
 
 @sio.on("disconnect")
@@ -328,6 +332,15 @@ async def on_ai_chat(sid, data=None):
         uav_agent_reply,
         message, display_message, robot_id, interaction_mode, sid,
     )
+
+
+@sio.on("staff_plan_confirm")
+async def on_staff_plan_confirm(sid, data=None):
+    """人在回路：指挥官确认/取消待执行的任务分解（前端确认操作条）。"""
+    approved = bool((data or {}).get("approved"))
+    from app.services.task_runner import confirm_sead_pending
+    spawn_thread("sead-plan-confirm", confirm_sead_pending, approved, sid)
+    await sio.emit("ai_chat_reply", {"ok": True, "received": True}, room=sid)
 
 
 @sio.on("stop_execution")

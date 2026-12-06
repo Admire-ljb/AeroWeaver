@@ -800,8 +800,6 @@ function MissionMap({
   sceneImageUrl,
   fpvImage,
   trajectorySeries,
-  trajectoryRecording,
-  trajectorySampleCount,
   tracksWorkspaceOpen,
   mockTask,
   targets,
@@ -1176,14 +1174,6 @@ function MissionMap({
               </>
             )}
           </svg>
-
-          {layerOptions.routes && (
-            <div className={`track-map-status ${trajectoryRecording ? 'recording' : ''}`}>
-              <i />
-              <span>{trajectoryRecording ? t('记录中', 'Recording') : t('航迹', 'Tracks')}</span>
-              <strong>{trajectorySampleCount}</strong>
-            </div>
-          )}
 
           {activeUavs.map((uav) => (
             <HoverUavMarker
@@ -1608,7 +1598,7 @@ export function LogsWorkspace({ timeline, language }) {
   const revision = [filteredRows.length, filteredRows.at(-1)?.time, filteredRows.at(-1)?.text].join('|')
   const levelOptions = [
     ['all', '全部', 'All'],
-    ['info', '信息', 'Info'],
+    ['info', '正常', 'Normal'],
     ['notice', '告警', 'Warnings'],
     ['alert', '错误', 'Errors'],
   ]
@@ -1757,7 +1747,7 @@ export function TrajectoryWorkspace({
   )
 }
 
-export function AgentDialogueWorkspace({ connected, language, uavs, selectedAgentId, messages, commLinks, commanderProgress, commanderStream, onSelectAgent }) {
+export function AgentDialogueWorkspace({ connected, language, uavs, selectedAgentId, messages, commLinks, commanderProgress, commanderStream, onSelectAgent, onPlanConfirm }) {
   const t = makeTranslator(language)
   const agents = [
     { robotId: 'COMMANDER', id: t('AI智能参谋', 'AI Staff Assistant'), color: '#f2ac23' },
@@ -1809,7 +1799,7 @@ export function AgentDialogueWorkspace({ connected, language, uavs, selectedAgen
       <ScrollFeed className="agent-message-list" revision={rows.length + (commanderStream?.text?.length || 0)} language={language}>
         {rows.length > 0 && <CommunicationFeed key={activeAgentId} messages={rows}
           language={language} selectedAgentId={activeAgentId} formatTime={formatLogTime}
-          commanderStream={isCommander ? commanderStream : null} />}
+          commanderStream={isCommander ? commanderStream : null} onPlanConfirm={onPlanConfirm} />}
         {!rows.length && (
           <div className="agent-dialogue-empty">
             <strong>{communicationNodeLabel(activeAgentId, language)}</strong>
@@ -1838,6 +1828,7 @@ function RightWorkspace({
   systemStatus,
   aiThinking,
   aiThoughts,
+  onPlanConfirm,
   aiStream,
   lastAiPlan,
   lastAiReport,
@@ -1931,6 +1922,7 @@ function RightWorkspace({
           commanderProgress={commanderProgress}
           commanderStream={commanderStream}
           onSelectAgent={onSelectAgent}
+          onPlanConfirm={onPlanConfirm}
         />
       ) : activeView === 'fleet' ? (
         <FleetWorkspace
@@ -2478,10 +2470,10 @@ function ModelWorkspace({ language }) {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [providerDraft, setProviderDraft] = useState({
-    name: 'field_reasoner',
+    name: '',
     base_url: 'http://127.0.0.1:11434/v1',
-    default_model: 'qwen2.5:7b',
-    api_key: 'none',
+    default_model: '',
+    api_key: '',
     timeout: 60,
   })
 
@@ -2919,6 +2911,10 @@ export default function App() {
   }, [language])
 
   const socket = getSocket()
+  // 人在回路：指挥官在确认操作条上批准/取消待执行的任务分解
+  const handleStaffPlanConfirm = (approved) => {
+    socket?.emit('staff_plan_confirm', { approved: Boolean(approved) })
+  }
   const sensorOptions = useMemo(() => localizedSensorOptions(language), [language])
   const missionUavCount = useMemo(
     () => inferMissionUavCount(logs, chatHistory, missionPrompt),
@@ -3391,8 +3387,6 @@ ${areaContext}` : text
           sceneImageUrl={sceneImageUrl}
           fpvImage={fpvImage}
           trajectorySeries={trajectorySeries}
-          trajectoryRecording={trajectoryRecording}
-          trajectorySampleCount={trajectorySamples.length}
           tracksWorkspaceOpen={rightPanelView === 'tracks'}
         />
 
@@ -3413,6 +3407,7 @@ ${areaContext}` : text
             skillCatalog={skillCatalog}
             connected={connected}
             systemStatus={systemStatus}
+            onPlanConfirm={handleStaffPlanConfirm}
             aiThinking={aiThinking}
             aiThoughts={aiThoughts}
             aiStream={aiStream}

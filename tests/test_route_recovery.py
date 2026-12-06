@@ -275,7 +275,7 @@ class RouteRecoveryTests(unittest.TestCase):
                          doctrine.AR_ATTACK_TRANSITION_SPEED_MPS)
         position["velocity_ned_mps"] = [0.0, 235.0, 0.0]
         self.assertEqual(node.update(), Status.RUNNING)
-        adapter.fly_to_marked.assert_called_with("UAV_2", "R_S01")
+        adapter.fly_to_marked.assert_called_with("UAV_2", "R_S01", owner="sead_decoy_strike")
         position["lon_deg"] = 121.63
         self.assertEqual(node.update(), Status.SUCCESS)
 

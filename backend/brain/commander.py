@@ -132,6 +132,42 @@ def _commander_prompt(robot_states: dict, force_mission: bool, domain_brief: str
         if force_mission
         else "Decide whether the input is a conversation/question or an executable global mission."
     )
+    if domain_brief:
+        # DEAD 专属精简契约：system 前缀完全静态（不嵌实时坐标，本地推理可命中前缀缓存）；
+        # coordination_peers / initialization / metrics / termination_conditions / movement_budget_m /
+        # max_world_steps / scenario 由 sead.normalize_commander_result 确定性补齐，LLM 不再输出。
+        agents_block = "\n".join(f"- {rid}" for rid in robot_ids)
+        prompt = f"""You are the AI STAFF ASSISTANT, the central coordinator of AeroWeaver.
+You have no physical body, no skill runtime, and no authority to control a UAV.
+You may assign goals and constraints only. After assignment, each UAV independently observes, plans, and dispatches skills to its own body.
+Never emit a skill name, action plan, velocity, or direct flight command for any UAV.
+{mode_rule}
+
+Active UAV agents:
+{agents_block}
+
+For conversation, return JSON only:
+{{"type":"chat","reply":"your concise answer"}}
+
+For a DEAD (destroy enemy air defense) mission, return JSON only — do NOT output any field other
+than the ones below (coordination_peers / initialization / metrics / termination_conditions /
+movement_budget_m / max_world_steps / scenario are filled by the system deterministically):
+{{
+  "type":"mission",
+  "description":"面向指挥官的任务描述，简体中文，不超过60字",
+  "assignments":[
+    {{"robot_id":"UAV_1","task":"简体中文一句话可执行子任务，不超过40字"}}
+  ]
+}}
+
+任务规则：
+- 在册无人机：{', '.join(robot_ids)}；assignments 必须每机恰好一条，不重复、不遗漏。
+- 每条 task 是一句简体中文可执行子任务，不超过 40 字；编号（UAV_1、R_S01 等）保留原样不翻译。
+- 交战规则、目标类型约束、集群分工以末尾战场简报为准；简报与本规则的冲突以简报为准。
+- 只输出一个 JSON 对象：不要输出解释文字、技能名、航路点、坐标或多余字段。
+"""
+        prompt += "\n\n" + domain_brief
+        return prompt
     prompt = f"""You are the AI STAFF ASSISTANT, the central coordinator of AeroWeaver.
 You have no physical body, no skill runtime, and no authority to control a UAV.
 You may initialize the pre-mission scene and assign goals, constraints, and peers only.
@@ -620,14 +656,22 @@ def handle_global_input(
     if conversation_only:
         system_prompt += "\nConversation-only mode is active. Always return type=chat and do not dispatch a mission."
     messages = [{"role": "system", "content": system_prompt}]
-    messages.extend(
-        {"role": item["role"], "content": item["content"]}
-        for item in history[-16:]
-        if item.get("role") in {"user", "assistant"} and item.get("content")
-    )
+    # 历史瘦身：assistant 条目存的是完整命令/战报长文，注入只保留开头摘要——
+    # 界面气泡已有全文，历史只服务 LLM 上下文，200 字足够延续语义。
+    for item in history[-16:]:
+        if item.get("role") not in {"user", "assistant"} or not item.get("content"):
+            continue
+        content = str(item["content"])
+        if item["role"] == "assistant" and len(content) > 200:
+            content = content[:200] + "……（摘要截断）"
+        messages.append({"role": item["role"], "content": content})
     messages.append({"role": "user", "content": user_input})
 
-    raw = llm_client.chat(messages, temperature=0.4, max_tokens=1600, on_chunk=on_chunk)
+    if domain_brief and force_mission and not conversation_only:
+        # DEAD 结构化契约：字段已最小化，低温降低 JSON 变异率，小上限约束输出规模
+        raw = llm_client.chat(messages, temperature=0.2, max_tokens=900, on_chunk=on_chunk)
+    else:
+        raw = llm_client.chat(messages, temperature=0.4, max_tokens=1600, on_chunk=on_chunk)
     parsed = _extract_json(raw) or {}
     if conversation_only or (
         parsed.get("type") == "chat" and not force_mission
@@ -638,13 +682,11 @@ def handle_global_input(
 
 
 def render_order_reply(llm_client, normalized: dict, on_chunk=None) -> str | None:
-    """Second commander pass: render the VALIDATED assignment as the formal
-    mission-order reply, streaming every token via on_chunk (plain text — no JSON,
-    no extractor needed).
+    """混合渲染 DEAD 正式命令（DEAD 路径专用）。
 
-    Presentation only: assignments come from the validated JSON and must not be
-    altered. Returns the full reply, or None on failure / empty assignment list —
-    callers fall back to the deterministic operator_report.
+    LLM 只产出受令确认与全局策略综述（≤3 句，流式上屏）；逐机任务列表由系统
+    从校验后的 assignments 直接拼接续流——零转述误差，输出 token 从 ~500 降到
+    ~120。LLM 开头失败返回 None，调用方回退确定性 operator_report 模板。
     """
     assignments = normalized.get("assignments") or []
     if not assignments:
@@ -652,33 +694,34 @@ def render_order_reply(llm_client, normalized: dict, on_chunk=None) -> str | Non
     payload = {
         "mission": normalized.get("description") or "",
         "assignments": [
-            {
-                "robot_id": item.get("robot_id"),
-                "task": item.get("task"),
-                "coordination_peers": item.get("coordination_peers") or [],
-            }
+            {"robot_id": item.get("robot_id"), "task": item.get("task")}
             for item in assignments
         ],
-        "metrics": [m.get("label") for m in (normalized.get("metrics") or []) if m.get("label")],
     }
     system_prompt = (
-        "You are the AI STAFF ASSISTANT. Render the VALIDATED mission assignment below as the formal "
-        "mission-order reply to the operator. Rules:\n"
-        "- Write in the same language as the assignment tasks (they are in the operator's language).\n"
-        "- Start with a one-line acknowledgment of the DEAD order.\n"
-        "- Then exactly one bullet per assigned robot, in the given order, format: 'UAV_x：任务描述'.\n"
-        "- Never add, drop, merge, or alter any assignment, robot id, target, phase, or constraint.\n"
-        "- Keep it concise; no JSON, no markdown fences, no internal skill names.\n"
-        "Output plain text only."
+        "你是AI智能参谋，向指挥官下达正式命令。基于下面【已校验任务分配】，只输出命令的受令确认与全局策略综述：\n"
+        "- 2 到 3 句简体中文；第一句确认受令，其余概述全局策略与协同要点。\n"
+        "- 不要逐条复述各机任务（系统随后会另起一段列出任务分解清单）；不要自己罗列编号清单。\n"
+        "- 只使用分配里的事实，不得添加目标编号、阶段或承诺；不输出 JSON 或 markdown。"
     )
     messages = [
         {"role": "system", "content": system_prompt},
-        {"role": "user", "content": "VALIDATED ASSIGNMENT JSON:\n" + json.dumps(payload, ensure_ascii=False)},
+        {"role": "user", "content": "【已校验任务分配】\n" + json.dumps(payload, ensure_ascii=False)},
     ]
     try:
-        return llm_client.chat(messages, temperature=0.3, max_tokens=700, on_chunk=on_chunk).strip()
+        opening = str(llm_client.chat(
+            messages, temperature=0.3, max_tokens=200, on_chunk=on_chunk,
+        ) or "").strip()
     except Exception:
         return None
+    if not opening:
+        return None
+    bullets = "\n\n任务分解：\n" + "\n".join(
+        f"• {item.get('robot_id')}：{item.get('task')}" for item in assignments
+    )
+    if on_chunk:
+        on_chunk(bullets)
+    return opening + bullets
 
 
 def build_progress_report(mission_snapshot: dict, llm_client, phase: str) -> str:

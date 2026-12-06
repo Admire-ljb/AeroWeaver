@@ -514,6 +514,39 @@ platform B_ISR1 SEAD_ISR
       position 24:20:00.000n 120:55:00.000e altitude 10000 m speed 200 m/s
       position 24:56:00.000n 120:55:00.000e altitude 10000 m
       position 24:30:00.000n 119:50:00.000e altitude 10000 m
+      position 24:20:00.000n 120:55:00.000e altitude 10000 m speed 200 m/s
+      position 24:56:00.000n 120:55:00.000e altitude 10000 m
+      position 24:30:00.000n 119:50:00.000e altitude 10000 m
+      position 24:20:00.000n 120:55:00.000e altitude 10000 m speed 200 m/s
+      position 24:56:00.000n 120:55:00.000e altitude 10000 m
+      position 24:30:00.000n 119:50:00.000e altitude 10000 m
+      position 24:20:00.000n 120:55:00.000e altitude 10000 m speed 200 m/s
+      position 24:56:00.000n 120:55:00.000e altitude 10000 m
+      position 24:30:00.000n 119:50:00.000e altitude 10000 m
+      position 24:20:00.000n 120:55:00.000e altitude 10000 m speed 200 m/s
+      position 24:56:00.000n 120:55:00.000e altitude 10000 m
+      position 24:30:00.000n 119:50:00.000e altitude 10000 m
+      position 24:20:00.000n 120:55:00.000e altitude 10000 m speed 200 m/s
+      position 24:56:00.000n 120:55:00.000e altitude 10000 m
+      position 24:30:00.000n 119:50:00.000e altitude 10000 m
+      position 24:20:00.000n 120:55:00.000e altitude 10000 m speed 200 m/s
+      position 24:56:00.000n 120:55:00.000e altitude 10000 m
+      position 24:30:00.000n 119:50:00.000e altitude 10000 m
+      position 24:20:00.000n 120:55:00.000e altitude 10000 m speed 200 m/s
+      position 24:56:00.000n 120:55:00.000e altitude 10000 m
+      position 24:30:00.000n 119:50:00.000e altitude 10000 m
+      position 24:20:00.000n 120:55:00.000e altitude 10000 m speed 200 m/s
+      position 24:56:00.000n 120:55:00.000e altitude 10000 m
+      position 24:30:00.000n 119:50:00.000e altitude 10000 m
+      position 24:20:00.000n 120:55:00.000e altitude 10000 m speed 200 m/s
+      position 24:56:00.000n 120:55:00.000e altitude 10000 m
+      position 24:30:00.000n 119:50:00.000e altitude 10000 m
+      position 24:20:00.000n 120:55:00.000e altitude 10000 m speed 200 m/s
+      position 24:56:00.000n 120:55:00.000e altitude 10000 m
+      position 24:30:00.000n 119:50:00.000e altitude 10000 m
+      position 24:20:00.000n 120:55:00.000e altitude 10000 m speed 200 m/s
+      position 24:56:00.000n 120:55:00.000e altitude 10000 m
+      position 24:30:00.000n 119:50:00.000e altitude 10000 m
    end_route
 end_platform
 
@@ -566,12 +599,100 @@ platform B_AR-UAV1 SEAD_ARM_DRONE
       position 24:57:10.000n 120:56:00.000e altitude 5000 m
       position 24:21:10.000n 120:56:00.000e altitude 5000 m
       position 24:51:10.000n 120:56:00.000e altitude 5000 m
+      position 24:21:10.000n 120:56:00.000e altitude 5000 m speed 180 m/s
+      position 24:57:10.000n 120:56:00.000e altitude 5000 m
+      position 24:21:10.000n 120:56:00.000e altitude 5000 m
+      position 24:51:10.000n 120:56:00.000e altitude 5000 m
+      position 24:21:10.000n 120:56:00.000e altitude 5000 m speed 180 m/s
+      position 24:57:10.000n 120:56:00.000e altitude 5000 m
+      position 24:21:10.000n 120:56:00.000e altitude 5000 m
+      position 24:51:10.000n 120:56:00.000e altitude 5000 m
+      position 24:21:10.000n 120:56:00.000e altitude 5000 m speed 180 m/s
+      position 24:57:10.000n 120:56:00.000e altitude 5000 m
+      position 24:21:10.000n 120:56:00.000e altitude 5000 m
+      position 24:51:10.000n 120:56:00.000e altitude 5000 m
+      position 24:21:10.000n 120:56:00.000e altitude 5000 m speed 180 m/s
+      position 24:57:10.000n 120:56:00.000e altitude 5000 m
+      position 24:21:10.000n 120:56:00.000e altitude 5000 m
+      position 24:51:10.000n 120:56:00.000e altitude 5000 m
+      position 24:21:10.000n 120:56:00.000e altitude 5000 m speed 180 m/s
+      position 24:57:10.000n 120:56:00.000e altitude 5000 m
+      position 24:21:10.000n 120:56:00.000e altitude 5000 m
+      position 24:51:10.000n 120:56:00.000e altitude 5000 m
+      position 24:21:10.000n 120:56:00.000e altitude 5000 m speed 180 m/s
+      position 24:57:10.000n 120:56:00.000e altitude 5000 m
+      position 24:21:10.000n 120:56:00.000e altitude 5000 m
+      position 24:51:10.000n 120:56:00.000e altitude 5000 m
+      position 24:21:10.000n 120:56:00.000e altitude 5000 m speed 180 m/s
+      position 24:57:10.000n 120:56:00.000e altitude 5000 m
+      position 24:21:10.000n 120:56:00.000e altitude 5000 m
+      position 24:51:10.000n 120:56:00.000e altitude 5000 m
+      position 24:21:10.000n 120:56:00.000e altitude 5000 m speed 180 m/s
+      position 24:57:10.000n 120:56:00.000e altitude 5000 m
+      position 24:21:10.000n 120:56:00.000e altitude 5000 m
+      position 24:51:10.000n 120:56:00.000e altitude 5000 m
+      position 24:21:10.000n 120:56:00.000e altitude 5000 m speed 180 m/s
+      position 24:57:10.000n 120:56:00.000e altitude 5000 m
+      position 24:21:10.000n 120:56:00.000e altitude 5000 m
+      position 24:51:10.000n 120:56:00.000e altitude 5000 m
+      position 24:21:10.000n 120:56:00.000e altitude 5000 m speed 180 m/s
+      position 24:57:10.000n 120:56:00.000e altitude 5000 m
+      position 24:21:10.000n 120:56:00.000e altitude 5000 m
+      position 24:51:10.000n 120:56:00.000e altitude 5000 m
+      position 24:21:10.000n 120:56:00.000e altitude 5000 m speed 180 m/s
+      position 24:57:10.000n 120:56:00.000e altitude 5000 m
+      position 24:21:10.000n 120:56:00.000e altitude 5000 m
+      position 24:51:10.000n 120:56:00.000e altitude 5000 m
    end_route
 end_platform
 
 platform B_AR-UAV2 SEAD_ARM_DRONE
    icon ucav
    route
+      position 24:20:30.000n 120:56:00.000e altitude 5000 m speed 180 m/s
+      position 24:56:30.000n 120:56:00.000e altitude 5000 m
+      position 24:20:30.000n 120:56:00.000e altitude 5000 m
+      position 24:50:30.000n 120:56:00.000e altitude 5000 m
+      position 24:20:30.000n 120:56:00.000e altitude 5000 m speed 180 m/s
+      position 24:56:30.000n 120:56:00.000e altitude 5000 m
+      position 24:20:30.000n 120:56:00.000e altitude 5000 m
+      position 24:50:30.000n 120:56:00.000e altitude 5000 m
+      position 24:20:30.000n 120:56:00.000e altitude 5000 m speed 180 m/s
+      position 24:56:30.000n 120:56:00.000e altitude 5000 m
+      position 24:20:30.000n 120:56:00.000e altitude 5000 m
+      position 24:50:30.000n 120:56:00.000e altitude 5000 m
+      position 24:20:30.000n 120:56:00.000e altitude 5000 m speed 180 m/s
+      position 24:56:30.000n 120:56:00.000e altitude 5000 m
+      position 24:20:30.000n 120:56:00.000e altitude 5000 m
+      position 24:50:30.000n 120:56:00.000e altitude 5000 m
+      position 24:20:30.000n 120:56:00.000e altitude 5000 m speed 180 m/s
+      position 24:56:30.000n 120:56:00.000e altitude 5000 m
+      position 24:20:30.000n 120:56:00.000e altitude 5000 m
+      position 24:50:30.000n 120:56:00.000e altitude 5000 m
+      position 24:20:30.000n 120:56:00.000e altitude 5000 m speed 180 m/s
+      position 24:56:30.000n 120:56:00.000e altitude 5000 m
+      position 24:20:30.000n 120:56:00.000e altitude 5000 m
+      position 24:50:30.000n 120:56:00.000e altitude 5000 m
+      position 24:20:30.000n 120:56:00.000e altitude 5000 m speed 180 m/s
+      position 24:56:30.000n 120:56:00.000e altitude 5000 m
+      position 24:20:30.000n 120:56:00.000e altitude 5000 m
+      position 24:50:30.000n 120:56:00.000e altitude 5000 m
+      position 24:20:30.000n 120:56:00.000e altitude 5000 m speed 180 m/s
+      position 24:56:30.000n 120:56:00.000e altitude 5000 m
+      position 24:20:30.000n 120:56:00.000e altitude 5000 m
+      position 24:50:30.000n 120:56:00.000e altitude 5000 m
+      position 24:20:30.000n 120:56:00.000e altitude 5000 m speed 180 m/s
+      position 24:56:30.000n 120:56:00.000e altitude 5000 m
+      position 24:20:30.000n 120:56:00.000e altitude 5000 m
+      position 24:50:30.000n 120:56:00.000e altitude 5000 m
+      position 24:20:30.000n 120:56:00.000e altitude 5000 m speed 180 m/s
+      position 24:56:30.000n 120:56:00.000e altitude 5000 m
+      position 24:20:30.000n 120:56:00.000e altitude 5000 m
+      position 24:50:30.000n 120:56:00.000e altitude 5000 m
+      position 24:20:30.000n 120:56:00.000e altitude 5000 m speed 180 m/s
+      position 24:56:30.000n 120:56:00.000e altitude 5000 m
+      position 24:20:30.000n 120:56:00.000e altitude 5000 m
+      position 24:50:30.000n 120:56:00.000e altitude 5000 m
       position 24:20:30.000n 120:56:00.000e altitude 5000 m speed 180 m/s
       position 24:56:30.000n 120:56:00.000e altitude 5000 m
       position 24:20:30.000n 120:56:00.000e altitude 5000 m
@@ -586,6 +707,50 @@ platform B_AR-UAV3 SEAD_ARM_DRONE
       position 24:55:50.000n 120:56:00.000e altitude 5000 m
       position 24:19:50.000n 120:56:00.000e altitude 5000 m
       position 24:49:50.000n 120:56:00.000e altitude 5000 m
+      position 24:19:50.000n 120:56:00.000e altitude 5000 m speed 180 m/s
+      position 24:55:50.000n 120:56:00.000e altitude 5000 m
+      position 24:19:50.000n 120:56:00.000e altitude 5000 m
+      position 24:49:50.000n 120:56:00.000e altitude 5000 m
+      position 24:19:50.000n 120:56:00.000e altitude 5000 m speed 180 m/s
+      position 24:55:50.000n 120:56:00.000e altitude 5000 m
+      position 24:19:50.000n 120:56:00.000e altitude 5000 m
+      position 24:49:50.000n 120:56:00.000e altitude 5000 m
+      position 24:19:50.000n 120:56:00.000e altitude 5000 m speed 180 m/s
+      position 24:55:50.000n 120:56:00.000e altitude 5000 m
+      position 24:19:50.000n 120:56:00.000e altitude 5000 m
+      position 24:49:50.000n 120:56:00.000e altitude 5000 m
+      position 24:19:50.000n 120:56:00.000e altitude 5000 m speed 180 m/s
+      position 24:55:50.000n 120:56:00.000e altitude 5000 m
+      position 24:19:50.000n 120:56:00.000e altitude 5000 m
+      position 24:49:50.000n 120:56:00.000e altitude 5000 m
+      position 24:19:50.000n 120:56:00.000e altitude 5000 m speed 180 m/s
+      position 24:55:50.000n 120:56:00.000e altitude 5000 m
+      position 24:19:50.000n 120:56:00.000e altitude 5000 m
+      position 24:49:50.000n 120:56:00.000e altitude 5000 m
+      position 24:19:50.000n 120:56:00.000e altitude 5000 m speed 180 m/s
+      position 24:55:50.000n 120:56:00.000e altitude 5000 m
+      position 24:19:50.000n 120:56:00.000e altitude 5000 m
+      position 24:49:50.000n 120:56:00.000e altitude 5000 m
+      position 24:19:50.000n 120:56:00.000e altitude 5000 m speed 180 m/s
+      position 24:55:50.000n 120:56:00.000e altitude 5000 m
+      position 24:19:50.000n 120:56:00.000e altitude 5000 m
+      position 24:49:50.000n 120:56:00.000e altitude 5000 m
+      position 24:19:50.000n 120:56:00.000e altitude 5000 m speed 180 m/s
+      position 24:55:50.000n 120:56:00.000e altitude 5000 m
+      position 24:19:50.000n 120:56:00.000e altitude 5000 m
+      position 24:49:50.000n 120:56:00.000e altitude 5000 m
+      position 24:19:50.000n 120:56:00.000e altitude 5000 m speed 180 m/s
+      position 24:55:50.000n 120:56:00.000e altitude 5000 m
+      position 24:19:50.000n 120:56:00.000e altitude 5000 m
+      position 24:49:50.000n 120:56:00.000e altitude 5000 m
+      position 24:19:50.000n 120:56:00.000e altitude 5000 m speed 180 m/s
+      position 24:55:50.000n 120:56:00.000e altitude 5000 m
+      position 24:19:50.000n 120:56:00.000e altitude 5000 m
+      position 24:49:50.000n 120:56:00.000e altitude 5000 m
+      position 24:19:50.000n 120:56:00.000e altitude 5000 m speed 180 m/s
+      position 24:55:50.000n 120:56:00.000e altitude 5000 m
+      position 24:19:50.000n 120:56:00.000e altitude 5000 m
+      position 24:49:50.000n 120:56:00.000e altitude 5000 m
    end_route
 end_platform
 
@@ -596,12 +761,100 @@ platform B_AR-UAV4 SEAD_ARM_DRONE
       position 24:56:10.000n 121:00:00.000e altitude 5000 m
       position 24:20:10.000n 121:00:00.000e altitude 5000 m
       position 24:50:10.000n 121:00:00.000e altitude 5000 m
+      position 24:20:10.000n 121:00:00.000e altitude 5000 m speed 180 m/s
+      position 24:56:10.000n 121:00:00.000e altitude 5000 m
+      position 24:20:10.000n 121:00:00.000e altitude 5000 m
+      position 24:50:10.000n 121:00:00.000e altitude 5000 m
+      position 24:20:10.000n 121:00:00.000e altitude 5000 m speed 180 m/s
+      position 24:56:10.000n 121:00:00.000e altitude 5000 m
+      position 24:20:10.000n 121:00:00.000e altitude 5000 m
+      position 24:50:10.000n 121:00:00.000e altitude 5000 m
+      position 24:20:10.000n 121:00:00.000e altitude 5000 m speed 180 m/s
+      position 24:56:10.000n 121:00:00.000e altitude 5000 m
+      position 24:20:10.000n 121:00:00.000e altitude 5000 m
+      position 24:50:10.000n 121:00:00.000e altitude 5000 m
+      position 24:20:10.000n 121:00:00.000e altitude 5000 m speed 180 m/s
+      position 24:56:10.000n 121:00:00.000e altitude 5000 m
+      position 24:20:10.000n 121:00:00.000e altitude 5000 m
+      position 24:50:10.000n 121:00:00.000e altitude 5000 m
+      position 24:20:10.000n 121:00:00.000e altitude 5000 m speed 180 m/s
+      position 24:56:10.000n 121:00:00.000e altitude 5000 m
+      position 24:20:10.000n 121:00:00.000e altitude 5000 m
+      position 24:50:10.000n 121:00:00.000e altitude 5000 m
+      position 24:20:10.000n 121:00:00.000e altitude 5000 m speed 180 m/s
+      position 24:56:10.000n 121:00:00.000e altitude 5000 m
+      position 24:20:10.000n 121:00:00.000e altitude 5000 m
+      position 24:50:10.000n 121:00:00.000e altitude 5000 m
+      position 24:20:10.000n 121:00:00.000e altitude 5000 m speed 180 m/s
+      position 24:56:10.000n 121:00:00.000e altitude 5000 m
+      position 24:20:10.000n 121:00:00.000e altitude 5000 m
+      position 24:50:10.000n 121:00:00.000e altitude 5000 m
+      position 24:20:10.000n 121:00:00.000e altitude 5000 m speed 180 m/s
+      position 24:56:10.000n 121:00:00.000e altitude 5000 m
+      position 24:20:10.000n 121:00:00.000e altitude 5000 m
+      position 24:50:10.000n 121:00:00.000e altitude 5000 m
+      position 24:20:10.000n 121:00:00.000e altitude 5000 m speed 180 m/s
+      position 24:56:10.000n 121:00:00.000e altitude 5000 m
+      position 24:20:10.000n 121:00:00.000e altitude 5000 m
+      position 24:50:10.000n 121:00:00.000e altitude 5000 m
+      position 24:20:10.000n 121:00:00.000e altitude 5000 m speed 180 m/s
+      position 24:56:10.000n 121:00:00.000e altitude 5000 m
+      position 24:20:10.000n 121:00:00.000e altitude 5000 m
+      position 24:50:10.000n 121:00:00.000e altitude 5000 m
+      position 24:20:10.000n 121:00:00.000e altitude 5000 m speed 180 m/s
+      position 24:56:10.000n 121:00:00.000e altitude 5000 m
+      position 24:20:10.000n 121:00:00.000e altitude 5000 m
+      position 24:50:10.000n 121:00:00.000e altitude 5000 m
    end_route
 end_platform
 
 platform B_AR-UAV5 SEAD_ARM_DRONE
    icon ucav
    route
+      position 24:21:40.000n 121:00:00.000e altitude 5000 m speed 180 m/s
+      position 24:57:40.000n 121:00:00.000e altitude 5000 m
+      position 24:21:40.000n 121:00:00.000e altitude 5000 m
+      position 24:51:40.000n 121:00:00.000e altitude 5000 m
+      position 24:21:40.000n 121:00:00.000e altitude 5000 m speed 180 m/s
+      position 24:57:40.000n 121:00:00.000e altitude 5000 m
+      position 24:21:40.000n 121:00:00.000e altitude 5000 m
+      position 24:51:40.000n 121:00:00.000e altitude 5000 m
+      position 24:21:40.000n 121:00:00.000e altitude 5000 m speed 180 m/s
+      position 24:57:40.000n 121:00:00.000e altitude 5000 m
+      position 24:21:40.000n 121:00:00.000e altitude 5000 m
+      position 24:51:40.000n 121:00:00.000e altitude 5000 m
+      position 24:21:40.000n 121:00:00.000e altitude 5000 m speed 180 m/s
+      position 24:57:40.000n 121:00:00.000e altitude 5000 m
+      position 24:21:40.000n 121:00:00.000e altitude 5000 m
+      position 24:51:40.000n 121:00:00.000e altitude 5000 m
+      position 24:21:40.000n 121:00:00.000e altitude 5000 m speed 180 m/s
+      position 24:57:40.000n 121:00:00.000e altitude 5000 m
+      position 24:21:40.000n 121:00:00.000e altitude 5000 m
+      position 24:51:40.000n 121:00:00.000e altitude 5000 m
+      position 24:21:40.000n 121:00:00.000e altitude 5000 m speed 180 m/s
+      position 24:57:40.000n 121:00:00.000e altitude 5000 m
+      position 24:21:40.000n 121:00:00.000e altitude 5000 m
+      position 24:51:40.000n 121:00:00.000e altitude 5000 m
+      position 24:21:40.000n 121:00:00.000e altitude 5000 m speed 180 m/s
+      position 24:57:40.000n 121:00:00.000e altitude 5000 m
+      position 24:21:40.000n 121:00:00.000e altitude 5000 m
+      position 24:51:40.000n 121:00:00.000e altitude 5000 m
+      position 24:21:40.000n 121:00:00.000e altitude 5000 m speed 180 m/s
+      position 24:57:40.000n 121:00:00.000e altitude 5000 m
+      position 24:21:40.000n 121:00:00.000e altitude 5000 m
+      position 24:51:40.000n 121:00:00.000e altitude 5000 m
+      position 24:21:40.000n 121:00:00.000e altitude 5000 m speed 180 m/s
+      position 24:57:40.000n 121:00:00.000e altitude 5000 m
+      position 24:21:40.000n 121:00:00.000e altitude 5000 m
+      position 24:51:40.000n 121:00:00.000e altitude 5000 m
+      position 24:21:40.000n 121:00:00.000e altitude 5000 m speed 180 m/s
+      position 24:57:40.000n 121:00:00.000e altitude 5000 m
+      position 24:21:40.000n 121:00:00.000e altitude 5000 m
+      position 24:51:40.000n 121:00:00.000e altitude 5000 m
+      position 24:21:40.000n 121:00:00.000e altitude 5000 m speed 180 m/s
+      position 24:57:40.000n 121:00:00.000e altitude 5000 m
+      position 24:21:40.000n 121:00:00.000e altitude 5000 m
+      position 24:51:40.000n 121:00:00.000e altitude 5000 m
       position 24:21:40.000n 121:00:00.000e altitude 5000 m speed 180 m/s
       position 24:57:40.000n 121:00:00.000e altitude 5000 m
       position 24:21:40.000n 121:00:00.000e altitude 5000 m
@@ -698,12 +951,78 @@ platform B_TRK1 SEAD_STRIKER
       position 24:22:00.000n 120:42:00.000e altitude 5000 m speed 180 m/s
       position 24:52:00.000n 120:42:00.000e altitude 5000 m
       position 24:26:00.000n 119:38:00.000e altitude 5000 m
+      position 24:22:00.000n 120:42:00.000e altitude 5000 m speed 180 m/s
+      position 24:52:00.000n 120:42:00.000e altitude 5000 m
+      position 24:26:00.000n 119:38:00.000e altitude 5000 m
+      position 24:22:00.000n 120:42:00.000e altitude 5000 m speed 180 m/s
+      position 24:52:00.000n 120:42:00.000e altitude 5000 m
+      position 24:26:00.000n 119:38:00.000e altitude 5000 m
+      position 24:22:00.000n 120:42:00.000e altitude 5000 m speed 180 m/s
+      position 24:52:00.000n 120:42:00.000e altitude 5000 m
+      position 24:26:00.000n 119:38:00.000e altitude 5000 m
+      position 24:22:00.000n 120:42:00.000e altitude 5000 m speed 180 m/s
+      position 24:52:00.000n 120:42:00.000e altitude 5000 m
+      position 24:26:00.000n 119:38:00.000e altitude 5000 m
+      position 24:22:00.000n 120:42:00.000e altitude 5000 m speed 180 m/s
+      position 24:52:00.000n 120:42:00.000e altitude 5000 m
+      position 24:26:00.000n 119:38:00.000e altitude 5000 m
+      position 24:22:00.000n 120:42:00.000e altitude 5000 m speed 180 m/s
+      position 24:52:00.000n 120:42:00.000e altitude 5000 m
+      position 24:26:00.000n 119:38:00.000e altitude 5000 m
+      position 24:22:00.000n 120:42:00.000e altitude 5000 m speed 180 m/s
+      position 24:52:00.000n 120:42:00.000e altitude 5000 m
+      position 24:26:00.000n 119:38:00.000e altitude 5000 m
+      position 24:22:00.000n 120:42:00.000e altitude 5000 m speed 180 m/s
+      position 24:52:00.000n 120:42:00.000e altitude 5000 m
+      position 24:26:00.000n 119:38:00.000e altitude 5000 m
+      position 24:22:00.000n 120:42:00.000e altitude 5000 m speed 180 m/s
+      position 24:52:00.000n 120:42:00.000e altitude 5000 m
+      position 24:26:00.000n 119:38:00.000e altitude 5000 m
+      position 24:22:00.000n 120:42:00.000e altitude 5000 m speed 180 m/s
+      position 24:52:00.000n 120:42:00.000e altitude 5000 m
+      position 24:26:00.000n 119:38:00.000e altitude 5000 m
+      position 24:22:00.000n 120:42:00.000e altitude 5000 m speed 180 m/s
+      position 24:52:00.000n 120:42:00.000e altitude 5000 m
+      position 24:26:00.000n 119:38:00.000e altitude 5000 m
    end_route
 end_platform
 
 platform B_TRK2 SEAD_STRIKER
    icon F-18E
    route
+      position 24:19:00.000n 120:42:00.000e altitude 5000 m speed 180 m/s
+      position 24:49:00.000n 120:42:00.000e altitude 5000 m
+      position 24:23:00.000n 119:38:00.000e altitude 5000 m
+      position 24:19:00.000n 120:42:00.000e altitude 5000 m speed 180 m/s
+      position 24:49:00.000n 120:42:00.000e altitude 5000 m
+      position 24:23:00.000n 119:38:00.000e altitude 5000 m
+      position 24:19:00.000n 120:42:00.000e altitude 5000 m speed 180 m/s
+      position 24:49:00.000n 120:42:00.000e altitude 5000 m
+      position 24:23:00.000n 119:38:00.000e altitude 5000 m
+      position 24:19:00.000n 120:42:00.000e altitude 5000 m speed 180 m/s
+      position 24:49:00.000n 120:42:00.000e altitude 5000 m
+      position 24:23:00.000n 119:38:00.000e altitude 5000 m
+      position 24:19:00.000n 120:42:00.000e altitude 5000 m speed 180 m/s
+      position 24:49:00.000n 120:42:00.000e altitude 5000 m
+      position 24:23:00.000n 119:38:00.000e altitude 5000 m
+      position 24:19:00.000n 120:42:00.000e altitude 5000 m speed 180 m/s
+      position 24:49:00.000n 120:42:00.000e altitude 5000 m
+      position 24:23:00.000n 119:38:00.000e altitude 5000 m
+      position 24:19:00.000n 120:42:00.000e altitude 5000 m speed 180 m/s
+      position 24:49:00.000n 120:42:00.000e altitude 5000 m
+      position 24:23:00.000n 119:38:00.000e altitude 5000 m
+      position 24:19:00.000n 120:42:00.000e altitude 5000 m speed 180 m/s
+      position 24:49:00.000n 120:42:00.000e altitude 5000 m
+      position 24:23:00.000n 119:38:00.000e altitude 5000 m
+      position 24:19:00.000n 120:42:00.000e altitude 5000 m speed 180 m/s
+      position 24:49:00.000n 120:42:00.000e altitude 5000 m
+      position 24:23:00.000n 119:38:00.000e altitude 5000 m
+      position 24:19:00.000n 120:42:00.000e altitude 5000 m speed 180 m/s
+      position 24:49:00.000n 120:42:00.000e altitude 5000 m
+      position 24:23:00.000n 119:38:00.000e altitude 5000 m
+      position 24:19:00.000n 120:42:00.000e altitude 5000 m speed 180 m/s
+      position 24:49:00.000n 120:42:00.000e altitude 5000 m
+      position 24:23:00.000n 119:38:00.000e altitude 5000 m
       position 24:19:00.000n 120:42:00.000e altitude 5000 m speed 180 m/s
       position 24:49:00.000n 120:42:00.000e altitude 5000 m
       position 24:23:00.000n 119:38:00.000e altitude 5000 m

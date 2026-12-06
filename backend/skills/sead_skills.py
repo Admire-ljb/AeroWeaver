@@ -222,7 +222,8 @@ class SeadAruStandby(SeadSkill):
 class SeadDecoyStrike(SeadSkill):
     name = "sead_decoy_strike"
     description = ("[反辐射无人机 AR-UAV] 对受领的雷达/雷达载体实施撞击；仅允许 "
-                   "R_S01/R_S02/R_F01/R_G01，必须有真实 ISR 几何航迹标记并完成独占认领。"
+                   "R_S01/R_S02/R_F01/R_G01，必须有真实 ISR 几何航迹标记并完成认领；"
+                   "全部雷达被友机认领时自动编入跟进组与友机共打同一目标，不单独滞留待命。"
                    "禁止攻击无雷达的 R_C01 指挥所，不得自行改换目标。")
     input_schema = {
         "target": "必填且必须与受领目标一致：R_S01 / R_S02 / R_F01 / R_G01。",

@@ -175,7 +175,7 @@ class LegCycler:
     def _fly_current(self) -> None:
         lat, lon = self.points[self.index]
         ack = self.ctx.adapter.fly_to(self.ctx.robot_id, lat, lon, self.ctx.alt_m, self.ctx.speed_mps,
-                                      label=self.label)
+                                      label=self.label, owner=self.ctx.skill_name)
         if ack.get("status") != "ACCEPTED":
             raise RuntimeError(f"{self.label}初始航路未被接受：{ack.get('status')} {ack.get('reason')}")
         self.commanded = True
@@ -332,7 +332,7 @@ class FlyTo(SeadNode):
             return ctx.done(self, f"到达 {self.name}（距离 {range_km:.1f} km）")
         if not self.commanded:
             ack = ctx.adapter.fly_to(ctx.robot_id, self.lat, self.lon, self.alt_m, ctx.speed_mps,
-                                     label=self.name)
+                                     label=self.name, owner=ctx.skill_name)
             ctx.log(f"→ 前往 {self.name} ({self.lat:.3f}N,{self.lon:.3f}E,{self.alt_m:.0f}m)，"
                     f"当前距离 {range_km:.1f} km，指令 {ack.get('status')}")
             if ack.get("status") == "REJECTED":
@@ -371,12 +371,16 @@ class FlyToMarked(FlyTo):
         self.ctx.speed_mps = doctrine.ROSTER[self.ctx.robot_id]["speed_mps"]
         velocity = position.get("velocity_ned_mps") or [0.0, 0.0, 0.0]
         current_speed = sum(float(value) ** 2 for value in velocity[:3]) ** 0.5
-        if current_speed < 230.0:
+        # 加速门限取指令速度的 95%：仿真自驾驶对 240 m/s 指令通常稳定在 228-232，
+        # 卡 230 整数线会把已实际进入攻击速度的机判成"加速超时"（2026-12-06 228.9 判超时）。
+        acceleration_floor_mps = doctrine.AR_ATTACK_TRANSITION_SPEED_MPS * 0.95
+        if current_speed < acceleration_floor_mps:
             if not self.acceleration_sent:
                 self.acceleration_sent = True
                 self.last_aim_wall = time.time()
                 ack = self.ctx.adapter.fly_to_marked(self.ctx.robot_id, self.target,
-                                                    speed_mps=doctrine.AR_ATTACK_TRANSITION_SPEED_MPS)
+                                                    speed_mps=doctrine.AR_ATTACK_TRANSITION_SPEED_MPS,
+                                                    owner=self.ctx.skill_name)
                 if ack.get("status") != "ACCEPTED":
                     return self.ctx.fail(self, f"终端加速航路未被接受：{ack.get('status')} {ack.get('reason')}")
                 self.ctx.say(f"{self.ctx.robot_id} 从编队速度受控加速至 240 m/s，再进入终端撞击路线。")
@@ -385,7 +389,8 @@ class FlyToMarked(FlyTo):
             return Status.RUNNING
         if not self.route_sent:
             self.route_sent = True
-            ack = self.ctx.adapter.fly_to_marked(self.ctx.robot_id, self.target)
+            ack = self.ctx.adapter.fly_to_marked(self.ctx.robot_id, self.target,
+                                                 owner=self.ctx.skill_name)
             self.last_aim_wall = time.time()
             if ack.get("status") != "ACCEPTED":
                 return self.ctx.fail(self, f"终端航路未被接受：{ack.get('status')} {ack.get('reason')}")
@@ -524,7 +529,8 @@ class CloseToRange(SeadNode):
             aim = doctrine.offset_km(tlat, tlon, north_km * scale, east_km * scale)
             # The aiming point moves while closing, so the watchdog judges progress by the target.
             ctx.adapter.fly_to(ctx.robot_id, aim[0], aim[1], ctx.alt_m, ctx.speed_mps,
-                               label=f"抵近{self.target}", target=self.target, goal=(tlat, tlon))
+                               label=f"抵近{self.target}", target=self.target, goal=(tlat, tlon),
+                               owner=ctx.skill_name)
             ctx.log(f"→ 抵近 {self.target}：距离 {range_km:.1f} km，射击点 {aim[0]:.3f}N,{aim[1]:.3f}E")
         if self.elapsed() > self.timeout_s:
             return ctx.fail(self, f"抵近 {self.target} 超时（仍相距 {range_km:.1f} km）")
