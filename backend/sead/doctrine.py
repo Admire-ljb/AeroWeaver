@@ -154,8 +154,11 @@ NODES: dict[str, dict] = {
 # filters below, rather than this global list, decide what an aircraft may attack.
 NODE_PRIORITY = ["R_S01", "R_S02", "R_F01", "R_C01", "R_G01"]
 RADAR_TARGET_PRIORITY = [node for node in NODE_PRIORITY if NODES[node]["has_radar"]]
-STRIKER_TARGET_PRIORITY = [node for node in NODE_PRIORITY
-                           if NODES[node]["target_type"] in {"sam_launcher", "command_post"}]
+# 重型战斗机：清场前 strike_permitted 门禁止开火（集合在此期间不被消费）；清场后
+# 清剿全部残余红方单元——含反辐射机群未能摧毁的雷达载体（2026-12-07 清场指令
+# 扩权）。顺序沿用 NODE_PRIORITY：先打仍在射击的 SAM 阵地，再火控雷达、指挥所、
+# 监视雷达。
+STRIKER_TARGET_PRIORITY = list(NODE_PRIORITY)
 # Every platform the bridge maps: the blue fleet and the red nodes.
 MAPPED_PLATFORMS = [spec["platform"] for spec in ROSTER.values()] + sorted(NODES)
 
@@ -180,6 +183,10 @@ AR_FORMATION_MAX_SPEED_MPS = 180.0
 AR_FORMATION_LEAD_SPEED_MPS = 160.0
 AR_ASSEMBLY_RADIUS_KM = 3.0
 AR_FORMATION_LEG_KM = 8.0
+# 攻击转换指令速度与转换半径。行为树加速门限取本值的 87.5%（=210）：仿真自驾驶
+# 对 240 指令的稳定值随高度/转弯在 226-232 间浮动，且实测加速率 ~0.33 m/s²
+# （180→228 需 ~145 仿真秒 = 36 墙秒），旧 228 硬门限 + 30 墙秒窗口在 4x 调试
+# 倍率下数学上不可达（2026-12-07 五机全部以 226.3 m/s 判"加速超时"）。
 AR_ATTACK_TRANSITION_SPEED_MPS = 240.0
 AR_ATTACK_TRANSITION_RADIUS_KM = 8.0
 

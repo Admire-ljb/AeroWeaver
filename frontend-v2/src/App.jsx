@@ -236,6 +236,10 @@ const MAP_WORLD_SCALE = 2 // meters per percent point on the 0-100 map canvas
 const MAP_MIN_VIEW_SCALE = 0.25
 const MAP_MAX_VIEW_SCALE = 4
 
+// 交战连线着色：与机队图例 ROLE_COLORS 同源（isr 绿 / arm 琥珀 / striker 紫），
+// 相位（虚线认领/点线跟进/实线发射/脉冲撞击）由 CSS .engage-line.phase-* 表达。
+const ENGAGE_ROLE_COLORS = { isr: '#4ade80', arm: '#fbbf24', striker: '#c084fc' }
+
 const SENSOR_DEFS = [
   { key: 'front', labelEn: 'Sensor - Visible Light - Front', labelZh: '传感器-可见光-前视', shortEn: 'Front', shortZh: '前视', type: 'camera' },
   { key: 'down', labelEn: 'Sensor - Visible Light - Down', labelZh: '传感器-可见光-下视', shortEn: 'Down', shortZh: '下视', type: 'camera' },
@@ -803,6 +807,7 @@ function MissionMap({
   tracksWorkspaceOpen,
   mockTask,
   targets,
+  engagements,
 }) {
   const t = makeTranslator(language)
   const selectedUav = uavs.find((uav) => uav.id === selectedUavId)
@@ -818,6 +823,38 @@ function MissionMap({
       measurementPoints[1].e - measurementPoints[0].e,
     )
     : null
+
+  // 交战投影（黑板 claims/striker_claims/paired/arm_impact 的只读快照）：
+  // 机→目标瞄线 + 目标"打击中"相位。坐标取自同一 world_state 推送的机位与目标位，
+  // 连线随缩放平移与图标天然贴合（同一 world→percent 换算）。
+  const engageLines = useMemo(() => {
+    const list = Array.isArray(engagements) ? engagements : []
+    if (!list.length) return []
+    const robotPos = new Map(uavs.filter((uav) => !uav.isVirtual).map((uav) => [uav.robotId, uav]))
+    const targetPos = new Map((Array.isArray(targets) ? targets : [])
+      .filter((target) => target?.status !== 'destroyed' && Array.isArray(target?.position))
+      .map((target) => [target.target_id, target.position]))
+    return list.flatMap((entry) => {
+      const uav = robotPos.get(String(entry?.robot || ''))
+      const position = targetPos.get(String(entry?.target || ''))
+      if (!uav || !position) return []
+      return [{
+        key: `${entry.robot}->${entry.target}`,
+        phase: String(entry.phase || 'claimed'),
+        role: String(entry.role || ''),
+        x1: uav.x, y1: uav.y,
+        x2: 50 + (Number(position[1]) || 0) / 2,
+        y2: 50 - (Number(position[0]) || 0) / 2,
+      }]
+    })
+  }, [engagements, uavs, targets])
+  const strikePhases = useMemo(() => {
+    const map = {}
+    for (const line of engageLines) {
+      if (line.phase === 'striking' || line.phase === 'impacting') map[line.key.split('->')[1]] = line.phase
+    }
+    return map
+  }, [engageLines])
 
   const mapRef = useRef(null)
   const dragRef = useRef(null)
@@ -1151,6 +1188,11 @@ function MissionMap({
                 </g>
               )
             })}
+            {layerOptions.redTargets && engageLines.map((line) => (
+              <line key={line.key} className={`engage-line phase-${line.phase}`}
+                x1={line.x1} y1={line.y1} x2={line.x2} y2={line.y2}
+                style={{ '--engage-color': ENGAGE_ROLE_COLORS[line.role] || '#b2d1e4' }} />
+            ))}
             {measurementPoints.length >= 1 && (
               <circle className="measure-point" cx={measurementPoints[0].xPct} cy={measurementPoints[0].yPct} r="1.2" />
             )}
@@ -1197,7 +1239,8 @@ function MissionMap({
           {/* 红方单元标记与悬停气泡都在屏幕空间层：图标按屏幕分辨率光栅化，
               滚轮放大后依然清晰（缩放层纹理在非整数倍率下会被拉伸模糊）。 */}
           {layerOptions.redTargets && <TargetOverlay targets={targets} language={language} viewport={viewport}
-            mapSize={mapSize} onHoverTarget={(target, x, y) => setHoveredTarget(target ? { target, x, y } : null)} />}
+            mapSize={mapSize} strikePhases={strikePhases}
+            onHoverTarget={(target, x, y) => setHoveredTarget(target ? { target, x, y } : null)} />}
 
           {layerOptions.labels && hoveredUavId && <MapUavLabels uavs={activeUavs.filter(uav => uav.id === hoveredUavId)} task={mockTask} language={language}
             viewport={viewport} mapSize={mapSize} selectedUavId={selectedUavId} />}
@@ -1893,8 +1936,8 @@ function RightWorkspace({
         seadWorkspace ? (
           <div className="right-skill-panel">
             <div className="right-skill-title">
-              <span>{t('飞行智能体', 'Flight agents')} · {t('技能与上下文', 'Skills & context')}</span>
-              <span>{t('8 机切换 · 本机技能 · 本次任务 · 上下文', 'Fleet switch · own skills · mission · context')}</span>
+              <span>{t('飞行智能体', 'Flight agents')} · {t('技能与任务', 'Skills & tasks')}</span>
+              <span>{t('8 机切换 · 本机技能 · 本次任务 · 通用技能', 'Fleet switch · own skills · mission · shared skills')}</span>
             </div>
             <div className="right-skill-body skill-read-panel">
               <SeadAgentPanel language={language} initialRobotId={selectedUav?.id} />
@@ -1995,6 +2038,7 @@ export function FleetWorkspace({ language, worldState, systemStatus, commanderPr
     running: ['执行中', 'Executing'],
     done: ['已完成', 'Completed'],
     failed: ['执行失败', 'Failed'],
+    rtb: ['返航中', 'Returning'],
   }
   const missionActive = Boolean(commanderProgress?.mission_id)
     && !['idle', 'complete', 'partial', 'cancelled', 'timeout'].includes(String(commanderProgress.status))
@@ -2092,15 +2136,21 @@ export function FleetWorkspace({ language, worldState, systemStatus, commanderPr
           <div className="mini-section-title">{t('实时观测目标', 'Live Observed Targets')}</div>
           {isAfsim && <p className="empty-copy">{t('仅显示真实 ISR 几何航迹标记；未发现的预置节点不会提前展示。', 'Only genuine ISR geometric-track marks are shown; undetected preconfigured nodes stay hidden.')}</p>}
           <div className="scroll-box semantic-list">
-            {targets.filter((target) => !isAfsim || target.observed !== false).map((target) => (
-              <div className="semantic-row target" key={target.target_id || target.label}>
+            {targets.filter((target) => !isAfsim || target.observed !== false).map((target) => {
+              const engagementList = Array.isArray(worldState?.engagements) ? worldState.engagements : []
+              const strikePhase = engagementList
+                .find((entry) => entry?.target === target.target_id
+                  && (entry.phase === 'striking' || entry.phase === 'impacting'))?.phase
+              return <div className="semantic-row target" key={target.target_id || target.label}>
                 <strong>{target.label || t('目标', 'Target')}</strong>
-                <span className={`target-state ${target.status === 'destroyed' ? 'destroyed' : ''}`}>{target.status === 'destroyed'
+                <span className={`target-state ${target.status === 'destroyed' ? 'destroyed' : strikePhase ? 'striking' : ''}`}>{target.status === 'destroyed'
                   ? t('已摧毁', 'Destroyed') + (target.destroyed_by ? ` · ${String(target.destroyed_by).replace('_', '-')} ${zh ? '战果' : 'kill'}` : '')
-                  : t('存活', 'Active')}</span>
+                  : strikePhase === 'impacting' ? t('撞击在飞', 'Impact in flight')
+                    : strikePhase ? t('打击中·待评估', 'Engaged — assessing')
+                      : t('存活', 'Active')}</span>
                 <span className="semantic-desc">[{formatVec(target.position)}]</span>
               </div>
-            ))}
+            })}
             {!targets.length && <p className="empty-copy">{isAfsim
               ? t('等待真实 ISR 航迹；无需先下达全局任务。', 'Waiting for genuine ISR tracks; no global task input is required first.')
               : t('暂无实时观测目标。', 'No live observed targets yet.')}</p>}
@@ -3325,6 +3375,7 @@ ${areaContext}` : text
         <MissionMap
           mockTask={worldState?.mock_task}
           targets={worldState?.targets}
+          engagements={worldState?.engagements}
           uavs={uavs}
           selectedUavId={selectedUavId}
           activeFpv={activeFpv}

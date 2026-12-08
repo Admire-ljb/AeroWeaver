@@ -49,6 +49,7 @@
 .fleet-workspace .fleet-node-terminal-status { color:#f2b89f; font-weight:600; }
 .fleet-workspace .target-state { color:#e8c987; white-space:nowrap; }
 .fleet-workspace .target-state.destroyed { color:#dca9a9; }
+.fleet-workspace .target-state.striking { color:#f0c16b; }
 .right-column .right-skill-panel { border: 0; margin: 0 12px 12px; border-radius: 0; }
 .right-column .right-skill-title { min-height: 38px; height: auto; flex-wrap: wrap; font-size: 16px; }
 .right-column .right-skill-title span { font-size: 16px; line-height: 1.5; }
@@ -150,6 +151,7 @@
 .execution-record-status.running { color:#f0c16b; }
 .execution-record-status.done { color:#77d6ad; }
 .execution-record-status.failed { color:#f39d9d; }
+.execution-record-status.rtb { color:#7fc7e8; }
 .commander-task-summary .commander-report { margin-top:16px; }
 
 /* Peer links take one row until opened; long lists scroll within their panel. */

@@ -58,6 +58,7 @@ class WorldModel:
         self._state: dict = {
             "robots": {},
             "targets": [],
+            "engagements": [],
             "map": {
                 "obstacles": [],
                 "free_zones": [],
@@ -73,6 +74,7 @@ class WorldModel:
         update 可包含以下任意字段：
             - robots: dict  ->  合并到 state["robots"]（按 robot_id 覆盖/新增）
             - targets: list ->  完全替换 state["targets"]
+            - engagements: list -> 完全替换 state["engagements"]（交战投影：谁在打谁+相位）
             - sim: dict     ->  完全替换 state["sim"]（仿真运行状态：ended/sim_time_s）
             - map: dict     ->  合并到 state["map"]（按子键覆盖）
             - 感知反馈中的 "objects": list -> 同步到 targets
@@ -95,6 +97,9 @@ class WorldModel:
 
         if "targets" in update:
             self._state["targets"] = update["targets"]
+
+        if "engagements" in update:
+            self._state["engagements"] = update["engagements"]
 
         if "sim" in update:
             # 仿真运行状态（world_state.sim：ended/sim_time_s），供前端展示结束横幅

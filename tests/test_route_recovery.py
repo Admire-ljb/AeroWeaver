@@ -279,6 +279,44 @@ class RouteRecoveryTests(unittest.TestCase):
         position["lon_deg"] = 121.63
         self.assertEqual(node.update(), Status.SUCCESS)
 
+    def test_terminal_acceleration_degrades_to_waypoint_when_route_refused(self):
+        # 2026-12-07 会话证据：ROUTE_PLAN 二次捕获会被安全包线拒收
+        # （current_aircraft_state_outside_safety_envelope）。加速指令被拒时必须
+        # 降级为 WAYPOINT 直飞标记点（WAYPOINT 从未被拒收），而不是整技能失败。
+        self.adapter.mission.mark_observed("R_S01", 24.3, 121.63, 100.0)
+        self.adapter.mission.assign_arm_target("UAV_2", "R_S01")
+        position = {"lat_deg": 24.3, "lon_deg": 121.0, "alt_m": 7000.0,
+                    "speed_mps": 180.0, "velocity_ned_mps": [0.0, 180.0, 0.0]}
+        adapter = SimpleNamespace(mission=self.adapter.mission,
+                                  position_of=lambda robot_id: position,
+                                  fly_to=Mock(return_value={"status": "ACCEPTED"}),
+                                  fly_to_marked=Mock(return_value={
+                                      "status": "REJECTED",
+                                      "reason": "current_aircraft_state_outside_safety_envelope"}),
+                                  say=Mock(),
+                                  unresponsive=lambda robot_id: False,
+                                  route_error=lambda robot_id: "",
+                                  world=lambda: SimpleNamespace(sim_time_s=100.0))
+        ctx = bt.SeadContext(adapter, "UAV_2", "sead_decoy_strike")
+        node = bt.FlyToMarked(ctx, "R_S01")
+        node.initialise()
+        # 加速航路被拒 → 降级 WAYPOINT 直飞（同速同高度指向标记点），节点保持 RUNNING。
+        self.assertEqual(node.update(), Status.RUNNING)
+        adapter.fly_to_marked.assert_called()
+        adapter.fly_to.assert_called()
+        self.assertEqual(adapter.fly_to.call_args.args[1], 24.3)    # 标记点纬度
+        self.assertEqual(adapter.fly_to.call_args.args[4],
+                         doctrine.AR_ATTACK_TRANSITION_SPEED_MPS)
+        # 速度长期未达门限但已进入 8 km 攻击转换半径 → 就近转入终端段，不判超时。
+        node.accel_started_wall = time.time() - 3600.0
+        position["velocity_ned_mps"] = [0.0, 205.0, 0.0]
+        position["lon_deg"] = 121.58        # 距标记 ~4.4 km，处于 3~8 km 转换带
+        self.assertEqual(node.update(), Status.RUNNING)
+        self.assertTrue(node.speed_gate_passed)
+        self.assertTrue(node.route_sent)    # 终端段指令（含拒收降级）已发出
+        position["lon_deg"] = 121.63        # 进入 3 km 撞击区
+        self.assertEqual(node.update(), Status.SUCCESS)
+
 
         self.adapter._bridge.send_flight = Mock(return_value={"status": "ACCEPTED"})
         fly_to = Mock(return_value={"status": "ACCEPTED"})

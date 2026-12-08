@@ -82,8 +82,9 @@ def commander_brief(uav_states: dict) -> str:
         "3. 反辐射突击集群（UAV_2~UAV_6 共 5 机）：受令后集群一起向东机动至任务区东南集结点编队"
         "待命；ISR 标记任一存活雷达目标后集群同时进入打击段，各机动态认领存活雷达目标实施反辐射"
         "撞击；某目标被友机摧毁或撞击未中时自动改打其余存活雷达目标，不重复打击已摧毁目标；\n"
-        "4. 重型战斗机 UAV_7/UAV_8 在防区外高空待机，只有人类指挥官明确下达“清场”后才可攻击残余 "
-        "R_S01/R_S02/R_C01；已被反辐射无人机摧毁的目标自动跳过；\n"
+        "4. 重型战斗机 UAV_7/UAV_8 在防区外高空待机，只有人类指挥官明确下达“清场”后才可开火；清场后"
+        "清剿全部残余红方节点 R_S01/R_S02/R_F01/R_G01/R_C01（含未被反辐射机群摧毁的雷达载体），"
+        "已被摧毁的目标自动跳过；\n"
         "5. 所有单位保持数据链畅通；\n"
         "6. 以下字段由系统确定性填充，JSON 中不要输出：coordination_peers、initialization、metrics、"
         "termination_conditions、movement_budget_m、max_world_steps、scenario。\n"
@@ -125,8 +126,8 @@ def default_task(robot_id: str) -> str:
                 "集结点编队待命；ISR 标记任一存活雷达目标后集群同时进入打击段，各机动态认领"
                 "存活雷达目标实施反辐射撞击；目标被友机摧毁或撞击未中自动改打其余存活雷达；"
                 "禁止攻击无雷达的指挥所。")
-    return ("重型战斗机：在防区外高空待机，准备攻击残余 SAM 发射车 R_S01/R_S02 和指挥所 R_C01；"
-            "未收到指挥官明确“清场”指令前禁止开火，已摧毁目标自动跳过。")
+    return ("重型战斗机：在防区外高空待机；未收到指挥官明确“清场”指令前禁止开火；清场后清剿全部"
+            "残余红方节点 R_S01/R_S02/R_F01/R_G01/R_C01（含未被摧毁的雷达载体），已摧毁目标自动跳过。")
 
 
 def _operator_report(assignments: list[dict]) -> str:
@@ -152,7 +153,7 @@ def fallback_commander_result(message: str) -> dict:
     return {
         "type": "mission",
         "description": str(message or "")[:300],
-        "summary": "ISR 真实航迹标记；反辐射突击集群（5 机）东进编队后动态打击存活雷达载体；重型战斗机在人工清场后打击残余 SAM 与指挥所。",
+        "summary": "ISR 真实航迹标记；反辐射突击集群（5 机）东进编队后动态打击存活雷达载体；重型战斗机在人工清场后清剿全部残余红方单元（含漏网雷达载体）。",
         "operator_report": _operator_report(assignments),
         "assignments": assignments,
         "metrics": [{"key": "nodes_destroyed_pct", "label": "红方节点摧毁率", "unit": "%",
@@ -703,14 +704,17 @@ def _run_assignment(hooks: dict, assignment: dict, sid: str, mission_id: str) ->
                 execution = hooks["execute_plan"](task, steps, sid, robot_id, reply_to="COMMANDER") or {}
                 success = bool(execution.get("success"))
                 summary = str(execution.get("summary") or "")
-                if target in sead.arm_impact:
+                if sead.arm_impact.get(target) == robot_id:
                     break                   # 本机撞击已在飞（终端段），等 AwImpact 结果
+                # 友机撞击在飞（跟进机被 FlyToMarked 提前劝退的形态）不跳出：照常
+                # 释放/退避后重认领，目标被友机摧毁即按黑板改派下一目标（2026-12-08）。
                 # 未消耗且树结束（被友机摧毁 SUCCESS / 撞击未中 FAILURE）→ 释放认领后改打下一目标
                 sead.release_claim(target, robot_id)
                 if not success and adapter.alive(robot_id) and not sead.cancelled():
                     # 快速失败退避：撞击未中或标记暂失效时按 10s→20s→30s 递增等待，
                     # 避免每几秒重领-重发一条终端航路的指令风暴（UAV_6 事故形态）。
                     fail_streak += 1
+                    _hold_between_runs(adapter, robot_id)
                     time.sleep(min(10.0 * fail_streak, 30.0))
                 else:
                     fail_streak = 0
@@ -807,9 +811,9 @@ def _planning_directive(task: str, kind: str, allowed: list[str]) -> str:
         "arm": ("反辐射突击集群成员：只用 sead_aru_standby 进入任务区东南集结点编队；打击目标由集群"
                 "执行段动态认领，不要选 sead_decoy_strike（选了也会被剔除）；只允许 R_S01/R_S02/"
                 "R_F01/R_G01，禁止 R_C01。"),
-        "striker": ("可用 sead_standoff_hold / sead_await_clearance / sead_strike；sead_strike 只允许"
-                    "残余 R_S01/R_S02/R_C01，parameters 必须含 target；清场前禁止开火，独立雷达不是"
-                    "重型战斗机主动认领目标。"),
+        "striker": ("可用 sead_standoff_hold / sead_await_clearance / sead_strike；sead_strike 允许全部"
+                    "存活红方节点 R_S01/R_S02/R_F01/R_G01/R_C01，parameters 必须含 target；清场前禁止"
+                    "开火，清场后清剿全部残余红方单元（含未被摧毁的雷达载体）。"),
     }[kind]
     lines = [
         task,
@@ -853,10 +857,10 @@ def _truck_mopup(hooks: dict, robot_id: str, task: str, sid: str, mission_id: st
             if not idle_announced:
                 idle_announced = True
                 if sead.strike_permitted():
-                    detail = ("清场已生效，残余 SAM 发射车与指挥所已全部摧毁，本机打击任务完成；"
+                    detail = ("清场已生效，残余红方单元已全部摧毁，本机打击任务完成；"
                               "在防区外待命，可下令返航。")
                 else:
-                    detail = "暂无可认领的残余 SAM/指挥所目标，在防区外保持待机。"
+                    detail = "暂无可认领的残余红方目标，在防区外保持待机。"
                 hooks["agent_message"](robot_id, "COMMANDER",
                                        f"{robot_id} {detail}",
                                        sid, mission_id=mission_id, kind="agent", inject=True)
@@ -870,12 +874,25 @@ def _truck_mopup(hooks: dict, robot_id: str, task: str, sid: str, mission_id: st
             idle_announced = False
             continue
         state.mission_progress.record_decision(mission_id, robot_id)
+        # 清剿续战与 AR 集群接续循环同构：每轮认领都更新技能页的规划记录与任务卡，
+        # 否则"本次规划候选（任务记录）"永远停在初始分解的"待机等待清场"，指挥官
+        # 看不到本机实际受领的滑翔弹打击目标（2026-12-08 指挥官报告）。
+        kind = doctrine.ROSTER[robot_id]["kind"]
+        task = task + f"\n〔清剿动态认领：{target}（{doctrine.NODES[target]['label']}）〕"
+        steps = [{"step": 1, "skill": "sead_strike", "robot": robot_id, "parameters": {"target": target}}]
+        sead.plan_source[robot_id] = "fallback"
+        from sead import agent_ctx
+        agent_ctx.record_selection(
+            robot_id, task=task, kind=kind, allowed=sorted(SEAD_SKILLS[kind]),
+            directive=_planning_directive(task, kind, sorted(SEAD_SKILLS[kind])),
+            response="清剿续战由任务黑板确定性认领，无需再次调用 LLM。",
+            plan=steps, source="fallback")
+        state.agent_contexts.update_task(robot_id, task, "executing")
         hooks["agent_message"](robot_id, "COMMANDER",
-                               f"{robot_id} 继续打击残余目标 {target}（SAM/指挥所，且未被友机认领）。",
+                               f"{robot_id} 继续打击残余红方目标 {target}。",
                                sid, mission_id=mission_id, kind="agent", inject=True)
         execution = hooks["execute_plan"](
-            task, [{"step": 1, "skill": "sead_strike", "robot": robot_id, "parameters": {"target": target}}],
-            sid, robot_id, reply_to="COMMANDER") or {}
+            task, steps, sid, robot_id, reply_to="COMMANDER") or {}
         if execution.get("success") or sead.target_destroyed(target):
             sead.release_claim(target, robot_id)
         notes.append(str(execution.get("summary") or f"{target} 打击结束"))
@@ -887,6 +904,29 @@ def _truck_mopup(hooks: dict, robot_id: str, task: str, sid: str, mission_id: st
 
 
 # ═══════════════════════════════ follow-up orders ═══════════════════════════════
+def _hold_between_runs(adapter, robot_id: str) -> None:
+    """退避窗口内给 AR 一条朝集结方向的滞留航路。
+
+    打击失败后若不补指令，租约到期飞机会回落场景默认往返航线（出生柱北飞——
+    2026-12-07 指挥官看到"往西北飞"的直接来源）。朝集结点滞留 8 km 既防止
+    航路回落，也把飞机拉出红方接战包线，为下一次认领保持节奏。
+    """
+    try:
+        position = adapter.position_of(robot_id)
+        if not position:
+            return
+        lat, lon = position["lat_deg"], position["lon_deg"]
+        n, e = doctrine.to_km_offsets(lat, lon, doctrine.AR_GROUP_CENTRE[0], doctrine.AR_GROUP_CENTRE[1])
+        dist = (n * n + e * e) ** 0.5 or 1.0
+        scale = min(8.0, dist) / dist
+        hold_lat, hold_lon = doctrine.offset_km(lat, lon, n * scale, e * scale)
+        adapter.fly_to(robot_id, hold_lat, hold_lon, doctrine.AR_GROUP_CENTRE[2],
+                       doctrine.AR_ATTACK_TRANSITION_SPEED_MPS, label="打击间隙滞留",
+                       owner="cluster_backoff")
+    except Exception:
+        logger.debug("strike-gap hold failed for %s", robot_id, exc_info=True)
+
+
 def _status_text(hooks: dict) -> str:
     sead = hooks["adapter"]().mission
     info = sead.summary()
@@ -939,23 +979,50 @@ def _followup(hooks: dict, *, message: str, display_message: str, sid: str) -> N
             if not sead.radar_clear():
                 reply += ("\n注意：雷达网尚未全部清除，仍存活雷达载体："
                           + "、".join(sead.surviving_radars())
-                          + "。本次清场按您的人工指挥决策执行，不伪报雷达已清除。")
+                          + "。重型战斗机已将其一并纳入清剿序列，本次清场按您的人工指挥决策执行。")
         else:
             attribution = "、".join(f"{node}（{destroyed_by.get(node) or '?'} 战果）"
-                                   for node in doctrine.STRIKER_TARGET_PRIORITY
+                                   for node in doctrine.NODE_PRIORITY
                                    if sead.target_destroyed(node))
-            reply = (f"清场指令已下达；SAM 发射车与指挥所已全部摧毁（{attribution}），"
+            reply = (f"清场指令已下达；红方节点已全部摧毁（{attribution}），"
                      "重型战斗机已无空地打击目标。" if fresh else
-                     f"清场许可此前已生效；SAM 发射车与指挥所已全部摧毁（{attribution}），本次无新增打击任务。")
-            surviving = [node for node in doctrine.NODE_PRIORITY if not sead.target_destroyed(node)]
-            if surviving:
-                survivor_text = "、".join(f"{node}（{doctrine.NODES[node]['label']}）" for node in surviving)
-                reply += (f"\n当前存活节点：{survivor_text}——均为雷达载体，只可由反辐射无人机打击"
-                          "（本任务反辐射机已全部损失或消耗，无法继续）。")
+                     f"清场许可此前已生效；红方节点已全部摧毁（{attribution}），本次无新增打击任务。")
             reply += "\n重型战斗机保持防区外待命，可下令返航。"
     elif order == "HOLD":
         fresh = sead.order_hold()
         reply = "暂停指令已下达：重型战斗机保持待机，不再发射。" if fresh else "重型战斗机已处于待机状态。"
+    elif order == "RTB":
+        # 返航（正式指令，2026-12-07）：全体存活飞机真飞回出生空域，并在执行记录
+        # /任务卡同步"返航中"状态——此前"返航"混在 ABORT 里只释放航路，界面停留
+        # 在旧战果状态（指挥官看到打完返航后卡片仍显示"滑翔弹打击·已完成"）。
+        sead.order_rtb()
+        from sead import agent_ctx
+
+        snapshot_map = adapter.get_robot_snapshot()
+        returning = []
+        for robot_id in doctrine.ROBOT_IDS:
+            item = snapshot_map.get(robot_id) or {}
+            if not item.get("alive"):
+                continue
+            spec = doctrine.SPAWN[robot_id]
+            try:
+                ack = adapter.fly_to(robot_id, spec[0], spec[1], spec[2],
+                                     doctrine.ROSTER[robot_id]["speed_mps"],
+                                     label="返航-出生空域", owner="rtb")
+            except Exception:
+                logger.exception("RTB fly_to failed for %s", robot_id)
+                ack = {"status": "REJECTED", "reason": "fly_to_failed"}
+            agent_ctx.record_execution(robot_id, skill="sead_rtb", status="rtb",
+                                       summary="返航：返回出生空域待命")
+            state.agent_contexts.update_task(robot_id, "返航：返回出生空域待命", "rtb")
+            returning.append(f"{robot_id}（指令{ack.get('status')}）")
+        if returning:
+            reply = ("返航指令已下达：" + "、".join(returning)
+                     + " 正在返回出生空域，态势页已同步显示返航状态；到达后按出生航线巡回待命。")
+            if not sead.all_destroyed():
+                reply += "\n注意：任务尚未全部完成，各机行为树仍可能重新受领目标。"
+        else:
+            reply = "当前没有存活的飞机可以返航。"
     elif order == "ABORT":
         sead.order_abort()
         for robot_id in doctrine.ROBOT_IDS:
@@ -1057,16 +1124,33 @@ def run_agent_input(robot_id: str, message: str, display_message: str, sid: str)
     sead = adapter.mission
     order = classify_followup(message)
     intent = "COMM"
-    if order == "ABORT":
+    if order in ("ABORT", "RTB"):
         fresh = sead.recall(robot_id)
-        try:
-            adapter.release(robot_id)
-        except Exception:
-            logger.exception("Per-UAV release failed: %s", robot_id)
         context = state.agent_contexts.ensure(robot_id)
-        state.agent_contexts.update_task(robot_id, context.get("last_task", ""), "rtb")
-        reply = ("返航指令已下达：本机已释放外部航路控制，恢复场景默认航线，其余无人机不受影响。"
-                 if fresh else "本机此前已收到返航指令，正在恢复场景默认航线。")
+        from sead import agent_ctx
+
+        if order == "RTB":
+            # 单机返航：真飞回出生空域（与全局返航一致），同步执行记录与任务卡。
+            spec = doctrine.SPAWN[robot_id]
+            try:
+                adapter.fly_to(robot_id, spec[0], spec[1], spec[2],
+                               doctrine.ROSTER[robot_id]["speed_mps"],
+                               label="返航-出生空域", owner="rtb")
+            except Exception:
+                logger.exception("Per-UAV RTB fly_to failed: %s", robot_id)
+            agent_ctx.record_execution(robot_id, skill="sead_rtb", status="rtb",
+                                       summary="返航：返回出生空域待命")
+            state.agent_contexts.update_task(robot_id, "返航：返回出生空域待命", "rtb")
+            reply = ("返航指令已下达：本机正在返回出生空域，态势页已同步返航状态。"
+                     if fresh else "本机此前已收到返航指令，正在返回出生空域。")
+        else:
+            try:
+                adapter.release(robot_id)
+            except Exception:
+                logger.exception("Per-UAV release failed: %s", robot_id)
+            state.agent_contexts.update_task(robot_id, context.get("last_task", ""), "rtb")
+            reply = ("返航指令已下达：本机已释放外部航路控制，恢复场景默认航线，其余无人机不受影响。"
+                     if fresh else "本机此前已收到返航指令，正在恢复场景默认航线。")
     elif order == "STATUS":
         reply = _agent_status_text(robot_id, hooks)
     elif order in ("CLEARANCE", "HOLD"):
@@ -1130,9 +1214,14 @@ def _post_mission_hold(hooks: dict, mission_id: str) -> None:
         lost_since = None
         for robot_id, cycler in list(cyclers.items()):
             if sead.is_recalled(robot_id):
-                # 单机返航：该机脱离待机循环，立即释放外部航路。
+                # 单机返航：该机脱离待机循环，立即释放外部航路——但返航指令
+                # （_followup / run_agent_input）已给该机装上 owner="rtb" 的归航航路时
+                # 不释放：本循环 0.5s 一拍，若落在返航空路装好之后会把刚下发的归航
+                # 航路撤掉，飞机回落场景默认航线（2026-12-07 修复）。
                 try:
-                    adapter.release(robot_id)
+                    lease = adapter.lease_status(robot_id) if hasattr(adapter, "lease_status") else {}
+                    if (lease or {}).get("owner") != "rtb":
+                        adapter.release(robot_id)
                 except Exception:
                     logger.exception("could not release %s", robot_id)
                 del cyclers[robot_id]
@@ -1209,6 +1298,57 @@ def _targets_snapshot(adapter) -> list[dict]:
             "destroyed_by": info["node_destroyed_by"].get(node, ""),
         })
     return targets
+
+
+def _engagements_snapshot(adapter) -> list[dict]:
+    """黑板交战表的态势页投影：谁正在打谁 + 打击相位。
+
+    phase 语义（连线样式与"打击中"徽标都按此区分）：
+      claimed   认领待打（虚线）
+      paired    跟进共打（点线，不占独占认领位）
+      striking  战斗机已发射·BDA 待判窗口内（实线亮色，目标显示"打击中"）
+      impacting 反辐射机撞击在飞（实线脉冲，目标显示"打击中"）
+    已摧毁目标不出条目（连线消失=战果确认）；阵亡飞机不出条目。
+    """
+    sead = adapter.mission
+    tables = sead.engagement_snapshot()
+    try:
+        sim_time = float(adapter.world().sim_time_s)
+    except Exception:
+        sim_time = 0.0
+
+    def alive(robot: str) -> bool:
+        try:
+            return bool(adapter.alive(robot))
+        except Exception:
+            return False
+
+    def role(robot: str) -> str:
+        return doctrine.ROSTER.get(robot, {}).get("kind", "")
+
+    engagements: list[dict] = []
+    seen: set[tuple[str, str]] = set()
+
+    def add(robot: str, node: str, phase: str) -> None:
+        key = (robot, node)
+        if key in seen or not alive(robot) or sead.target_destroyed(node):
+            return
+        seen.add(key)
+        engagements.append({"robot": robot, "target": node, "role": role(robot), "phase": phase})
+
+    # AR：独占认领；arm_impact 在飞 → impacting。
+    for node, robot in tables["claims"].items():
+        phase = "impacting" if tables["arm_impact"].get(node) == robot else "claimed"
+        add(robot, node, phase)
+    # 战斗机：独占认领；最新一发仍在 BDA 窗口内 → striking。
+    for node, robot in tables["striker_claims"].items():
+        shot = tables["shots"].get(node)
+        in_bda = bool(shot) and (sim_time - float(shot["sim_time"])) < doctrine.BDA_WINDOW_SIM_S
+        add(robot, node, "striking" if in_bda else "claimed")
+    # 跟进组（robot→node）：不覆盖独占认领/撞击在飞条目。
+    for robot, node in tables["paired"].items():
+        add(robot, node, "paired")
+    return engagements
 
 
 def _final_report(hooks: dict, sid: str, mission_id: str, *, timed_out: bool) -> None:

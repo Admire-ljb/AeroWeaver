@@ -867,6 +867,34 @@ body.splitter-dragging {
   font-weight: 900;
 }
 
+/* 交战连线（黑板交战投影）：机→目标瞄线，相位分样式，颜色按机型角色（--engage-color）。
+   claimed 认领待打（虚线）· paired 跟进共打（点线弱化）· striking 已发射待评估（实线亮）
+   · impacting 撞击在飞（实线呼吸脉冲）。vector-effect 保证缩放平移下线宽稳定。 */
+.route-layer .engage-line {
+  stroke: var(--engage-color, #b2d1e4);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  opacity: 0.85;
+  vector-effect: non-scaling-stroke;
+}
+
+.route-layer .engage-line.phase-claimed { stroke-dasharray: 5 4; }
+
+.route-layer .engage-line.phase-paired { stroke-dasharray: 2 5; stroke-width: 1.2; opacity: 0.5; }
+
+.route-layer .engage-line.phase-striking { stroke-dasharray: none; stroke-width: 1.9; opacity: 0.95; }
+
+.route-layer .engage-line.phase-impacting {
+  stroke-dasharray: none;
+  stroke-width: 2.1;
+  animation: engage-impact-pulse 1.1s ease-in-out infinite;
+}
+
+@keyframes engage-impact-pulse {
+  0%, 100% { opacity: 0.95; }
+  50% { opacity: 0.35; }
+}
+
 .route-layer .measure-line {
   stroke: rgba(255, 205, 82, 0.95);
   stroke-width: 0.28;

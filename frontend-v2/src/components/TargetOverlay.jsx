@@ -17,7 +17,7 @@ import { TEAM_COLORS, targetTypeLabel } from '../missionPresentation'
 // C2-map constant-size convention.
 const GLYPH_SIZE_RATIO = 0.0464 // 80-unit silhouette ≈ 36-38 px on the ~800 px map stage
 
-export default function TargetOverlay({ targets, language, viewport, mapSize, onHoverTarget }) {
+export default function TargetOverlay({ targets, language, viewport, mapSize, strikePhases, onHoverTarget }) {
   const alive = Array.isArray(targets) ? targets.filter((t) => t?.status !== 'destroyed') : []
   const width = Number(mapSize?.width) || 0
   const height = Number(mapSize?.height) || 0
@@ -39,15 +39,24 @@ export default function TargetOverlay({ targets, language, viewport, mapSize, on
       const observed = Boolean(target?.observed)
       const id = String(target?.target_id || '')
       const [px, py] = toScreen(xPct, yPct)
+      // 打击中投影（黑板 shots/arm_impact 的 BDA 窗口）：脉冲虚线环 + "打击中"徽标，
+      // title 区分"已发射·待战果评估"与"撞击在飞"。
+      const strike = strikePhases?.[id]
+      const zh = language === 'zh'
+      const strikeTitle = strike === 'impacting'
+        ? (zh ? '撞击在飞' : 'Impact in flight')
+        : (zh ? '已发射 · 待战果评估' : 'Shot fired — battle-damage assessment pending')
       return (
         <div key={id || 'target'}
-          className={`map-target-marker ${observed ? 'observed' : 'unobserved'}`}
+          className={`map-target-marker ${observed ? 'observed' : 'unobserved'} ${strike ? 'striking' : ''}`}
           style={{ transform: `translate3d(${px}px, ${py}px, 0) translate(-50%, -50%)`, '--team-color': TEAM_COLORS.opposing }}
           onMouseEnter={() => onHoverTarget?.(target, px, py)}
           onMouseLeave={() => onHoverTarget?.(null)}>
           <svg width={glyphSize} height={glyphSize} viewBox="0 0 80 80" aria-hidden="true">
             <TargetGlyph type={target?.target_type} />
           </svg>
+          {strike && <span className="target-strike-badge" title={strikeTitle} aria-label={strikeTitle}
+            aria-hidden="false">{zh ? '打击中' : 'ENGAGED'}</span>}
           {!observed && <span className="target-unknown-badge" aria-hidden="true">?</span>}
         </div>
       )

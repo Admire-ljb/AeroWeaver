@@ -150,6 +150,8 @@ class AppState:
         return {
             "robots": state.get("robots", {}),
             "targets": state.get("targets", []),
+            # 交战投影（谁在打谁+相位）：与 robots/targets 同源下发，态势页画瞄线。
+            "engagements": state.get("engagements", []),
             "sim": state.get("sim", {}),
             "timestamp": state.get("timestamp", 0),
             "mock_task": task.snapshot() if task else None,

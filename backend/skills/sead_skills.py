@@ -304,9 +304,10 @@ class SeadAwaitClearance(SeadSkill):
 class SeadStrike(SeadSkill):
     name = "sead_strike"
     description = ("[重型战斗机] 对指定红方节点发射滑翔弹（需已获清场许可，且目标在本机 40km 射程内，"
-                   "技能会自动抵近到射程）。发射后进行毁伤评估，未命中自动补射，最多 4 发。")
+                   "技能会自动抵近到射程）。清场后允许打击全部存活红方节点（含未被反辐射机群摧毁的"
+                   "雷达载体）。发射后进行毁伤评估，未命中自动补射，最多 4 发。")
     input_schema = {
-        "target": "必填。仅限残余 SAM/指挥所：R_S01 / R_S02 / R_C01。",
+        "target": "必填。清场后允许全部存活红方节点：R_S01 / R_S02 / R_F01 / R_G01 / R_C01。",
     }
     output_schema = {"target": "目标节点", "destroyed": "目标是否确认摧毁", "summary": "结果摘要"}
     sead_kinds = ("striker",)
@@ -324,7 +325,8 @@ class SeadStrike(SeadSkill):
         from sead import doctrine
         if not doctrine.target_allowed("striker", target):
             return self._fail_fast(robot_id, ctx, time.time(),
-                                   f"{target} 是 AR-UAV 雷达目标，不属于重型战斗机残余 SAM/指挥所打击集合")
+                                   f"{target} 不在重型战斗机清场打击集合内"
+                                   "（R_S01/R_S02/R_F01/R_G01/R_C01）")
         if not adapter.mission.claim(target, robot_id):
             return self._fail_fast(robot_id, ctx, time.time(), f"{target} 已由友机认领，避免重复打击")
         ctx.say(f"{robot_id} 受领打击任务：对 {target} 发射滑翔弹。")

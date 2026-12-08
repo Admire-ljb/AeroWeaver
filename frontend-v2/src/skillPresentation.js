@@ -10,6 +10,7 @@ export const SKILL_NAMES_ZH = {
   sead_standoff_hold: '防区外待命',
   sead_await_clearance: '待机等待清场',
   sead_strike: '滑翔弹打击',
+  sead_rtb: '返航',
   report: '战况报告',
   alert: '发送警报',
   ask_user: '请求人工确认',

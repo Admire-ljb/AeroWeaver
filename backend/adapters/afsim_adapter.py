@@ -101,6 +101,8 @@ class AfsimSeadAdapter(SimAdapter):
         # 一律拒收、现存待命租约立即丢弃——待命驻留与任务树争夺同一架飞机的控制权
         # 是 2026-12-06 UAV_6 "慢半拍/自己飞偏" 事故的根因，这里从控制层根除。
         self._mission_control = False
+        # ISR 标记拒收去重键（每个 节点×拒因 只打一条诊断日志）。
+        self._mark_reject_seen: set = set()
 
     # ═══════════════════════════════ lifecycle ═══════════════════════════════
     def connect(self, connection_str: str = "", timeout: float = 15.0) -> bool:
@@ -914,6 +916,25 @@ class AfsimSeadAdapter(SimAdapter):
         for track in snapshot["tracks"].values():
             node = by_index.get(int(track.get("target_index") or 0))
             if node not in doctrine.NODES:
+                continue
+            # 雷达载荷是桥端发布的全网共享航迹集：红方传感器也会跟踪我方飞机（SAM
+            # 站锁定来袭 AR-UAV 是标准动作），所以航迹里可能出现"索引指向红方节点、
+            # 位置却是我方机动平台"的错误关联条目（2026-12-07 会话：UAV_2 追着这种
+            # 幻影标记向东狂奔 ~130 km）。地面防空节点既不长翅膀也不挪窝——双重
+            # 物理门锚定真值。注意高度门限取 3500 m 而非更低：本场景有地形，红方
+            # 节点航迹的 alt_m 是海拨地形高度（实测 R_S01 处 ~600 m，evt 武器终点
+            # 佐证），而我方所有飞机飞行高度 ≥5000 m——3500 m 恰好分隔两族。
+            track_lat, track_lon = float(track["lat_deg"]), float(track["lon_deg"])
+            track_alt = float(track.get("alt_m") or 0.0)
+            spec = doctrine.NODES[node]
+            drift_km = doctrine.distance_km(track_lat, track_lon, spec["lat"], spec["lon"])
+            if track_alt > 3500.0 or drift_km > 15.0:
+                # 首次拒收打一条诊断日志：真标记被误拒时这就是第一现场。
+                reason_key = (node, track_alt > 3500.0)
+                if reason_key not in self._mark_reject_seen:
+                    self._mark_reject_seen.add(reason_key)
+                    logger.warning("[afsim] ISR 标记拒收 %s：alt=%.0f m，距冻结几何 %.1f km"
+                                   "——判定为错误关联航迹，不写入黑板", node, track_alt, drift_km)
                 continue
             update_time = float(track.get("update_time_s") or 0.0)
             frame_time = float(track.get("sim_time_s") or 0.0)

@@ -390,8 +390,10 @@ def _start_telemetry_sync():
                     if sim_adapter == "afsim" and getattr(adapter, "sim_alive", lambda: False)():
                         # Sensing and BDA precede tasking: keep the same authoritative
                         # target snapshot available to both the briefing and the UI.
-                        from sead.runtime import _targets_snapshot
+                        from sead.runtime import _engagements_snapshot, _targets_snapshot
                         update["targets"] = _targets_snapshot(adapter)
+                        # 交战投影（谁在打谁+相位）：与 targets 同源同拍，态势页画瞄线。
+                        update["engagements"] = _engagements_snapshot(adapter)
                     if sim_adapter == "afsim":
                         # Surface end-of-run explicitly: AFSIM purges the world at
                         # end_time, so a frozen map without this flag just looks stale.

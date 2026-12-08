@@ -28,7 +28,7 @@ export function useSocket() {
     executing_robots: [],
     current_robot: 'UAV_1',
   })
-  const [worldState, setWorldState] = useState({ robots: {}, targets: [], sim: {} })
+  const [worldState, setWorldState] = useState({ robots: {}, targets: [], engagements: [], sim: {} })
   // skillCatalog: { robot_id: [skills] } -- each robot owns an independent skill catalog and execution history.
   const [skillCatalog, setSkillCatalog] = useState({})
   const [logs, setLogs] = useState([])

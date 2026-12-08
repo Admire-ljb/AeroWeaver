@@ -346,14 +346,38 @@ class FlyTo(SeadNode):
 class FlyToMarked(FlyTo):
     """Accelerate within the bridge envelope, then close on the ISR-marked target."""
 
+    ACCEL_REISSUE_S = 10.0        # 加速航路重发周期：随前飞位置重建，保持捕获包线有效
+    ACCEL_SIM_BUDGET_S = 150.0    # 实测加速率 ~0.33 m/s²（180→230 需 ~150 仿真秒）
+
     def __init__(self, ctx: SeadContext, target: str) -> None:
         self.target = target
         self.last_aim_wall = 0.0
+        self.accel_started_wall: float | None = None
         self.route_sent = False
         self.acceleration_sent = False
+        self.speed_gate_passed = False
         super().__init__(ctx, 0.0, 0.0, alt_m=ctx.alt_m,
                          arrive_km=0.6,
                          timeout_s=1200.0, label=f"抵近已标记雷达目标{target}")
+
+    def _command_attack_speed(self) -> Status | None:
+        """(Re)send the acceleration route toward the live mark.
+
+        The bridge re-captures ROUTE_PLAN from the aircraft's current state and
+        occasionally refuses a re-issue (current_aircraft_state_outside_safety_
+        envelope); degrade to a plain waypoint on the mark instead of failing
+        the whole strike run — WAYPOINT has never been envelope-refused.
+        """
+        ack = self.ctx.adapter.fly_to_marked(self.ctx.robot_id, self.target,
+                                             speed_mps=doctrine.AR_ATTACK_TRANSITION_SPEED_MPS,
+                                             owner=self.ctx.skill_name)
+        if ack.get("status") != "ACCEPTED":
+            ack = self.ctx.adapter.fly_to(self.ctx.robot_id, self.lat, self.lon,
+                                          self.ctx.alt_m, doctrine.AR_ATTACK_TRANSITION_SPEED_MPS,
+                                          label=f"终端加速直飞-{self.target}", owner=self.ctx.skill_name)
+            if ack.get("status") == "REJECTED":
+                return self.ctx.fail(self, f"终端加速指令未被接受：{ack.get('reason')}")
+        return None
 
     def update(self) -> Status:
         marked = self.ctx.mission.marked_position(self.target)
@@ -363,6 +387,13 @@ class FlyToMarked(FlyTo):
         if position is None:
             return self.ctx.fail(self, "平台已损失")
         self.lat, self.lon = marked
+        # 友机撞击已在飞（认领者已进终端段）：跟进机不再陪跑突防，立即转跟进待命
+        # （失败→执行循环退避重认领，目标被友机摧毁即改派）；认领者中途战损时由
+        # Impact 复核晋升接管（2026-12-08，此前跟进机全程突防到 3 km 才被所有权
+        # 复核拒绝，指挥官看到"朝目标飞又往回飞"）。
+        impact_owner = self.ctx.mission.arm_impact.get(self.target)
+        if impact_owner not in (None, self.ctx.robot_id):
+            return self.ctx.fail(self, f"{self.target} 由友机撞击在飞，本机停止突防转入跟进待命")
         range_km = doctrine.distance_km(position["lat_deg"], position["lon_deg"], self.lat, self.lon)
         if range_km <= doctrine.ARM_IMPACT_RANGE_KM:
             return self.ctx.done(self, f"进入 {self.target} 终端撞击区（水平距离 {range_km:.2f} km）")
@@ -371,29 +402,43 @@ class FlyToMarked(FlyTo):
         self.ctx.speed_mps = doctrine.ROSTER[self.ctx.robot_id]["speed_mps"]
         velocity = position.get("velocity_ned_mps") or [0.0, 0.0, 0.0]
         current_speed = sum(float(value) ** 2 for value in velocity[:3]) ** 0.5
-        # 加速门限取指令速度的 95%：仿真自驾驶对 240 m/s 指令通常稳定在 228-232，
-        # 卡 230 整数线会把已实际进入攻击速度的机判成"加速超时"（2026-12-06 228.9 判超时）。
-        acceleration_floor_mps = doctrine.AR_ATTACK_TRANSITION_SPEED_MPS * 0.95
-        if current_speed < acceleration_floor_mps:
-            if not self.acceleration_sent:
-                self.acceleration_sent = True
+        # 加速门限取指令速度的 87.5%（210）：仿真自驾驶对 240 指令的稳定值随高度/
+        # 转弯在 226-232 间浮动，且实测加速率 ~0.33 m/s²。旧 228 硬门限 + 30 墙秒
+        # 窗口在 4x 调试倍率下数学上不可达（180→228 需 ~145 仿真秒 = 36 墙秒，
+        # 2026-12-07 五机全部以 226.3 m/s 判"加速超时"，无一进入终端段）。
+        # 210 仍显著高于编队速度 180，足以支撑终端俯冲。
+        acceleration_floor_mps = doctrine.AR_ATTACK_TRANSITION_SPEED_MPS * 0.875
+        if current_speed < acceleration_floor_mps and not self.speed_gate_passed:
+            if self.accel_started_wall is None:
+                self.accel_started_wall = time.time()
+            if time.time() - self.last_aim_wall > self.ACCEL_REISSUE_S:
                 self.last_aim_wall = time.time()
-                ack = self.ctx.adapter.fly_to_marked(self.ctx.robot_id, self.target,
-                                                    speed_mps=doctrine.AR_ATTACK_TRANSITION_SPEED_MPS,
-                                                    owner=self.ctx.skill_name)
-                if ack.get("status") != "ACCEPTED":
-                    return self.ctx.fail(self, f"终端加速航路未被接受：{ack.get('status')} {ack.get('reason')}")
-                self.ctx.say(f"{self.ctx.robot_id} 从编队速度受控加速至 240 m/s，再进入终端撞击路线。")
-            if self.elapsed() > 30.0:
-                return self.ctx.fail(self, f"终端加速超时，当前速度 {current_speed:.1f} m/s")
-            return Status.RUNNING
+                failure = self._command_attack_speed()
+                if failure is not None:
+                    return failure
+                if not self.acceleration_sent:
+                    self.acceleration_sent = True
+                    self.ctx.say(f"{self.ctx.robot_id} 从编队速度受控加速至 240 m/s，再进入终端撞击路线。")
+            if time.time() - self.accel_started_wall > flight_wall_timeout(self.ACCEL_SIM_BUDGET_S):
+                if range_km > doctrine.AR_ATTACK_TRANSITION_RADIUS_KM:
+                    return self.ctx.fail(self, f"终端加速超时，当前速度 {current_speed:.1f} m/s")
+                # 已进入攻击转换半径：带当前速度就近转入终端段（俯冲继续加速），
+                # 不再让速度门阻塞撞击。
+                self.speed_gate_passed = True
+                self.ctx.say(f"{self.ctx.robot_id} 加速未达门限但已进入 {self.target} 转换半径，直接进入终端段。")
+            else:
+                return Status.RUNNING
         if not self.route_sent:
             self.route_sent = True
             ack = self.ctx.adapter.fly_to_marked(self.ctx.robot_id, self.target,
                                                  owner=self.ctx.skill_name)
             self.last_aim_wall = time.time()
             if ack.get("status") != "ACCEPTED":
-                return self.ctx.fail(self, f"终端航路未被接受：{ack.get('status')} {ack.get('reason')}")
+                ack = self.ctx.adapter.fly_to(self.ctx.robot_id, self.lat, self.lon,
+                                              self.ctx.alt_m, doctrine.AR_ATTACK_TRANSITION_SPEED_MPS,
+                                              label=f"终端直飞-{self.target}", owner=self.ctx.skill_name)
+                if ack.get("status") == "REJECTED":
+                    return self.ctx.fail(self, f"终端航路未被接受：{ack.get('reason')}")
         if self.elapsed() > self.timeout_s:
             return self.ctx.fail(self, f"抵近 {self.target} 超时，剩余 {range_km:.2f} km")
         return Status.RUNNING
@@ -558,7 +603,7 @@ class Fire(SeadNode):
         if not ctx.mission.strike_permitted():
             return ctx.fail(self, "清场许可已撤回，取消发射")
         if not doctrine.target_allowed(ctx.kind, self.target):
-            return ctx.fail(self, f"{self.target} 不属于重型战斗机可攻击的残余 SAM/指挥所")
+            return ctx.fail(self, f"{self.target} 不属于本机型可打击的目标集合")
         if self.sent_wall is None:
             self.event_index = ctx.adapter.world().event_count()
             ack = ctx.adapter.call_script(ctx.robot_id, "AwFire", self.target)
@@ -570,6 +615,8 @@ class Fire(SeadNode):
             if (event.get("kind") == "weapon_event" and event.get("event_type") == "FIRED"
                     and event.get("firing_platform_name") == ctx.platform
                     and event.get("target_platform_name") == self.target):
+                # 开火登记进黑板：BDA 待判窗口以仿真时间为基准，态势页据此显示"打击中"。
+                ctx.mission.record_shot(self.target, ctx.robot_id, ctx.sim_time())
                 ctx.say(f"{ctx.robot_id}（{ctx.platform}）已对 {self.target} 发射滑翔弹。")
                 return ctx.done(self, f"对 {self.target} 发射 1 枚滑翔弹")
         if time.time() - self.sent_wall > 5.0:
@@ -633,6 +680,15 @@ class Impact(SeadNode):
             if (ctx.mission.target_destroyed(self.target) or world.was_removed(self.target)
                     or world.was_killed(self.target)):
                 return ctx.fail(self, f"{self.target} 已在撞击前被确认摧毁")
+            if (ctx.mission.claims.get(self.target) != ctx.robot_id
+                    and ctx.mission.paired.get(ctx.robot_id) == self.target):
+                # 跟进机晋升（2026-12-08）：登记认领者已不在位（认领被释放，或认领者
+                # 战损/消耗）时，跟到跟前的本机接管认领完成撞击；认领者健康在飞时仍
+                # 让位（所有者优先生效，本机由 FlyToMarked 的"友机撞击在飞"提前退出）。
+                owner = ctx.mission.claims.get(self.target)
+                if owner is None or not ctx.adapter.alive(owner):
+                    if ctx.mission.promote_follow_claim(self.target, ctx.robot_id):
+                        ctx.say(f"{ctx.robot_id} 认领友机已不在位，跟进晋升接管 {self.target} 撞击。")
             if not ctx.mission.try_begin_arm_impact(self.target, ctx.robot_id):
                 return ctx.fail(self, f"{self.target} 未通过雷达类型、ISR 标记或撞击所有权复核")
             ack = ctx.adapter.call_script(ctx.robot_id, "AwImpact", self.target)

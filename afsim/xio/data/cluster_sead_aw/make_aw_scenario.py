@@ -55,7 +55,7 @@ BLUE = r'''# ============================== 蓝方平台（AeroWeaver 外部受�
 # AeroWeaver 机器人编号映射：UAV_1=ISR，UAV_2..6=ARM1..5，UAV_7..8=TRK1..2。
 
 # --- 侦察无人机（1）：低 RCS + P6DOF + 90km 几何传感器（态势感知来源）---
-platform_type SEAD_ISR WSF_PLATFORM
+platform_type DEAD_ISR WSF_PLATFORM
    side blue
    spatial_domain air
    radar_signature AEI_ISR_LO
@@ -91,7 +91,7 @@ platform_type SEAD_ISR WSF_PLATFORM
    end_script
 end_platform_type
 
-platform B_ISR1 SEAD_ISR
+platform B_ISR1 DEAD_ISR
    icon Global_Hawk
    route
       position 24:20:00.000n 120:55:00.000e altitude 10000 m speed 200 m/s
@@ -101,7 +101,7 @@ platform B_ISR1 SEAD_ISR
 end_platform
 
 # --- 反辐射无人机（5）：P6DOF，撞击动作由外部触发 ---
-platform_type SEAD_ARM_DRONE WSF_PLATFORM
+platform_type DEAD_ARM_DRONE WSF_PLATFORM
    side blue
    spatial_domain air
    radar_signature AEI_SMALL_AIR
@@ -131,7 +131,7 @@ platform_type SEAD_ARM_DRONE WSF_PLATFORM
    end_script
 end_platform_type
 
-platform B_AR-UAV1 SEAD_ARM_DRONE
+platform B_AR-UAV1 DEAD_ARM_DRONE
    icon ucav
    route
       position 24:21:10.000n 120:56:00.000e altitude 3500 m speed 180 m/s
@@ -140,7 +140,7 @@ platform B_AR-UAV1 SEAD_ARM_DRONE
    end_route
 end_platform
 
-platform B_AR-UAV2 SEAD_ARM_DRONE
+platform B_AR-UAV2 DEAD_ARM_DRONE
    icon ucav
    route
       position 24:20:30.000n 120:56:00.000e altitude 3500 m speed 180 m/s
@@ -149,7 +149,7 @@ platform B_AR-UAV2 SEAD_ARM_DRONE
    end_route
 end_platform
 
-platform B_AR-UAV3 SEAD_ARM_DRONE
+platform B_AR-UAV3 DEAD_ARM_DRONE
    icon ucav
    route
       position 24:19:50.000n 120:56:00.000e altitude 3500 m speed 180 m/s
@@ -158,7 +158,7 @@ platform B_AR-UAV3 SEAD_ARM_DRONE
    end_route
 end_platform
 
-platform B_AR-UAV4 SEAD_ARM_DRONE
+platform B_AR-UAV4 DEAD_ARM_DRONE
    icon ucav
    route
       position 24:20:10.000n 121:00:00.000e altitude 3500 m speed 180 m/s
@@ -167,7 +167,7 @@ platform B_AR-UAV4 SEAD_ARM_DRONE
    end_route
 end_platform
 
-platform B_AR-UAV5 SEAD_ARM_DRONE
+platform B_AR-UAV5 DEAD_ARM_DRONE
    icon ucav
    route
       position 24:21:40.000n 121:00:00.000e altitude 3500 m speed 180 m/s
@@ -177,7 +177,7 @@ platform B_AR-UAV5 SEAD_ARM_DRONE
 end_platform
 
 # --- 炸弹卡车（2）：P6DOF + 8 枚滑翔弹，发射动作由外部触发 ---
-platform_type SEAD_STRIKER WSF_PLATFORM
+platform_type DEAD_STRIKER WSF_PLATFORM
    side blue
    spatial_domain air
    indestructible
@@ -188,7 +188,7 @@ platform_type SEAD_STRIKER WSF_PLATFORM
       follow_vertical_track
    end_mover
    add weapon agm WSF_EXPLICIT_WEAPON
-      launched_platform_type SEAD_AGM
+      launched_platform_type DEAD_AGM
       quantity 8
       launch_computer WSF_LAUNCH_COMPUTER
          commanded_loft_angle 10 deg
@@ -247,7 +247,7 @@ platform_type SEAD_STRIKER WSF_PLATFORM
    end_script
 end_platform_type
 
-platform B_TRK1 SEAD_STRIKER
+platform B_TRK1 DEAD_STRIKER
    icon F-18E
    route
       position 24:22:00.000n 120:42:00.000e altitude 5000 m speed 180 m/s
@@ -256,7 +256,7 @@ platform B_TRK1 SEAD_STRIKER
    end_route
 end_platform
 
-platform B_TRK2 SEAD_STRIKER
+platform B_TRK2 DEAD_STRIKER
    icon F-18E
    route
       position 24:19:00.000n 120:42:00.000e altitude 5000 m speed 180 m/s
