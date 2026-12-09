@@ -323,8 +323,12 @@ class FlyTo(SeadNode):
         if position is None:
             return ctx.fail(self, "平台已损失")
         if ctx.skill_name == "sead_aru_standby" and ctx.mission.any_marked_radar():
-            ctx.speed_mps = doctrine.ROSTER[ctx.robot_id]["speed_mps"]
-            return ctx.done(self, "ISR 已标记存活雷达目标，集群结束集结转入打击段")
+            # 预案机例外（2026-12-09）：自己的预案目标未标记时不提前脱离集结飞行——
+            # 保持前往编队待命航线，到编队后由 WaveStationKeep 按预案逐目标放行。
+            seed = ctx.mission.seed_target(ctx.robot_id)
+            if seed is None or ctx.mission.is_marked(seed):
+                ctx.speed_mps = doctrine.ROSTER[ctx.robot_id]["speed_mps"]
+                return ctx.done(self, "ISR 已标记存活雷达目标，集群结束集结转入打击段")
         if ctx.skill_name == "sead_aru_standby":
             ctx.speed_mps = doctrine.ar_formation_speed(ctx.robot_id, position)
         range_km = doctrine.distance_km(position["lat_deg"], position["lon_deg"], self.lat, self.lon)
@@ -734,18 +738,47 @@ def build_isr_patrol(ctx: SeadContext, points=None) -> Behaviour:
     ])
 
 class WaveStationKeep(SeadNode):
-    """Shared east-west holding leg with fixed wingman offsets, until the group is released."""
+    """Shared east-west holding leg with fixed wingman offsets, until the group is released.
+
+    放行语义（2026-12-09 预案式初始认领，指挥官确认门升级 (b) 案）：
+    - 预案机（seed_preplan 登记）：自己的预案目标被 ISR 标记才脱离编队进入打击段；
+      预案目标被友机摧毁 → 撤销预案转动态段；预案目标超时未标记且其他雷达已有标记
+      → 撤销预案转动态认领/跟进（ROE 不变：未标记目标不可接近，回退只在传感链路
+      已被证明工作时发生）。
+    - 未预案机沿用集群门：任一存活雷达被标记即放行（动态认领/跟进路径不变）。
+    """
 
     def __init__(self, ctx: SeadContext) -> None:
         super().__init__(ctx, "反辐射集群编队待命")
         self.cycler: LegCycler | None = None
+        self.seed_timeout_s = flight_wall_timeout(doctrine.AR_SEED_MARK_TIMEOUT_SIM_S)
 
     def on_enter(self) -> None:
         ctx = self.ctx
         self.cycler = None
-        if ctx.mission.any_marked_radar():
-            return  # ISR already marked a radar: skip straight to the strike segment
+        if self._release_reason() is not None:
+            return  # already releasable: skip straight to the strike segment
         self.cycler = LegCycler(ctx, doctrine.ar_wave_holding(ctx.robot_id), label=self.name)
+
+    def _release_reason(self) -> str | None:
+        """放行条件满足时返回放行文案（同时完成预案撤销等副作用），否则 None。"""
+        ctx = self.ctx
+        seed = ctx.mission.seed_target(ctx.robot_id)
+        if seed is None:
+            if ctx.mission.any_marked_radar():
+                return "ISR 已标记存活雷达目标，集群脱离编队进入打击段"
+            return None
+        if ctx.mission.target_destroyed(seed):
+            ctx.mission.seed_fallback(ctx.robot_id)
+            return f"预案目标 {seed} 已被友机摧毁，转动态认领其余存活雷达目标"
+        if ctx.mission.is_marked(seed):
+            return f"预案目标 {seed} 已被 ISR 标记，本机脱离编队进入打击段"
+        if (ctx.mission.any_other_marked_radar(seed)
+                and self.entered_wall is not None
+                and time.time() - self.entered_wall > self.seed_timeout_s):
+            ctx.mission.seed_fallback(ctx.robot_id)
+            return f"预案目标 {seed} 超时未标记（其他雷达已有标记），转动态认领/跟进"
+        return None
 
     def update(self) -> Status:
         ctx = self.ctx
@@ -753,11 +786,12 @@ class WaveStationKeep(SeadNode):
             return Status.FAILURE
         if ctx.mission.all_destroyed():
             return ctx.done(self, "任务已完成，结束编队待命")
-        if ctx.mission.any_marked_radar():
+        release = self._release_reason()
+        if release is not None:
             if ctx.position() is None:
                 return ctx.fail(self, "平台已损失")
             ctx.speed_mps = doctrine.ROSTER[ctx.robot_id]["speed_mps"]
-            return ctx.done(self, "ISR 已标记存活雷达目标，集群脱离编队进入打击段")
+            return ctx.done(self, release)
         return self.cycler.step() if self.cycler is not None else Status.FAILURE
 
 

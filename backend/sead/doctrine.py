@@ -159,6 +159,30 @@ RADAR_TARGET_PRIORITY = [node for node in NODE_PRIORITY if NODES[node]["has_rada
 # 扩权）。顺序沿用 NODE_PRIORITY：先打仍在射击的 SAM 阵地，再火控雷达、指挥所、
 # 监视雷达。
 STRIKER_TARGET_PRIORITY = list(NODE_PRIORITY)
+# 预案式初始认领（2026-12-09）：预案目标迟迟未被 ISR 标记时的等待上限（仿真秒）。
+# 条件回退：仅当"其他雷达已有标记"（证明传感链路在工作）且超时才撤销预案转动态
+# 认领/跟进——ROE 是"接近以真实标记为前提"，什么都没标记时回退毫无意义。
+AR_SEED_MARK_TIMEOUT_SIM_S = 600.0
+
+
+def preplan_pairing() -> dict[str, str | None]:
+    """预案式初始配对（确定性，零 LLM，2026-12-09 指挥官确认门升级）。
+
+    AR 集群按 RADAR_TARGET_PRIORITY 顺次领受初始目标，末机（若有）补位跟进；
+    重型战斗机首机领受 AR 不可打击的最高优先节点（R_C01 指挥所），其余机动清剿。
+    配对在确认卡〔目标预案〕展示，确认后作为开局认领簿种子真实生效；执行期动态
+    认领机制原样保留为偏离修正层（目标被毁/未标记超时/跟进晋升）。集群成员均在
+    同一集结点编队，个体几何差异由集结点消解，故按打击优先序配对即可解释、可复算。
+    """
+    plan: dict[str, str | None] = {}
+    arm = [rid for rid in ROBOT_IDS if ROSTER[rid]["kind"] == "arm"]
+    for index, robot in enumerate(arm):
+        plan[robot] = RADAR_TARGET_PRIORITY[index] if index < len(RADAR_TARGET_PRIORITY) else None
+    ar_locked = [node for node in STRIKER_TARGET_PRIORITY if not NODES[node]["has_radar"]]
+    strikers = [rid for rid in ROBOT_IDS if ROSTER[rid]["kind"] == "striker"]
+    for index, robot in enumerate(strikers):
+        plan[robot] = ar_locked[index] if index < len(ar_locked) else None
+    return plan
 # Every platform the bridge maps: the blue fleet and the red nodes.
 MAPPED_PLATFORMS = [spec["platform"] for spec in ROSTER.values()] + sorted(NODES)
 

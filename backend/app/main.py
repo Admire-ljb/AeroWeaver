@@ -89,6 +89,11 @@ from skills.online_skill_bootstrap import router as composite_router
 for _router in (trajectory_router, mock_router, composite_router):
     fast_app.include_router(_router)
 
+# ── 指挥侧 MCP Server（四类工具组，见 app/mcp_server.py；AEROWEAVER_MCP=0 可关）──
+if os.getenv("AEROWEAVER_MCP", "1").strip().lower() not in ("0", "false", "off"):
+    from app.mcp_server import create_mcp_app
+    fast_app.mount("/mcp", create_mcp_app(), name="mcp")
+
 # 巡检报告静态目录（_generate_patrol_report 落盘 + 前端 report_url=/reports/...；
 # vite 已代理 /reports → 5001，此挂载修复历史断链）
 _reports_dir = os.path.join(_BACKEND_DIR, "ui", "dist", "reports")
@@ -150,6 +155,16 @@ async def _on_startup():
     server_port = os.getenv("AEROWEAVER_PORT", "5001")
     logger.info(f"AeroWeaver API 后端启动中: http://127.0.0.1:{server_port}")
     logger.info(f"AeroWeaver API 就绪: http://127.0.0.1:{server_port} (FastAPI + uvicorn)")
+    # MCP 会话管理器：外层 socketio.ASGIApp 带 on_startup/on_shutdown 时不会向挂载的
+    # 子应用转发 lifespan（engineio asgi.py），FastMCP streamable 子应用自带的 lifespan
+    # 因此不会运行——由外层回调手动起停（app/mcp_server.py）。
+    if _mcp_enabled():
+        from app.mcp_server import start_session_manager
+        await start_session_manager()
+
+
+def _mcp_enabled() -> bool:
+    return os.getenv("AEROWEAVER_MCP", "1").strip().lower() not in ("0", "false", "off")
 
 
 async def _on_shutdown():
@@ -157,6 +172,9 @@ async def _on_shutdown():
 
     broadcaster.stop()
     telemetry.stop_telemetry_sync()
+    if _mcp_enabled():
+        from app.mcp_server import stop_session_manager
+        await stop_session_manager()
     from llm_client import close_async_client
 
     await close_async_client()

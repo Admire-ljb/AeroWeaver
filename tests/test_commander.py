@@ -55,7 +55,7 @@ def test_commander_fills_missing_assignments_for_every_active_uav():
     assert result["movement_budget_m"] == 15.0
     assert len(result["initialization"]) == 3
     assert len({tuple(item["position"]) for item in result["initialization"]}) == 3
-    assert all("movement budget: 15.0 m" in item["task"] for item in result["assignments"])
+    assert all("机动预算：15.0 m" in item["task"] for item in result["assignments"])
     assert "no authority to control a UAV" in client.messages[0]["content"]
     assert "UAV agents choose their own actions" in client.messages[0]["content"]
     assert [item["id"] for item in result["termination_conditions"]] == ["coverage", "consensus"]
@@ -153,7 +153,7 @@ def test_commander_preserves_structured_task_area_as_hard_scenario_constraint():
         north, east, _down = item["position"]
         assert bounds["north_min"] <= north <= bounds["north_max"]
         assert bounds["east_min"] <= east <= bounds["east_max"]
-    assert all("Hard mission boundary" in item["task"] for item in result["assignments"])
+    assert all("任务硬边界" in item["task"] for item in result["assignments"])
 
 def test_commander_preserves_explicit_pursuit_initialization_pose():
     robots = {

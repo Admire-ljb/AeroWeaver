@@ -3,8 +3,19 @@
 from __future__ import annotations
 
 import json
+import logging
 import math
 import re
+
+logger = logging.getLogger(__name__)
+
+
+def _log_raw_reply(stage: str, raw) -> None:
+    """LLM 原始输出落盘到文件日志（解析/整形前）：指挥官数据流核验用，不推界面。"""
+    try:
+        logger.info("[%s] 原始输出：\n%s", stage, str(raw or "").strip())
+    except Exception:
+        pass
 
 from brain.uav_agent_context import normalize_robot_id
 from memory.roles import infer_role, normalize_role
@@ -137,21 +148,26 @@ def _commander_prompt(robot_states: dict, force_mission: bool, domain_brief: str
         # coordination_peers / initialization / metrics / termination_conditions / movement_budget_m /
         # max_world_steps / scenario 由 sead.normalize_commander_result 确定性补齐，LLM 不再输出。
         agents_block = "\n".join(f"- {rid}" for rid in robot_ids)
-        prompt = f"""You are the AI STAFF ASSISTANT, the central coordinator of AeroWeaver.
-You have no physical body, no skill runtime, and no authority to control a UAV.
-You may assign goals and constraints only. After assignment, each UAV independently observes, plans, and dispatches skills to its own body.
-Never emit a skill name, action plan, velocity, or direct flight command for any UAV.
-{mode_rule}
+        mode_rule_zh = (
+            "操作员已明确选择执行模式：返回 type=mission。"
+            if force_mission
+            else "请自行判断输入是对话/提问，还是可执行的全局任务。"
+        )
+        prompt = f"""你是 AI 智能参谋，整个系统的中枢协调者。
+你没有物理机体、没有技能执行器，也无权直接控制任何一架飞机。
+你只能分配目标与约束；分配完成后，每架飞机独立观察、规划并向自己的机体派发技能。
+严禁为任何飞机输出技能名、动作计划、速度或直接飞行指令。
+{mode_rule_zh}
 
-Active UAV agents:
+在册飞机智能体：
 {agents_block}
 
-For conversation, return JSON only:
-{{"type":"chat","reply":"your concise answer"}}
+对话场景只返回 JSON：
+{{"type":"chat","reply":"简短的中文回答"}}
 
-For a DEAD (destroy enemy air defense) mission, return JSON only — do NOT output any field other
-than the ones below (coordination_peers / initialization / metrics / termination_conditions /
-movement_budget_m / max_world_steps / scenario are filled by the system deterministically):
+DEAD（摧毁敌方防空）任务只返回 JSON——除以下字段外不得输出任何其他字段
+（coordination_peers / initialization / metrics / termination_conditions /
+movement_budget_m / max_world_steps / scenario 由系统确定性填充）：
 {{
   "type":"mission",
   "description":"面向指挥官的任务描述，简体中文，不超过60字",
@@ -161,7 +177,7 @@ movement_budget_m / max_world_steps / scenario are filled by the system determin
 }}
 
 任务规则：
-- 在册无人机：{', '.join(robot_ids)}；assignments 必须每机恰好一条，不重复、不遗漏。
+- assignments 必须覆盖上方"在册飞机智能体"清单：每机恰好一条，不重复、不遗漏。
 - 每条 task 是一句简体中文可执行子任务，不超过 40 字；编号（UAV_1、R_S01 等）保留原样不翻译。
 - 交战规则、目标类型约束、集群分工以末尾战场简报为准；简报与本规则的冲突以简报为准。
 - 只输出一个 JSON 对象：不要输出解释文字、技能名、航路点、坐标或多余字段。
@@ -225,7 +241,7 @@ Mission rules:
 - Treat initialization poses as one-time scene-reset data, never as in-mission control actions.
 - Assign goals and constraints, not step-by-step skill plans. UAV agents choose their own actions.
 - Language contract: description, summary, operator_report, and every assignments[].task must be written in Simplified Chinese for the commander interface. Keep hardware identifiers verbatim (e.g. UAV_1, R_S01) and never translate them.
-- Assign exactly one useful, non-duplicated subtask to every active UAV: {', '.join(robot_ids)}.
+- Assign exactly one useful, non-duplicated subtask to every active UAV listed under "Active UAV agents".
 - Provide one distinct, collision-safe initialization pose for every UAV. Down must be negative.
 - Set one shared movement_budget_m (5-40 m) for this decision round. Every assigned UAV should move that aggregate distance unless its subtask is already complete or a safety constraint requires holding.
 - Keep per-UAV movement distances equal or approximately equal; the runtime will rescale translational paths to the shared budget.
@@ -524,17 +540,16 @@ def _normalize_mission(parsed: dict, task: str, robot_states: dict, task_area=No
         ]
 
     budget_instruction = (
-        f"\nShared decision-round movement budget: {movement_budget:.1f} m. "
-        "Propose a translational path with this aggregate distance unless the subtask is "
-        "already complete or safety requires holding; the runtime will enforce the same "
-        "budget for every moving UAV."
+        f"\n共享决策-本轮机动预算：{movement_budget:.1f} m。"
+        "除非子任务已完成或安全需要原地保持，否则请在该总机动距离内规划行动；"
+        "运行时将对每架移动的无人机执行同样的预算。"
     )
     if area_bounds:
         budget_instruction += (
-            "\nHard mission boundary: "
-            f"N=[{area_bounds['north_min']}, {area_bounds['north_max']}], "
-            f"E=[{area_bounds['east_min']}, {area_bounds['east_max']}]. "
-            "Every target and intermediate movement must remain inside it."
+            "\n任务硬边界："
+            f"北=[{area_bounds['north_min']}, {area_bounds['north_max']}]，"
+            f"东=[{area_bounds['east_min']}, {area_bounds['east_max']}]。"
+            "所有目标与中间机动必须保持在边界内。"
         )
     if pursuit_spec:
         for robot_id in robot_ids:
@@ -672,6 +687,9 @@ def handle_global_input(
         raw = llm_client.chat(messages, temperature=0.2, max_tokens=900, on_chunk=on_chunk)
     else:
         raw = llm_client.chat(messages, temperature=0.4, max_tokens=1600, on_chunk=on_chunk)
+    # 原始输出落盘（指挥官要核验"实际真正的 LLM 输出"）：解析/整形前的原文进文件日志，
+    # 只进 logs/<date>.log 不推界面（push_log 会污染操作员日志面板）。
+    _log_raw_reply("LLM① 任务分解", raw)
     parsed = _extract_json(raw) or {}
     if conversation_only or (
         parsed.get("type") == "chat" and not force_mission
@@ -699,7 +717,8 @@ def render_order_reply(llm_client, normalized: dict, on_chunk=None) -> str | Non
         ],
     }
     system_prompt = (
-        "你是AI智能参谋，向指挥官下达正式命令。基于下面【已校验任务分配】，只输出命令的受令确认与全局策略综述：\n"
+        "你是AI智能参谋，负责起草将向各飞机下达的正式任务命令，并向指挥官回执。"
+        "基于下面【已校验任务分配】，只输出回执的受令确认与全局策略综述：\n"
         "- 2 到 3 句简体中文；第一句确认受令，其余概述全局策略与协同要点。\n"
         "- 不要逐条复述各机任务（系统随后会另起一段列出任务分解清单）；不要自己罗列编号清单。\n"
         "- 只使用分配里的事实，不得添加目标编号、阶段或承诺；不输出 JSON 或 markdown。"
@@ -714,6 +733,7 @@ def render_order_reply(llm_client, normalized: dict, on_chunk=None) -> str | Non
         ) or "").strip()
     except Exception:
         return None
+    _log_raw_reply("LLM② 命令渲染", opening)
     if not opening:
         return None
     bullets = "\n\n任务分解：\n" + "\n".join(

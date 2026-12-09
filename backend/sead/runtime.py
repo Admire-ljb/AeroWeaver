@@ -72,7 +72,7 @@ def commander_brief(uav_states: dict) -> str:
         nodes.append(f"- {node} {spec['label']}，位置[km 北, km 东]={doctrine.to_display(spec['lat'], spec['lon'])[:2]}")
     return (
         "【DEAD 战场简报（领域约束，优先级高于上面的通用任务规则）】\n"
-        "我方（蓝方）8 架固定翼无人机，全部已在空中；位置单位为公里，原点在红方节点簇中心。\n"
+        f"我方（蓝方）{len(doctrine.ROBOT_IDS)} 架固定翼无人机，全部已在空中；位置单位为公里，原点在红方节点簇中心。\n"
         + "\n".join(roster) + "\n"
         "敌方（红方）地面防空节点（任务目标：全部摧毁；S01/S02 含有机火控雷达）：\n"
         + "\n".join(nodes) + "\n"
@@ -86,14 +86,8 @@ def commander_brief(uav_states: dict) -> str:
         "清剿全部残余红方节点 R_S01/R_S02/R_F01/R_G01/R_C01（含未被反辐射机群摧毁的雷达载体），"
         "已被摧毁的目标自动跳过；\n"
         "5. 所有单位保持数据链畅通；\n"
-        "6. 以下字段由系统确定性填充，JSON 中不要输出：coordination_peers、initialization、metrics、"
-        "termination_conditions、movement_budget_m、max_world_steps、scenario。\n"
-        "任务分解要求：8 架无人机各一条不超过 40 字的简体中文子任务；反辐射集群成员（UAV_2~UAV_6）"
-        "的任务统一描述为随集群东进、在集结点编队并动态打击存活雷达目标，不要写死目标编号；"
-        "不得把 R_C01 分给 AR-UAV。operator_report 只简述任务阶段，最终分配清单由系统根据校验"
-        "结果生成。\n"
-        "语言要求：description/summary/operator_report 以及全部 assignments[].task 必须用简体中文"
-        "书写（面向指挥官的一句话可执行任务），平台与目标编号（UAV_1、R_S01 等）保留原样不翻译。"
+        "任务分解要求：反辐射集群成员（UAV_2~UAV_6）的任务统一描述为随集群东进、在集结点编队并"
+        "动态打击存活雷达目标，不要写死目标编号；不得把 R_C01 分给 AR-UAV。"
     )
 
 
@@ -139,6 +133,23 @@ def _operator_report(assignments: list[dict]) -> str:
     return "\n".join(lines)
 
 
+def _target_plan_text(plan: dict[str, str | None]) -> str:
+    """确认卡〔目标预案〕段：确定性拼接自 doctrine 配对与节点表（与执行同源，零 LLM）。
+
+    展示的是"确认时刻真实存在并将被执行的初始认领"——具体交战随执行动态修正，
+    修正过程由态势页交战连线实时投影（claimed/paired/striking/impacting）。"""
+    lines = ["〔目标预案（开局初始认领；执行期按标记与存活动态修正）〕"]
+    for robot, node in (plan or {}).items():
+        if node:
+            lines.append(f"• {robot} → {node}（{doctrine.NODES[node]['label']}）")
+        else:
+            kind = doctrine.ROSTER.get(robot, {}).get("kind")
+            lines.append(f"• {robot} → {'补位跟进（随集群共打）' if kind == 'arm' else '机动清剿（清场后按存活目标动态认领）'}")
+    lines.append("• 规则：预案目标经 ISR 标记后本机即进入打击段；超时未标记自动转动态认领/跟进；"
+                 "目标被友机摧毁或撞击未中自动改派存活目标")
+    return "\n".join(lines)
+
+
 def fallback_commander_result(message: str) -> dict:
     """Deterministic DEAD decomposition used when the staff LLM is unavailable/invalid."""
     assignments = []
@@ -155,6 +166,8 @@ def fallback_commander_result(message: str) -> dict:
         "description": str(message or "")[:300],
         "summary": "ISR 真实航迹标记；反辐射突击集群（5 机）东进编队后动态打击存活雷达载体；重型战斗机在人工清场后清剿全部残余红方单元（含漏网雷达载体）。",
         "operator_report": _operator_report(assignments),
+        "target_plan": doctrine.preplan_pairing(),
+        "target_plan_text": _target_plan_text(doctrine.preplan_pairing()),
         "assignments": assignments,
         "metrics": [{"key": "nodes_destroyed_pct", "label": "红方节点摧毁率", "unit": "%",
                      "target": 100, "measurement": "completion_pct"}],
@@ -198,11 +211,14 @@ def normalize_commander_result(result: dict, message: str) -> dict:
             "coordination_peers": [other for other in doctrine.ROBOT_IDS if other != robot_id],
         })
     fallback = fallback_commander_result(message)
+    target_plan = doctrine.preplan_pairing()
     return {
         "type": "mission",
         "description": str(result.get("description") or message)[:300],
         "summary": fallback["summary"],
         "operator_report": _operator_report(assignments),
+        "target_plan": target_plan,
+        "target_plan_text": _target_plan_text(target_plan),
         "assignments": assignments,
         "metrics": fallback["metrics"],
         "termination_conditions": fallback["termination_conditions"],
@@ -399,7 +415,16 @@ def _commander_plan(hooks: dict, message: str, conversational: bool, sid: str = 
     if not rendered:
         _stream_mark({"stage": "reply", "delta": fallback_reply, "done": False})
         rendered = fallback_reply
-    normalized["operator_report"] = rendered + f"\n\n〔任务分解来源：{'参谋LLM' if source == 'llm' else '确定性回退（LLM 输出不可用）'}〕"
+    # 〔目标预案〕段（确定性拼接，与执行同源）：确认卡/命令文书向指挥官展示的
+    # 是确认时刻真实存在、确认后将作为开局认领簿生效的初始配对。
+    plan_text = normalized.get("target_plan_text")
+    if not plan_text:
+        normalized["target_plan"] = doctrine.preplan_pairing()
+        plan_text = _target_plan_text(normalized["target_plan"])
+        normalized["target_plan_text"] = plan_text
+    normalized["operator_report"] = (rendered
+                                     + (f"\n\n{plan_text}" if plan_text else "")
+                                     + f"\n\n〔任务分解来源：{'参谋LLM' if source == 'llm' else '确定性回退（LLM 输出不可用）'}〕")
     normalized["source"] = source
     state.push_log("info",
                    f"DEAD 任务分解完成（来源：{source}）——参谋规划耗时：任务分配 {plan_seconds:.1f}s、"
@@ -443,6 +468,16 @@ def _start_mission(hooks: dict, result: dict, *, message: str, display_message: 
             if kind == "striker":
                 # 集群战法：AR 目标由执行段动态认领，仅 striker 保留 LLM 偏好目标。
                 sead.set_preferred(robot_id, node)
+        # 预案式初始认领（2026-12-09）：确认卡〔目标预案〕在开局落进认领簿——AR 机
+        # 独占认领预案目标、战斗机登记首打偏好；开机即死（无法到场）的飞机跳过，
+        # 其预案目标保持无主可动态认领。执行期动态认领/改派机制原样保留为修正层。
+        plan = result.get("target_plan") or doctrine.preplan_pairing()
+        applied = sead.seed_preplan({
+            robot_id: node for robot_id, node in plan.items() if adapter.alive(robot_id)
+        })
+        if applied:
+            sead.log("目标预案生效（开局初始认领）：" + "、".join(
+                f"{robot}→{node}" for robot, node in sorted(applied.items())), kind="order")
         sead.log("任务开始：" + str(result.get("description") or display_message), kind="mission")
     except Exception as exc:
         logger.exception("SEAD blackboard preparation failed")
@@ -570,6 +605,23 @@ def _idle_hold(hooks: dict) -> None:
                 logger.exception("idle hold cycler failed for %s", robot_id)
                 cyclers.pop(robot_id, None)
         time.sleep(0.5)
+
+
+def pending_plan_snapshot() -> dict | None:
+    """待确认槽只读快照（指挥侧 MCP 工具用）；无待确认方案时返回 None。
+
+    只暴露指挥官关心的字段（战报文本/任务描述/原始指令），不透出内部字段。"""
+    with _PENDING_LOCK:
+        pending = _PENDING_PLAN
+        if not pending:
+            return None
+        result = pending.get("result") or {}
+        return {
+            "operator_report": str(result.get("operator_report") or ""),
+            "description": str(result.get("description") or ""),
+            "message": str(pending.get("message") or ""),
+            "target_plan": result.get("target_plan") or {},
+        }
 
 
 def confirm_pending_plan(hooks: dict, *, approved: bool, sid: str = "") -> None:

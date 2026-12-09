@@ -1799,6 +1799,21 @@ def _execute_plan_from_chat(task, steps, sid, robot_id=None, reply_to="Operator"
 
                 if replan_result["type"] == "plan" and replan_result["plan"]:
                     steps = replan_result["plan"]
+                    # 重规划输出同样必须过计划校验（2026-12-08 补严）："LLM 输出一律过校验"
+                    # 从此无例外——非法技能/目标在此剔除；剔除后为空按失败处理，不留
+                    # 未校验步骤进入执行。
+                    try:
+                        from adapters.adapter_manager import get_adapter
+                        from sead.runtime import validate_plan
+                        sead_mission = getattr(get_adapter(), "mission", None)
+                        if sead_mission is not None:
+                            steps = validate_plan(robot_id, steps, sead_mission) or []
+                            if not steps:
+                                state.push_log("warn", f"重规划步骤未通过计划校验（{robot_id}），按失败处理")
+                                break
+                    except Exception:
+                        state.push_log("warn", f"重规划校验异常（{robot_id}），按失败处理（fail-closed）")
+                        break
                     if reply_to == "COMMANDER" and mission_id:
                         current = world_state.get("robots", {}).get(robot_id, {}).get("position", [0, 0, -5])
                         movement_budget = state.mission_progress.movement_budget(mission_id)

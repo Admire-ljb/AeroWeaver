@@ -69,6 +69,8 @@ class SeadMission:
             self.cancel = threading.Event()
             self.hold_stop = threading.Event()   # stops the post-mission holding patterns
             self.arm_targets: dict[str, str] = {}
+            self.seeded: dict[str, str] = {}          # 预案初始认领（robot→node，2026-12-09）
+            self.seed_fallbacks: dict[str, str] = {}   # 预案超时回退登记（robot→node，未标记前不再领回）
             self.claims: dict[str, str] = {}
             # 认领按机种分表：R_S01/R_S02 既是 AR 的撞击目标也是重型战斗机的打击目标，
             # 两类打击互补并行（撞雷达 + 投弹），互不阻塞对方的认领（2026-12-06 清场
@@ -146,6 +148,8 @@ class SeadMission:
             self.claims.clear()
             self.striker_claims.clear()
             self.paired.clear()
+            self.seeded.clear()
+            self.seed_fallbacks.clear()
             if changed:
                 self._log("order", "指挥官下达返航指令：全体存活飞机返回出生空域待命")
             return changed
@@ -293,7 +297,15 @@ class SeadMission:
                     # 的上一认领而非指挥官硬指派，目标已毁即作废，继续按优先序认领其余存活
                     # 雷达——否则本机永久领不到目标（战斗机清场扩权后会与 AR 共打同一雷达）。
             alive = [node for node in priority if self.node_alive.get(node, False)]
-            candidates = [node for node in alive if claim_map.get(node) in (None, robot)]
+            # 预案超时回退的目标：未标记前本机不再重复领回（ROE 以标记为前提，认了也只能
+            # 滞留等待）；一旦被标记仍可领回。其余机器不受影响，可正常认领该目标。
+            abandoned = self.seed_fallbacks.get(robot)
+            candidates = [node for node in alive
+                          if claim_map.get(node) in (None, robot)
+                          and not (abandoned == node and not self.is_marked(node))]
+            # 已探测目标优先（稳定排序：同组内保持优先序）——认领未标记目标只会让
+            # 打击树在 TargetMarked 上滞留，marked-first 让回退机立即加入真实打击。
+            candidates.sort(key=lambda node: 0 if self.is_marked(node) else 1)
             return candidates[0] if candidates else None
 
     def claim_next(self, robot: str) -> str | None:
@@ -324,13 +336,17 @@ class SeadMission:
                      if self.node_alive.get(node, False)]
             if not alive:
                 return None
-            if any(self.claims.get(node) in (None, robot) for node in alive):
-                return None          # 还有独占可领的目标：走正常认领，不配对
+            if self.claimable(robot) is not None:
+                return None          # 本机还有可独占认领的目标：走正常认领，不配对
+                # （按本机视角判断而非全局：预案回退释放的目标对回退机不可领，应允许跟进）
             owners: dict[str, int] = {}
             for other, node in self.arm_targets.items():
                 if other != robot and node in alive and self.node_alive.get(node, False):
                     owners[node] = owners.get(node, 0) + 1
-            best = min(alive, key=lambda node: (owners.get(node, 0),
+            # 已标记目标优先跟进：跟到友机真实打击的目标上才能立即进入打击段；
+            # 未标记目标只会让跟进机在 TargetMarked 上滞留（预案回退同理）。
+            best = min(alive, key=lambda node: (0 if self.is_marked(node) else 1,
+                                                owners.get(node, 0),
                                                 doctrine.RADAR_TARGET_PRIORITY.index(node)))
             self.paired[robot] = best
             self.arm_targets[robot] = best
@@ -369,6 +385,56 @@ class SeadMission:
     def arm_target(self, robot: str) -> str:
         with self._lock:
             return self.arm_targets.get(robot) or ""
+
+    # ---- preplanned engagement (预案式初始认领，2026-12-09) ---------------------------
+    def seed_preplan(self, plan: dict[str, str | None]) -> dict[str, str]:
+        """把确认卡〔目标预案〕落进认领簿：AR 机独占认领预案目标（claims + arm_targets），
+        战斗机登记清场后首打偏好（preferred）。非法机型/目标/已毁节点跳过；
+        存活校验由调用方完成（黑板不持有适配器）。返回实际生效的 {robot: node}。
+        执行期动态认领机制不废除：seed 只是认领簿的初始状态，改派/晋升/回退照常工作。
+        """
+        applied: dict[str, str] = {}
+        with self._lock:
+            for robot, node in (plan or {}).items():
+                kind = doctrine.ROSTER.get(robot, {}).get("kind")
+                if kind not in ("arm", "striker") or not node:
+                    continue
+                if not doctrine.target_allowed(kind, node) or not self.node_alive.get(node, False):
+                    continue
+                if kind == "arm":
+                    self.claims[node] = robot
+                    self.arm_targets[robot] = node
+                else:
+                    self.preferred[robot] = node
+                self.seeded[robot] = node
+                applied[robot] = node
+                self._log("order", f"〔目标预案〕{robot} 初始认领 {node}"
+                                   f"（{doctrine.NODES[node]['label']}）")
+        return applied
+
+    def seed_target(self, robot: str) -> str | None:
+        with self._lock:
+            return self.seeded.get(robot)
+
+    def seed_fallback(self, robot: str) -> None:
+        """预案目标迟迟未被 ISR 标记（WaveStationKeep 超时）：撤销本机预案认领，转入
+        动态认领/跟进；未标记前本机不再重复领回该目标（被标记后重新可领）。"""
+        with self._lock:
+            node = self.seeded.pop(robot, None)
+            if node is None:
+                return
+            if self.claims.get(node) == robot and self.arm_impact.get(node) != robot:
+                del self.claims[node]
+            if self.arm_targets.get(robot) == node:
+                del self.arm_targets[robot]
+            self.seed_fallbacks[robot] = node
+            self._log("info", f"{robot} 预案目标 {node} 超时未标记，撤销预案认领转入动态认领/跟进")
+
+    def any_other_marked_radar(self, node: str) -> bool:
+        """除 node 外是否还有已标记的存活雷达（预案超时回退的条件门）。"""
+        with self._lock:
+            return any(self.is_marked(other) for other in doctrine.RADAR_TARGET_PRIORITY
+                       if other != node)
 
     # ---- AR-UAV strike-group release and terminal-impact ownership -------------------
     def any_marked_radar(self) -> bool:
@@ -439,6 +505,7 @@ class SeadMission:
                 "paired": dict(self.paired),
                 "arm_impact": dict(self.arm_impact),
                 "shots": {node: dict(entry) for node, entry in self.shots.items()},
+                "seeded": dict(self.seeded),
             }
 
     # ---- operator-facing bookkeeping ------------------------------------------------
@@ -469,6 +536,12 @@ class SeadMission:
         with self._lock:
             return dict(self._observation_evidence)
 
+    def events_tail(self, limit: int = 50, kind: str | None = None) -> list[dict]:
+        """事件流水尾部拷贝（指挥侧 MCP 工具用）；kind 可过滤（order/bda/sensor/info…）。"""
+        with self._lock:
+            items = self.events if kind is None else [e for e in self.events if e.get("kind") == kind]
+            return [dict(e) for e in items[-max(1, min(int(limit), 200)):]]
+
     def summary(self) -> dict:
         with self._lock:
             destroyed = [node for node in doctrine.NODE_PRIORITY if not self.node_alive.get(node, True)]
@@ -488,4 +561,6 @@ class SeadMission:
                 "node_destroyed_by": dict(self.node_destroyed_by),
                 "commander_source": self.commander_source,
                 "plan_source": dict(self.plan_source),
+                "preplan": dict(self.seeded),
+                "preplan_fallback": dict(self.seed_fallbacks),
             }
