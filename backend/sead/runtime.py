@@ -263,7 +263,9 @@ def normalize_commander_result(result: dict, message: str, live_robot_ids=None) 
         "metrics": fallback["metrics"],
         "termination_conditions": fallback["termination_conditions"],
         "initialization": [],
-        "movement_budget_m": 40.0,
+        # 预算值透传（2026-12-09）：mission_progress/③〔规划要求〕的预算必须与确认卡
+        # 全局行一致（都来自模型决策值），此前这里硬编码 40.0 造成两处口径脱节。
+        "movement_budget_m": float(result.get("movement_budget_m") or 40.0),
         "max_world_steps": 48,
         "scenario": {"type": "generic"},
         "task_area": None,
