@@ -1,8 +1,0 @@
-# FastAPI 迁移版后端依赖（backend/app/ 包；flask 相关依赖仅 legacy 参考实现需要）
-fastapi>=0.115
-uvicorn[standard]>=0.30
-python-socketio>=5.11
-python-engineio>=4.9
-# 行为树运行时（sead/behavior_tree.py）——曾在开发环境手动装、未入清单，
-# 2026-12-09 CI 全新环境 ModuleNotFoundError 修复（临时 venv 复现验证）
-py_trees>=2.5,<3
