@@ -133,6 +133,23 @@ def _operator_report(assignments: list[dict]) -> str:
     return "\n".join(lines)
 
 
+def _target_plan_text(plan: dict[str, str | None]) -> str:
+    """确认卡〔目标预案〕段：确定性拼接自 doctrine 配对与节点表（与执行同源，零 LLM）。
+
+    展示的是"确认时刻真实存在并将被执行的初始认领"——具体交战随执行动态修正，
+    修正过程由态势页交战连线实时投影（claimed/paired/striking/impacting）。"""
+    lines = ["〔目标预案（开局初始认领；执行期按标记与存活动态修正）〕"]
+    for robot, node in (plan or {}).items():
+        if node:
+            lines.append(f"• {robot} → {node}（{doctrine.NODES[node]['label']}）")
+        else:
+            kind = doctrine.ROSTER.get(robot, {}).get("kind")
+            lines.append(f"• {robot} → {'补位跟进（随集群共打）' if kind == 'arm' else '机动清剿（清场后按存活目标动态认领）'}")
+    lines.append("• 规则：预案目标经 ISR 标记后本机即进入打击段；超时未标记自动转动态认领/跟进；"
+                 "目标被友机摧毁或撞击未中自动改派存活目标")
+    return "\n".join(lines)
+
+
 def fallback_commander_result(message: str) -> dict:
     """Deterministic DEAD decomposition used when the staff LLM is unavailable/invalid."""
     assignments = []
@@ -149,6 +166,8 @@ def fallback_commander_result(message: str) -> dict:
         "description": str(message or "")[:300],
         "summary": "ISR 真实航迹标记；反辐射突击集群（5 机）东进编队后动态打击存活雷达载体；重型战斗机在人工清场后清剿全部残余红方单元（含漏网雷达载体）。",
         "operator_report": _operator_report(assignments),
+        "target_plan": doctrine.preplan_pairing(),
+        "target_plan_text": _target_plan_text(doctrine.preplan_pairing()),
         "assignments": assignments,
         "metrics": [{"key": "nodes_destroyed_pct", "label": "红方节点摧毁率", "unit": "%",
                      "target": 100, "measurement": "completion_pct"}],
@@ -192,11 +211,14 @@ def normalize_commander_result(result: dict, message: str) -> dict:
             "coordination_peers": [other for other in doctrine.ROBOT_IDS if other != robot_id],
         })
     fallback = fallback_commander_result(message)
+    target_plan = doctrine.preplan_pairing()
     return {
         "type": "mission",
         "description": str(result.get("description") or message)[:300],
         "summary": fallback["summary"],
         "operator_report": _operator_report(assignments),
+        "target_plan": target_plan,
+        "target_plan_text": _target_plan_text(target_plan),
         "assignments": assignments,
         "metrics": fallback["metrics"],
         "termination_conditions": fallback["termination_conditions"],
@@ -393,7 +415,16 @@ def _commander_plan(hooks: dict, message: str, conversational: bool, sid: str = 
     if not rendered:
         _stream_mark({"stage": "reply", "delta": fallback_reply, "done": False})
         rendered = fallback_reply
-    normalized["operator_report"] = rendered + f"\n\n〔任务分解来源：{'参谋LLM' if source == 'llm' else '确定性回退（LLM 输出不可用）'}〕"
+    # 〔目标预案〕段（确定性拼接，与执行同源）：确认卡/命令文书向指挥官展示的
+    # 是确认时刻真实存在、确认后将作为开局认领簿生效的初始配对。
+    plan_text = normalized.get("target_plan_text")
+    if not plan_text:
+        normalized["target_plan"] = doctrine.preplan_pairing()
+        plan_text = _target_plan_text(normalized["target_plan"])
+        normalized["target_plan_text"] = plan_text
+    normalized["operator_report"] = (rendered
+                                     + (f"\n\n{plan_text}" if plan_text else "")
+                                     + f"\n\n〔任务分解来源：{'参谋LLM' if source == 'llm' else '确定性回退（LLM 输出不可用）'}〕")
     normalized["source"] = source
     state.push_log("info",
                    f"DEAD 任务分解完成（来源：{source}）——参谋规划耗时：任务分配 {plan_seconds:.1f}s、"
@@ -437,6 +468,16 @@ def _start_mission(hooks: dict, result: dict, *, message: str, display_message: 
             if kind == "striker":
                 # 集群战法：AR 目标由执行段动态认领，仅 striker 保留 LLM 偏好目标。
                 sead.set_preferred(robot_id, node)
+        # 预案式初始认领（2026-12-09）：确认卡〔目标预案〕在开局落进认领簿——AR 机
+        # 独占认领预案目标、战斗机登记首打偏好；开机即死（无法到场）的飞机跳过，
+        # 其预案目标保持无主可动态认领。执行期动态认领/改派机制原样保留为修正层。
+        plan = result.get("target_plan") or doctrine.preplan_pairing()
+        applied = sead.seed_preplan({
+            robot_id: node for robot_id, node in plan.items() if adapter.alive(robot_id)
+        })
+        if applied:
+            sead.log("目标预案生效（开局初始认领）：" + "、".join(
+                f"{robot}→{node}" for robot, node in sorted(applied.items())), kind="order")
         sead.log("任务开始：" + str(result.get("description") or display_message), kind="mission")
     except Exception as exc:
         logger.exception("SEAD blackboard preparation failed")
@@ -579,6 +620,7 @@ def pending_plan_snapshot() -> dict | None:
             "operator_report": str(result.get("operator_report") or ""),
             "description": str(result.get("description") or ""),
             "message": str(pending.get("message") or ""),
+            "target_plan": result.get("target_plan") or {},
         }
 
 

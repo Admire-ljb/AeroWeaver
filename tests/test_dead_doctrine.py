@@ -536,5 +536,156 @@ class DeadDoctrineTests(unittest.TestCase):
         self.assertIn("禁止攻击指挥所", result.error_msg)
 
 
+    # ═══ 预案式初始认领（2026-12-09 指挥官确认门升级）═════════════════════════════
+
+    def test_preplan_pairing_shape(self):
+        # 确定性配对（零 LLM）：AR 集群按打击优先序顺次领受四雷达目标，末机补位；
+        # 战斗机首机领受 AR 不可打击的指挥所（R_C01），其余机动清剿；侦察机不参与。
+        plan = doctrine.preplan_pairing()
+        self.assertEqual([plan[robot] for robot in ("UAV_2", "UAV_3", "UAV_4", "UAV_5")],
+                         ["R_S01", "R_S02", "R_F01", "R_G01"])
+        self.assertIsNone(plan["UAV_6"])
+        self.assertEqual(plan["UAV_7"], "R_C01")
+        self.assertIsNone(plan["UAV_8"])
+        self.assertNotIn("UAV_1", plan)
+
+    def test_seed_preplan_reserves_claims_and_follower_pairs(self):
+        # 开局种子生效：AR 机独占认领预案目标（交战连线 t0 即可见 claimed 相位），
+        # 战斗机登记清场后首打偏好；未预案的第 5 架无独占可领 → 跟进组随队共打。
+        applied = self.mission.seed_preplan(doctrine.preplan_pairing())
+        self.assertEqual(applied["UAV_2"], "R_S01")
+        self.assertEqual(self.mission.claims, {"R_S01": "UAV_2", "R_S02": "UAV_3",
+                                               "R_F01": "UAV_4", "R_G01": "UAV_5"})
+        self.assertEqual(self.mission.arm_target("UAV_2"), "R_S01")
+        self.assertEqual(self.mission.preferred.get("UAV_7"), "R_C01")
+        self.assertEqual(self.mission.seed_target("UAV_2"), "R_S01")
+        self.assertEqual(self.mission.claim_next("UAV_2"), "R_S01")     # 种子认领原样返回
+        self.assertIsNone(self.mission.claim_next("UAV_6"))             # 全部被预案认领
+        self.assertEqual(self.mission.pair_follow_target("UAV_6"), "R_S01")  # 无标记 → 优先序首个
+        self.assertEqual(self.mission.engagement_snapshot()["seeded"]["UAV_2"], "R_S01")
+
+    def test_seed_preplan_skips_invalid_and_dead_targets(self):
+        # 非法组合跳过：机型不允许的目标（AR 打指挥所）、已毁节点、None 补位位。
+        self.mission.mark_destroyed("R_S01", by="UAV_7", sim_time=10.0)
+        applied = self.mission.seed_preplan({
+            "UAV_2": "R_C01",     # AR 不可打指挥所 → 跳过
+            "UAV_3": "R_S01",     # 已毁 → 跳过
+            "UAV_4": None,        # 补位位 → 跳过
+            "UAV_7": "R_C01",     # 战斗机合法 → 生效
+            "UAV_9": "R_S02",     # 非在册机型 → 跳过
+        })
+        self.assertEqual(applied, {"UAV_7": "R_C01"})
+        self.assertEqual(self.mission.claims, {})
+        self.assertEqual(self.mission.preferred, {"UAV_7": "R_C01"})
+
+    def test_seed_fallback_releases_and_blocks_unmarked_reclaim(self):
+        # 预案超时回退：撤销认领、未标记前不再领回；目标一旦被标记仍可领回；
+        # 回退机在有已标记目标时改打/跟进已标记目标（marked-first）。
+        self.mission.seed_preplan(doctrine.preplan_pairing())
+        self.mission.mark_observed("R_G01", 24.3, 121.6, 100.0)   # 其他雷达已被标记
+        self.mission.seed_fallback("UAV_2")
+        self.assertNotIn("R_S01", self.mission.claims)
+        self.assertEqual(self.mission.arm_target("UAV_2"), "")
+        self.assertIsNone(self.mission.seed_target("UAV_2"))
+        self.assertEqual(self.mission.seed_fallbacks.get("UAV_2"), "R_S01")
+        self.assertIsNone(self.mission.claim_next("UAV_2"))       # R_S01 未标记被排除，其余被认领
+        self.assertEqual(self.mission.pair_follow_target("UAV_2"), "R_G01")  # marked-first 跟进
+        # 跟进承诺后本机受领即 R_G01（paired 例外：被友机独占认领也可打）
+        self.assertEqual(self.mission.claimable("UAV_2"), "R_G01")
+        # 迟到的标记解除放弃排除（排除仅对未标记目标生效）：新黑板单独验证
+        fresh = SeadMission()
+        fresh.reset("test-fallback-remark")
+        fresh.seed_preplan(doctrine.preplan_pairing())
+        fresh.seed_fallback("UAV_2")
+        fresh.mark_observed("R_S01", 24.31, 121.61, 120.0)
+        self.assertEqual(fresh.claimable("UAV_2"), "R_S01")
+
+    def test_claimable_prefers_marked_in_dynamic_branch(self):
+        # 动态认领 marked-first（ROE：接近以标记为前提）：优先序靠前但未标记的目标
+        # 不应挡住已被标记的目标——否则回退机/续接机会滞留在等标记的目标上。
+        self.mission.mark_observed("R_G01", 24.3, 121.6, 100.0)
+        self.mission.claim("R_S01", "UAV_3")     # 优先序首个被友机占走
+        # 无 marked-first 时会返回未标记的 R_S02；marked-first 后返回已标记的 R_G01
+        self.assertEqual(self.mission.claimable("UAV_2"), "R_G01")
+
+    def test_wave_station_keep_seed_gate(self):
+        # (b) 案逐目标放行：预案机等自己的目标被标记才脱离编队；未预案机沿用集群门；
+        # 超时未标记（其他雷达已有标记）→ 撤销预案转动态段。
+
+        class FakeAdapter:
+            def __init__(self, mission):
+                self.mission = mission
+
+            def world(self):
+                return SimpleNamespace(sim_time_s=100.0)
+
+            def unresponsive(self, robot_id):
+                return False
+
+            def alive(self, robot_id):
+                return True
+
+            def position_of(self, robot_id):
+                return {"lat_deg": 24.12, "lon_deg": 121.40, "alt_m": 6500.0,
+                        "heading_deg": 90.0, "velocity_ned_mps": [0.0, 0.0, 0.0]}
+
+            def fly_to(self, robot_id, lat, lon, alt, speed, label="", owner=""):
+                return {"status": "ACCEPTED"}
+
+        adapter = FakeAdapter(self.mission)
+        self.mission.seed_preplan(doctrine.preplan_pairing())
+
+        # 1) 预案机、预案目标未标记、其他雷达也未标记 → 编队待命（RUNNING）
+        ctx = bt.SeadContext(adapter, "UAV_2", "sead_aru_standby")
+        node = bt.WaveStationKeep(ctx)
+        node.initialise()
+        self.assertEqual(node.update(), bt.Status.RUNNING)
+
+        # 2) 别的雷达被标记 ≠ 本机放行（逐目标门的核心断言）
+        self.mission.mark_observed("R_G01", 24.3, 121.6, 100.0)
+        self.assertEqual(node.update(), bt.Status.RUNNING)
+
+        # 3) 自己的预案目标被标记 → 放行进入打击段
+        self.mission.mark_observed("R_S01", 24.31, 121.61, 110.0)
+        status = node.update()
+        self.assertEqual(status, bt.Status.SUCCESS)
+
+        # 4) 超时回退：预案目标未标记 + 其他雷达已有标记 + 超过等待上限 → 撤销预案放行
+        # （UAV_3 预案 R_S02 始终未标记；R_G01/R_S01 已标记证明传感链路在工作）
+        ctx3 = bt.SeadContext(adapter, "UAV_3", "sead_aru_standby")
+        node3 = bt.WaveStationKeep(ctx3)
+        node3.seed_timeout_s = -1.0        # 直接注入已超时（不真等 600s）
+        node3.initialise()
+        self.assertEqual(node3.update(), bt.Status.SUCCESS)
+        self.assertIsNone(self.mission.seed_target("UAV_3"))
+        self.assertEqual(self.mission.seed_fallbacks.get("UAV_3"), "R_S02")
+        self.assertNotIn("R_S02", self.mission.claims)   # 预案认领已撤销（标记后可再领）
+
+        # 5) 未预案机沿用集群门：任一雷达被标记即放行
+        ctx6 = bt.SeadContext(adapter, "UAV_6", "sead_aru_standby")
+        node6 = bt.WaveStationKeep(ctx6)
+        node6.initialise()
+        self.assertEqual(node6.update(), bt.Status.SUCCESS)
+
+    def test_normalize_carries_target_plan_and_report_section(self):
+        # 确认卡〔目标预案〕段随整形结果生成（与执行同源，零 LLM）；待确认槽快照透出。
+        result = normalize_commander_result({
+            "type": "mission",
+            "description": "摧毁全部红方防空节点。",
+            "assignments": [{"robot_id": "UAV_2", "task": "随集群东进打击存活雷达目标"}],
+        }, "启动 DEAD 任务")
+        plan = result["target_plan"]
+        self.assertEqual(plan["UAV_2"], "R_S01")
+        self.assertEqual(plan["UAV_7"], "R_C01")
+        text = result["target_plan_text"]
+        self.assertIn("〔目标预案", text)
+        self.assertIn("UAV_2 → R_S01", text)
+        self.assertIn("动态修正", text)
+        # 确定性兜底路径同样携带预案
+        fb = fallback_commander_result("启动 DEAD 任务")
+        self.assertEqual(fb["target_plan"]["UAV_3"], "R_S02")
+        self.assertIn("〔目标预案", fb["target_plan_text"])
+
+
 if __name__ == "__main__":
     unittest.main()
