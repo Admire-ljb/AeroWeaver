@@ -230,7 +230,8 @@ def normalize_commander_result(result: dict, message: str, live_robot_ids=None) 
             "robot_id": robot_id,
             "task": task,
             "role": kind,
-            "coordination_peers": [other for other in doctrine.ROBOT_IDS if other != robot_id],
+            "coordination_peers": [other for other in doctrine.ROBOT_IDS
+                                   if other != robot_id and other in live],
         })
     fallback = fallback_commander_result(message)
     target_plan = doctrine.preplan_pairing()
