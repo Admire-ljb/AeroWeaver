@@ -147,11 +147,18 @@ def _commander_prompt(robot_states: dict, force_mission: bool, domain_brief: str
         # DEAD 专属精简契约：system 前缀完全静态（不嵌实时坐标，本地推理可命中前缀缓存）；
         # coordination_peers / initialization / metrics / termination_conditions / movement_budget_m /
         # max_world_steps / scenario 由 sead.normalize_commander_result 确定性补齐，LLM 不再输出。
-        agents_block = "\n".join(f"- {rid}" for rid in robot_ids)
+        # 机队清单不再单列（2026-12-09 上下文工程：与简报编成段合并）——编成=末尾简报的
+        # 实时存活清单（commander_brief 由 _alive_uav_states 喂入，已损失机单列告知），
+        # 任务规则引用之；对话契约仅在对话模式给出（执行模式下 mode_rule 已锁定 type=mission）。
         mode_rule_zh = (
             "操作员已明确选择执行模式：返回 type=mission。"
             if force_mission
             else "请自行判断输入是对话/提问，还是可执行的全局任务。"
+        )
+        chat_block = (
+            ""
+            if force_mission
+            else '对话场景只返回 JSON：\n{"type":"chat","reply":"简短的中文回答"}\n\n'
         )
         prompt = f"""你是 AI 智能参谋，整个系统的中枢协调者。
 你没有物理机体、没有技能执行器，也无权直接控制任何一架飞机。
@@ -159,13 +166,7 @@ def _commander_prompt(robot_states: dict, force_mission: bool, domain_brief: str
 严禁为任何飞机输出技能名、动作计划、速度或直接飞行指令。
 {mode_rule_zh}
 
-在册飞机智能体：
-{agents_block}
-
-对话场景只返回 JSON：
-{{"type":"chat","reply":"简短的中文回答"}}
-
-DEAD（摧毁敌方防空）任务只返回 JSON——除以下字段外不得输出任何其他字段
+{chat_block}DEAD（摧毁敌方防空）任务只返回 JSON——除以下字段外不得输出任何其他字段
 （coordination_peers / initialization / metrics / termination_conditions /
 movement_budget_m / max_world_steps / scenario 由系统确定性填充）：
 {{
@@ -177,7 +178,7 @@ movement_budget_m / max_world_steps / scenario 由系统确定性填充）：
 }}
 
 任务规则：
-- assignments 必须覆盖上方"在册飞机智能体"清单：每机恰好一条，不重复、不遗漏。
+- assignments 必须覆盖末尾简报的"我方编成"清单：每机恰好一条，不重复、不遗漏。
 - 每条 task 是一句简体中文可执行子任务，不超过 40 字；编号（UAV_1、R_S01 等）保留原样不翻译。
 - 交战规则、目标类型约束、集群分工以末尾战场简报为准；简报与本规则的冲突以简报为准。
 - 只输出一个 JSON 对象：不要输出解释文字、技能名、航路点、坐标或多余字段。
