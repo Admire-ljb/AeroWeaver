@@ -1788,6 +1788,11 @@ def _execute_plan_from_chat(task, steps, sid, robot_id=None, reply_to="Operator"
                     state.mission_progress.record_decision(mission_id, robot_id)
                     _emit_commander_progress(sid)
 
+                logger.info(
+                    f"[重规划LLM] {robot_id} 第 {replan_count}/{MAX_REPLANS} 次——"
+                    f"触发步骤 {failed_step.get('skill', '?')} 失败：{failed_error}\n"
+                    f"[重规划LLM][输入] {replan_msg}"
+                )
                 replan_result = unified_chat(
                     user_input=replan_msg,
                     chat_history=[],
@@ -1829,8 +1834,14 @@ def _execute_plan_from_chat(task, steps, sid, robot_id=None, reply_to="Operator"
                             planned_distance = 0.0
                         state.mission_progress.record_plan(mission_id, robot_id, planned_distance)
                     state.push_log("info", f"📋 重规划: {len(steps)} 步 | {replan_result['text'][:60]}")
+                    logger.info(
+                        f"[重规划LLM][输出] {robot_id} 第 {replan_count} 次——"
+                        f"{replan_result['text']}\n[重规划LLM][校验后计划] "
+                        + "; ".join(f"{s.get('step')}. {s.get('skill')} {s.get('parameters', {})}" for s in steps)
+                    )
                     emit("ai_plan_result", {"ok": True, "task": task, "reasoning": f"[重规划] {replan_result['text']}", "steps": steps})
                 else:
+                    logger.info(f"[重规划LLM][输出] {robot_id} 第 {replan_count} 次——未产生计划：{replan_result['text'][:80]}")
                     state.push_log("warn", f"重规划未产生计划: {replan_result['text'][:60]}")
                     break
             else:
