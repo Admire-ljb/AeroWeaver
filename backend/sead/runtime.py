@@ -55,26 +55,37 @@ _PENDING_LOCK = threading.Lock()
 
 
 # ═══════════════════════════════ commander brief ═══════════════════════════════
-def commander_brief(uav_states: dict) -> str:
+def commander_brief(uav_states: dict | None) -> str:
     """Domain context appended to AeroWeaver's commander system prompt.
 
-    全文不含实时坐标/电量等易变状态：system 前缀保持逐字节稳定，
-    本地推理（ollama）可命中前缀 KV 缓存，显著降低每次调用的 prefill 耗时。
+    uav_states = 存活机队视图（runtime._alive_uav_states，KILLED 残骸已排除）：
+    我方编成段由此实时生成——编成=存活机（带机型/平台），已损失机不进编成、
+    单列一行告知 LLM（分配契约锚定存活清单，normalize 同步过滤，三层一致）；
+    None/空 → 回退全量 ROSTER（等价历史行为，防遥测抖动）。
+    全文其余部分仍不含实时坐标/电量等易变状态：前缀 KV 缓存只在"编成变化事件"
+    （损失）后失效一次，两次事件之间逐字节稳定。
     分配是语义级决策，几何由任务黑板与行为树处理，LLM 不需要实时位置。
     """
+    if uav_states:
+        alive_ids = [rid for rid in doctrine.ROBOT_IDS if rid in uav_states]
+        lost_ids = [rid for rid in doctrine.ROBOT_IDS if rid not in alive_ids]
+    else:
+        alive_ids, lost_ids = list(doctrine.ROBOT_IDS), []
     roster = []
-    for robot_id in doctrine.ROBOT_IDS:
+    for robot_id in alive_ids:
         spec = doctrine.ROSTER[robot_id]
         roster.append(f"- {robot_id} = {spec['callsign']}（平台 {spec['platform']}）")
+    lost_line = (f"已损失（本任务不派任务）：{'、'.join(lost_ids)}\n" if lost_ids else "")
     nodes = []
     for node in doctrine.NODE_PRIORITY:
         spec = doctrine.NODES[node]
         nodes.append(f"- {node} {spec['label']}，位置[km 北, km 东]={doctrine.to_display(spec['lat'], spec['lon'])[:2]}")
     return (
         "【DEAD 战场简报（领域约束，优先级高于上面的通用任务规则）】\n"
-        f"我方（蓝方）{len(doctrine.ROBOT_IDS)} 架固定翼无人机，全部已在空中；位置单位为公里，原点在红方节点簇中心。\n"
+        f"我方（蓝方）{len(alive_ids)} 架固定翼无人机在空（编成如下）；位置单位为公里，原点在红方节点簇中心。\n"
         + "\n".join(roster) + "\n"
-        "敌方（红方）地面防空节点（任务目标：全部摧毁；S01/S02 含有机火控雷达）：\n"
+        + lost_line
+        + "敌方（红方）地面防空节点（任务目标：全部摧毁；S01/S02 含有机火控雷达）：\n"
         + "\n".join(nodes) + "\n"
         "交战规则：\n"
         "1. 侦察机 UAV_1 只负责巡逻、真实几何航迹发现/标记与毁伤评估，不宣称具备 ESM 辐射侦测；\n"
@@ -150,11 +161,16 @@ def _target_plan_text(plan: dict[str, str | None]) -> str:
     return "\n".join(lines)
 
 
-def fallback_commander_result(message: str) -> dict:
-    """Deterministic DEAD decomposition used when the staff LLM is unavailable/invalid."""
+def fallback_commander_result(message: str, live_robot_ids=None) -> dict:
+    """Deterministic DEAD decomposition used when the staff LLM is unavailable/invalid.
+
+    live_robot_ids：存活机队键集（None=全部 ROSTER）；编成分配与数据链对端过滤到存活集。"""
+    live = set(live_robot_ids) if live_robot_ids is not None else set(doctrine.ROBOT_IDS)
     assignments = []
     for robot_id in doctrine.ROBOT_IDS:
-        peers = [other for other in doctrine.ROBOT_IDS if other != robot_id]
+        if robot_id not in live:
+            continue
+        peers = [other for other in doctrine.ROBOT_IDS if other != robot_id and other in live]
         assignments.append({
             "robot_id": robot_id,
             "task": default_task(robot_id),
@@ -183,8 +199,12 @@ def fallback_commander_result(message: str) -> dict:
     }
 
 
-def normalize_commander_result(result: dict, message: str) -> dict:
-    """Force staff-LLM output into the DEAD role/type/strike-group contract."""
+def normalize_commander_result(result: dict, message: str, live_robot_ids=None) -> dict:
+    """Force staff-LLM output into the DEAD role/type/strike-group contract.
+
+    live_robot_ids：存活机队键集（None=全部 ROSTER，向后兼容）；assignments 与
+    coordination_peers 过滤到存活集——已损失飞机不再出现在任务分解清单里。"""
+    live = set(live_robot_ids) if live_robot_ids is not None else set(doctrine.ROBOT_IDS)
     by_robot = {}
     for item in result.get("assignments") or []:
         if not isinstance(item, dict):
@@ -194,6 +214,8 @@ def normalize_commander_result(result: dict, message: str) -> dict:
             by_robot[robot_id] = item
     assignments = []
     for robot_id in doctrine.ROBOT_IDS:
+        if robot_id not in live:
+            continue
         kind = doctrine.ROSTER[robot_id]["kind"]
         item = by_robot.get(robot_id) or {}
         task = str(item.get("task") or "").strip() or default_task(robot_id)
@@ -348,6 +370,22 @@ def run_commander_input(hooks: dict, *, message: str, display_message: str, mode
                              message=display_message)
 
 
+def _alive_uav_states(hooks: dict) -> dict:
+    """存活机队视图：注册机队按 adapter.alive 过滤（KILLED 残骸不参与）。
+
+    三个消费点的统一存活锚点（2026-12-09 简报实时编成）：
+    - commander_brief 编成段（LLM① 输入的"我方编成"）
+    - handle_global_input 的 robot_states（_normalize_mission 校验/补齐锚点）
+    - normalize_commander_result 的 live_robot_ids（assignments/peers 过滤到存活集）"""
+    uav_states = hooks["uav_states"]() or {}
+    try:
+        adapter = hooks["adapter"]()
+        alive = {rid: st for rid, st in uav_states.items() if adapter.alive(rid)}
+    except Exception:
+        return uav_states
+    return alive or uav_states
+
+
 def _commander_plan(hooks: dict, message: str, conversational: bool, sid: str = "") -> dict:
     from brain.commander import handle_global_input, render_order_reply
     from llm_client import get_client
@@ -366,7 +404,7 @@ def _commander_plan(hooks: dict, message: str, conversational: bool, sid: str = 
     _stream_mark({"stage": "planning", "done": False})
     plan_started = time.monotonic()
     try:
-        uav_states = hooks["uav_states"]()
+        uav_states = _alive_uav_states(hooks)
         with state.agent_contexts.conversation_lock("COMMANDER"):
             history = state.agent_contexts.history("COMMANDER")
             result = handle_global_input(
@@ -385,10 +423,10 @@ def _commander_plan(hooks: dict, message: str, conversational: bool, sid: str = 
         return {"type": "chat", "reply": str((result or {}).get("reply") or
                                              _status_text(hooks) + "\n（可用指挥命令：清场 / 暂停 / 返航 / 汇报战况）")}
     if not result or result.get("type") != "mission" or not result.get("assignments"):
-        normalized = fallback_commander_result(message)
+        normalized = fallback_commander_result(message, live_robot_ids=list(uav_states))
         source = "deterministic_fallback"
     else:
-        normalized = normalize_commander_result(result, message)
+        normalized = normalize_commander_result(result, message, live_robot_ids=list(uav_states))
         source = "llm"
     # 第二次调用：基于校验后的分配流式生成正式作战命令正文（纯文本流式）。
     # 确定性兜底：渲染失败或漏掉任一分配机时，回退到既有 operator_report 模板文本。
@@ -1122,7 +1160,7 @@ def _converse(hooks: dict, message: str, sid: str = "") -> str:
             result = handle_global_input(
                 message, hooks["state"].agent_contexts.history("COMMANDER"), get_client(module="planner"),
                 hooks["uav_states"](), conversation_only=True, task_area=None,
-                domain_brief=commander_brief(hooks["uav_states"]()) + "\n\n当前战况：\n" + _status_text(hooks),
+                domain_brief=commander_brief(_alive_uav_states(hooks)) + "\n\n当前战况：\n" + _status_text(hooks),
                 on_chunk=_on_chunk,
             )
         reply = str(result.get("reply") or "").strip()
