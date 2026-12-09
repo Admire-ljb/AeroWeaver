@@ -668,6 +668,25 @@ class DeadDoctrineTests(unittest.TestCase):
         node6.initialise()
         self.assertEqual(node6.update(), bt.Status.SUCCESS)
 
+    def test_normalize_strips_budget_from_tasks_and_carries_note(self):
+        # 预算剥离（2026-12-09 上下文工程）：任务文本回归纯任务语义，预算段改挂
+        # budget_note——确认卡 bullet 不再拖预算长尾，③ 预算由〔规划要求〕统一注入。
+        from brain.commander import budget_instruction_text
+
+        note = budget_instruction_text(15.0)
+        result = normalize_commander_result({
+            "type": "mission",
+            "description": "摧毁全部红方防空节点。",
+            "assignments": [{"robot_id": "UAV_1",
+                             "task": "巡逻侦察，标记并评估存活雷达目标位置。\n" + note}],
+            "budget_instruction": note,
+        }, "启动 DEAD 任务")
+        task = result["assignments"][0]["task"]
+        self.assertTrue(task.startswith("巡逻侦察，标记并评估存活雷达目标位置。"))
+        self.assertNotIn("共享决策-本轮机动预算", task)
+        self.assertEqual(result["budget_note"], note)
+        self.assertNotIn("共享决策-本轮机动预算", result["operator_report"])
+
     def test_commander_brief_live_roster(self):
         # 简报实时编成（2026-12-09 上下文工程）：编成段由存活机队视图生成，已损失机
         # 不进编成、单列告知；裸清单已并入简报（提示词不再单列"在册飞机智能体"）。
