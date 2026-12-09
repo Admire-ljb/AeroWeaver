@@ -164,7 +164,10 @@ def _target_plan_text(plan: dict[str, str | None]) -> str:
 def fallback_commander_result(message: str, live_robot_ids=None) -> dict:
     """Deterministic DEAD decomposition used when the staff LLM is unavailable/invalid.
 
-    live_robot_ids：存活机队键集（None=全部 ROSTER）；编成分配与数据链对端过滤到存活集。"""
+    live_robot_ids：存活机队键集（None=全部 ROSTER）；编成分配与数据链对端过滤到存活集。
+    budget_note：确定性预算段（预算值=本结果声明的 movement_budget_m）。"""
+    from brain.commander import budget_instruction_text
+
     live = set(live_robot_ids) if live_robot_ids is not None else set(doctrine.ROBOT_IDS)
     assignments = []
     for robot_id in doctrine.ROBOT_IDS:
@@ -182,6 +185,7 @@ def fallback_commander_result(message: str, live_robot_ids=None) -> dict:
         "description": str(message or "")[:300],
         "summary": "ISR 真实航迹标记；反辐射突击集群（5 机）东进编队后动态打击存活雷达载体；重型战斗机在人工清场后清剿全部残余红方单元（含漏网雷达载体）。",
         "operator_report": _operator_report(assignments),
+        "budget_note": budget_instruction_text(40.0),
         "target_plan": doctrine.preplan_pairing(),
         "target_plan_text": _target_plan_text(doctrine.preplan_pairing()),
         "assignments": assignments,
@@ -203,8 +207,13 @@ def normalize_commander_result(result: dict, message: str, live_robot_ids=None) 
     """Force staff-LLM output into the DEAD role/type/strike-group contract.
 
     live_robot_ids：存活机队键集（None=全部 ROSTER，向后兼容）；assignments 与
-    coordination_peers 过滤到存活集——已损失飞机不再出现在任务分解清单里。"""
+    coordination_peers 过滤到存活集——已损失飞机不再出现在任务分解清单里。
+    budget_instruction：随 _normalize_mission 下发的共享预算段，在此从任务文本剥离、
+    改挂 result["budget_note"]（③〔规划要求〕与确认卡全局行的数据源）。"""
+    from brain.commander import budget_instruction_text
+
     live = set(live_robot_ids) if live_robot_ids is not None else set(doctrine.ROBOT_IDS)
+    budget_instruction = str(result.get("budget_instruction") or "")
     by_robot = {}
     for item in result.get("assignments") or []:
         if not isinstance(item, dict):
@@ -219,6 +228,11 @@ def normalize_commander_result(result: dict, message: str, live_robot_ids=None) 
         kind = doctrine.ROSTER[robot_id]["kind"]
         item = by_robot.get(robot_id) or {}
         task = str(item.get("task") or "").strip() or default_task(robot_id)
+        # 预算指令剥离（2026-12-09）：任务文本回归纯任务语义，预算段由 _budget_note
+        # 统一挂到 ③〔规划要求〕与确认卡全局一行——不再逐机重复（arm 机此前因整形
+        # 改写从未带过预算，本改动同时让五机预算可见性一致）。
+        if budget_instruction and task.endswith(budget_instruction):
+            task = task[: -len(budget_instruction)].rstrip()
         if kind == "arm":
             # 集群战法：目标由执行段动态认领，任务文本不写死编号（与执行保持一致）。
             task = default_task(robot_id)
@@ -235,11 +249,14 @@ def normalize_commander_result(result: dict, message: str, live_robot_ids=None) 
         })
     fallback = fallback_commander_result(message)
     target_plan = doctrine.preplan_pairing()
+    budget_instruction = str(result.get("budget_instruction") or "")
     return {
         "type": "mission",
         "description": str(result.get("description") or message)[:300],
         "summary": fallback["summary"],
         "operator_report": _operator_report(assignments),
+        "budget_note": budget_instruction or budget_instruction_text(
+            float(result.get("movement_budget_m") or 15.0)),
         "target_plan": target_plan,
         "target_plan_text": _target_plan_text(target_plan),
         "assignments": assignments,
@@ -461,7 +478,10 @@ def _commander_plan(hooks: dict, message: str, conversational: bool, sid: str = 
         normalized["target_plan"] = doctrine.preplan_pairing()
         plan_text = _target_plan_text(normalized["target_plan"])
         normalized["target_plan_text"] = plan_text
+    # 共享预算段（2026-12-09 从逐机 task 文本剥离）：确认卡全局一行，任务 bullet 回归纯任务语义。
+    budget_note = str(normalized.get("budget_note") or "")
     normalized["operator_report"] = (rendered
+                                     + (f"\n\n{budget_note}" if budget_note else "")
                                      + (f"\n\n{plan_text}" if plan_text else "")
                                      + f"\n\n〔任务分解来源：{'参谋LLM' if source == 'llm' else '确定性回退（LLM 输出不可用）'}〕")
     normalized["source"] = source
@@ -533,7 +553,7 @@ def _start_mission(hooks: dict, result: dict, *, message: str, display_message: 
             strategy=result.get("summary") or "",
             assignments=assignments,
             metrics=result.get("metrics") or [],
-            movement_budget_m=40.0,
+            movement_budget_m=float(result.get("movement_budget_m") or 40.0),
             termination_conditions=result.get("termination_conditions") or [],
             operator_report=result["operator_report"],
             max_world_steps=48,
@@ -780,7 +800,8 @@ def _run_assignment(hooks: dict, assignment: dict, sid: str, mission_id: str) ->
                 sead.plan_source[robot_id] = source
                 agent_ctx.record_selection(
                     robot_id, task=task, kind=kind, allowed=sorted(SEAD_SKILLS[kind]),
-                    directive=_planning_directive(task, kind, sorted(SEAD_SKILLS[kind])),
+                    directive=_planning_directive(task, kind, sorted(SEAD_SKILLS[kind]),
+                                                  budget_note=_budget_note(hooks, mission_id)),
                     response="集群动态认领由任务黑板确定性分配，无需再次调用 LLM。",
                     plan=steps, source=source)
                 state.agent_contexts.update_task(robot_id, task, "executing")
@@ -847,7 +868,8 @@ def _select_skills(hooks: dict, robot_id: str, task: str) -> tuple[list[dict], s
     mission = hooks["adapter"]().mission
     kind = doctrine.ROSTER[robot_id]["kind"]
     allowed = sorted(SEAD_SKILLS[kind])
-    directive = _planning_directive(task, kind, allowed)
+    directive = _planning_directive(
+        task, kind, allowed, budget_note=_budget_note(hooks, hooks["state"].mission_progress.mission_id()))
     response = None
     steps = None
     plan_started = time.monotonic()
@@ -891,7 +913,23 @@ def _select_skills(hooks: dict, robot_id: str, task: str) -> tuple[list[dict], s
     return validated, source
 
 
-def _planning_directive(task: str, kind: str, allowed: list[str]) -> str:
+def _budget_note(hooks: dict, mission_id: str) -> str:
+    """共享决策预算段（2026-12-09 从任务文本剥离后的正式去处）。
+
+    预算值取 mission_progress（_start_mission 已对齐模型决策值，不再硬编码 40）；
+    文本单源=brain.commander.budget_instruction_text。"""
+    if not mission_id:
+        return ""
+    try:
+        from brain.commander import budget_instruction_text
+
+        budget = float(hooks["state"].mission_progress.movement_budget(mission_id) or 0.0)
+        return budget_instruction_text(budget) if budget > 0 else ""
+    except Exception:
+        return ""
+
+
+def _planning_directive(task: str, kind: str, allowed: list[str], budget_note: str = "") -> str:
     """Wrap the commander's subtask so a small local model plans instead of asking.
 
     The assignment is already an approved order from the commander, so the UAV
@@ -906,9 +944,10 @@ def _planning_directive(task: str, kind: str, allowed: list[str]) -> str:
                     "存活红方节点 R_S01/R_S02/R_F01/R_G01/R_C01，parameters 必须含 target；清场前禁止"
                     "开火，清场后清剿全部残余红方单元（含未被摧毁的雷达载体）。"),
     }[kind]
-    lines = [
-        task,
-        "",
+    lines = [task, ""]
+    if budget_note:
+        lines += [budget_note, ""]
+    lines += [
         "〔规划要求〕指挥官已批准该任务，直接执行：",
         "1. 只能使用这些技能：" + ", ".join(allowed) + "；",
         "2. " + target_rule,
@@ -975,7 +1014,8 @@ def _truck_mopup(hooks: dict, robot_id: str, task: str, sid: str, mission_id: st
         from sead import agent_ctx
         agent_ctx.record_selection(
             robot_id, task=task, kind=kind, allowed=sorted(SEAD_SKILLS[kind]),
-            directive=_planning_directive(task, kind, sorted(SEAD_SKILLS[kind])),
+            directive=_planning_directive(task, kind, sorted(SEAD_SKILLS[kind]),
+                                          budget_note=_budget_note(hooks, mission_id)),
             response="清剿续战由任务黑板确定性认领，无需再次调用 LLM。",
             plan=steps, source="fallback")
         state.agent_contexts.update_task(robot_id, task, "executing")
