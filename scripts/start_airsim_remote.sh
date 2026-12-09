@@ -24,4 +24,4 @@ export AEROWEAVER_PORT="${AEROWEAVER_PORT:-5001}"
 export AIRSIM_CAMERA_RELAY_ENABLED="${AIRSIM_CAMERA_RELAY_ENABLED:-false}"
 export AIRSIM_CAMERA_RELAY_URL="${AIRSIM_CAMERA_RELAY_URL:-http://127.0.0.1:8765}"
 
-exec "${PYTHON_BIN}" backend/server.py
+exec "${PYTHON_BIN}" -u backend/run_server.py

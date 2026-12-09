@@ -50,65 +50,12 @@ PROVIDERS: dict[str, dict] = {
         "api_type":      "openai_compat",
         "base_url":      _env("OLLAMA_BASE_URL", "http://127.0.0.1:11434/v1"),
         "api_key":       "ollama-local",
-        "default_model": _env("OLLAMA_MODEL", "qwen2.5:7b"),
+        "default_model": _env("OLLAMA_MODEL", "qwen3-vl:4b"),
         "timeout":       300,
     },
 
-    # OpenAI-compatible API (e.g., OpenAI, Azure, third-party proxy)
-    # OpenAI 兼容接口（官方、Azure 或第三方代理均可）
-    "openai": {
-        "api_type":      "openai_compat",
-        "base_url":      _env("LLM_BASE_URL", "https://api.openai.com/v1"),
-        "api_key":       _env("LLM_API_KEY", ""),
-        "default_model": _env("LLM_MODEL", "gpt-4o"),
-        "timeout":       150,
-    },
-
-    # DeepSeek
-    "deepseek": {
-        "api_type":      "openai_compat",
-        "base_url":      _env("DEEPSEEK_BASE_URL", "https://api.deepseek.com"),
-        "api_key":       _env("DEEPSEEK_API_KEY", ""),
-        "default_model": _env("DEEPSEEK_MODEL", "deepseek-v4.1-flash-expires-on-0910"),
-        "timeout":       60,
-    },
-
-    # Moonshot (Kimi)
-    "moonshot": {
-        "api_type":      "openai_compat",
-        "base_url":      "https://api.moonshot.cn/v1",
-        "api_key":       _env("MOONSHOT_API_KEY", ""),
-        "default_model": "moonshot-v1-8k",
-        "timeout":       60,
-    },
-
-    # Zhipu (GLM)
-    "zhipu": {
-        "api_type":      "openai_compat",
-        "base_url":      "https://open.bigmodel.cn/api/paas/v4",
-        "api_key":       _env("ZHIPU_API_KEY", ""),
-        "default_model": "glm-4",
-        "timeout":       60,
-    },
-
-    # VLM - Vision Language Model (for image analysis)
-    # VLM - 视觉语言模型（用于图像深度分析）
-    # Doctor Agent (doctor/agent.py)
-    # 设备接入工程师，需要 Function Calling 能力
-    "doctor": {
-        "provider": _env("DOCTOR_LLM_PROVIDER", "") or None,
-        "model":    _env("DOCTOR_LLM_MODEL", "") or None,
-    },
-
-    "vlm": {
-        "api_type":      "openai_compat",
-        "base_url":      _env("VLM_BASE_URL", _env("LLM_BASE_URL", "https://api.openai.com/v1")),
-        "api_key":       _env("VLM_API_KEY", _env("LLM_API_KEY", "")),
-        "default_model": _env("VLM_MODEL", "gpt-4o"),
-        "timeout":       60,
-    },
-
-    # Add more providers here / 在此添加更多 provider...
+    # 接入外部 API（GLM / Kimi 等）时，在通道页"保存通道"新增即可，
+    # 会持久化到 .aeroweaver_llm_config.json，无需改本文件。
 }
 
 # ── 2. Active Provider ───────────────────────────────────────
@@ -116,7 +63,7 @@ PROVIDERS: dict[str, dict] = {
 # All modules use this provider by default unless overridden below.
 # 所有模块默认使用此 provider，除非在下方单独指定。
 #
-ACTIVE_PROVIDER: str = _env("ACTIVE_PROVIDER", "openai")
+ACTIVE_PROVIDER: str = _env("ACTIVE_PROVIDER", "ollama_local")
 
 # ── 3. Per-module Configuration (optional) ───────────────────
 #
@@ -146,20 +93,6 @@ MODULE_CONFIG: dict[str, dict] = {
     # 工具调用规划（需要模型支持 Function Calling）
     "tool_caller": {
         "provider": None,
-        "model":    None,
-    },
-
-    # VLM vision module (perception/vlm_analyzer.py)
-    # 视觉语言模型模块
-    # Doctor Agent (doctor/agent.py)
-    # 设备接入工程师，需要 Function Calling 能力
-    "doctor": {
-        "provider": _env("DOCTOR_LLM_PROVIDER", "") or None,
-        "model":    _env("DOCTOR_LLM_MODEL", "") or None,
-    },
-
-    "vlm": {
-        "provider": "vlm",
         "model":    None,
     },
 }

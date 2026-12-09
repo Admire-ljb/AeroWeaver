@@ -2,3 +2,5 @@
 -r mpe2.txt
 rank-bm25>=0.2.2
 tiktoken>=0.7.0
+# 指挥侧 MCP Server（app/mcp_server.py）：v2 重命名了 FastMCP 并大改 API，钉 v1
+mcp>=1.30,<2

@@ -63,7 +63,7 @@ def main():
     proc = Path(f"/proc/{pid}")
     assert (proc / "cwd").resolve() == ROOT
     command = [os.fsdecode(x) for x in (proc / "cmdline").read_bytes().split(b"\0") if x]
-    assert command == ["/home/lsh/.venvs/aeroweaver/bin/python", "backend/server.py"]
+    assert command[:1] == ["/home/lsh/.venvs/aeroweaver/bin/python"] and "-m" in command and "app.main:asgi_app" in command
     environ = dict(os.fsdecode(x).split("=", 1) for x in (proc / "environ").read_bytes().split(b"\0") if x)
     backup = STAGE / "backup"
     for entry in manifest["files"]:

@@ -36,7 +36,7 @@ Activate the environment: `source .venv/bin/activate` on Linux/macOS, or `.\.ven
 
 ```bash
 pip install -r requirements/mock.txt
-python backend/server.py
+python backend/run_server.py
 ```
 
 Open **[http://127.0.0.1:5001](http://127.0.0.1:5001)**. A fresh checkout starts in Mock and Manual mode. Select a UAV and try a skill from the console.

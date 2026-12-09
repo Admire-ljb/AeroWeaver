@@ -51,7 +51,7 @@ def main():
             raise RuntimeError(err.read().decode())
         files = ["backend/memory/swarm_experience.py", "backend/memory/mock_trajectory.py",
                  "backend/sim/mock_rewards.py", "backend/sim/mock_task_api.py",
-                 "backend/sim/mock_tasks.py", "backend/server.py", "requirements/mock.txt"]
+                 "backend/sim/mock_tasks.py", "backend/app/main.py", "requirements/mock.txt"]
         manifest = {"root": REMOTE, "stage": stage, "local": str(local), "files": []}
         with ssh.open_sftp() as sftp:
             for name in files:
@@ -63,7 +63,7 @@ def main():
                 after = (ROOT / name).read_text(encoding="utf-8")
                 if name.endswith("sim/mock_tasks.py"):
                     after = transplant(before.decode(), after, "snapshot", "MockTask")
-                if name.endswith("backend/server.py"):
+                if name.endswith("backend/app/main.py"):
                     after = transplant(before.decode(), after, "_swarm_record_item")
                 if name == "requirements/mock.txt":
                     after = before.decode() + "\nmpe2==1.1.0  # audited reward functions for Mock\n"

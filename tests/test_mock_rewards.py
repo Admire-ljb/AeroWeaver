@@ -108,9 +108,8 @@ def test_existing_api_runner_persists_real_mock_execution(tmp_path, monkeypatch,
             return ExecutionResult(success=False, error_msg=str(exc))
     state.runtime = SimpleNamespace(dispatch_skill=dispatch)
     background = []
-    socket = SimpleNamespace(emit=noop, start_background_task=lambda *args: background.append(args))
-    app = Flask(__name__)
-    api.register_mock_tasks(app, state, socket,
+    monkeypatch.setattr(api, "spawn_thread", lambda name, target, *args: background.append((target, *args)))
+    api.register_mock_tasks(state,
         resize_fleet=lambda count, poses: adapter.retain_fleet(p["robot_id"] for p in poses),
         set_mode=noop, emit_progress=noop, send_message=noop, system_status=lambda: {}, skill_catalog=lambda: [])
     try:

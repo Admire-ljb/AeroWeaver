@@ -93,13 +93,13 @@ ROSTER: dict[str, dict] = {
     "UAV_4": {"platform": "B_AR-UAV3", "kind": "arm", "callsign": "反辐射无人机", "alt_m": 7000.0, "speed_mps": 300.0},
     "UAV_5": {"platform": "B_AR-UAV4", "kind": "arm", "callsign": "反辐射无人机", "alt_m": 7000.0, "speed_mps": 300.0},
     "UAV_6": {"platform": "B_AR-UAV5", "kind": "arm", "callsign": "反辐射无人机", "alt_m": 7000.0, "speed_mps": 300.0},
-    "UAV_7": {"platform": "B_TRK1", "kind": "striker", "callsign": "炸弹卡车", "alt_m": 5000.0, "speed_mps": 190.0},
-    "UAV_8": {"platform": "B_TRK2", "kind": "striker", "callsign": "炸弹卡车", "alt_m": 5000.0, "speed_mps": 190.0},
+    "UAV_7": {"platform": "B_TRK1", "kind": "striker", "callsign": "重型战斗机", "alt_m": 5000.0, "speed_mps": 190.0},
+    "UAV_8": {"platform": "B_TRK2", "kind": "striker", "callsign": "重型战斗机", "alt_m": 5000.0, "speed_mps": 190.0},
 }
 PLATFORM_TO_ROBOT = {spec["platform"]: robot for robot, spec in ROSTER.items()}
 ROBOT_IDS = sorted(ROSTER, key=lambda rid: int(rid.split("_")[1]))
 
-KIND_LABEL = {"isr": "侦察机", "arm": "反辐射无人机", "striker": "炸弹卡车"}
+KIND_LABEL = {"isr": "侦察机", "arm": "反辐射无人机", "striker": "重型战斗机"}
 
 # Initial positions of the cluster_sead_aw scenario (lat, lon, alt_m).
 def _dms(deg: float, minute: float, second: float = 0.0) -> float:
@@ -109,14 +109,33 @@ def _dms(deg: float, minute: float, second: float = 0.0) -> float:
 
 SPAWN: dict[str, tuple[float, float, float]] = {
     "UAV_1": (_dms(24, 20), _dms(120, 55), 10000.0),
-    "UAV_2": (_dms(24, 21, 10), _dms(120, 56), 3500.0),
-    "UAV_3": (_dms(24, 20, 30), _dms(120, 56), 3500.0),
-    "UAV_4": (_dms(24, 19, 50), _dms(120, 56), 3500.0),
-    "UAV_5": (_dms(24, 20, 10), 121.0, 3500.0),
-    "UAV_6": (_dms(24, 21, 40), 121.0, 3500.0),
+    # AR 出生高度 5000 m：保证集结槽位（7000+0~2000 m 层）与出生高度差全部
+    # 落在 fly_to 4000 m 高度差安全包线内（3500 m 时高层槽位会被拒收）。
+    "UAV_2": (_dms(24, 21, 10), _dms(120, 56), 5000.0),
+    "UAV_3": (_dms(24, 20, 30), _dms(120, 56), 5000.0),
+    "UAV_4": (_dms(24, 19, 50), _dms(120, 56), 5000.0),
+    "UAV_5": (_dms(24, 20, 10), 121.0, 5000.0),
+    "UAV_6": (_dms(24, 21, 40), 121.0, 5000.0),
     "UAV_7": (_dms(24, 22), _dms(120, 42), 5000.0),
     "UAV_8": (_dms(24, 19), _dms(120, 42), 5000.0),
 }
+
+def ar_idle_hold(robot: str) -> list[tuple[float, float, float]]:
+    """任务前空闲驻留的往返柱（确认门审阅期）：初始朝北，驻留西南缓冲区。
+
+    两点往返：① 出生点正北 25 km——初始状态一律朝北（与场景出生航向一致，
+    指挥官对初始姿态的要求）；② 西南缓冲区端点（出生点西 45 km 南 15 km）。
+    cycle_from 就近排序：出生点距正北点 25 km < 缓冲区端点 ~47 km，首段自动
+    向北。选位约束：驻留主体须全程远离红方传感接战包线——出生柱原地驻留曾
+    在确认门等待期发生整队损失（红方接战边界远于 SAM 的 48 km 弹包线），
+    西南缓冲区距最近红方节点 ≥110 km，为实战验证过的安全驻留区；正北点仅
+    作为转弯端点短暂经过（~80 km），不做停留。桥激活 control_platform 后
+    场景出生航路失效，由 runtime._idle_hold 循环下发。"""
+    lat, lon, alt = SPAWN[robot]
+    north_pt = offset_km(lat, lon, 25.0, 0.0)
+    buffer_pt = offset_km(lat, lon, -15.0, -45.0)
+    return [(north_pt[0], north_pt[1], alt), (buffer_pt[0], buffer_pt[1], alt)]
+
 
 # ── red air-defence nodes (frozen cluster_sead_dedup geometry) ────────────────
 NODES: dict[str, dict] = {
@@ -135,32 +154,41 @@ NODES: dict[str, dict] = {
 # filters below, rather than this global list, decide what an aircraft may attack.
 NODE_PRIORITY = ["R_S01", "R_S02", "R_F01", "R_C01", "R_G01"]
 RADAR_TARGET_PRIORITY = [node for node in NODE_PRIORITY if NODES[node]["has_radar"]]
-STRIKER_TARGET_PRIORITY = [node for node in NODE_PRIORITY
-                           if NODES[node]["target_type"] in {"sam_launcher", "command_post"}]
+# 重型战斗机：清场前 strike_permitted 门禁止开火（集合在此期间不被消费）；清场后
+# 清剿全部残余红方单元——含反辐射机群未能摧毁的雷达载体（2026-12-07 清场指令
+# 扩权）。顺序沿用 NODE_PRIORITY：先打仍在射击的 SAM 阵地，再火控雷达、指挥所、
+# 监视雷达。
+STRIKER_TARGET_PRIORITY = list(NODE_PRIORITY)
 # Every platform the bridge maps: the blue fleet and the red nodes.
 MAPPED_PLATFORMS = [spec["platform"] for spec in ROSTER.values()] + sorted(NODES)
 
-AR_WAVES = {1: ("UAV_2", "UAV_3"), 2: ("UAV_4", "UAV_5", "UAV_6")}
-AR_WAVE = {robot: wave for wave, robots in AR_WAVES.items() for robot in robots}
-AR_WAVE_LEAD = {wave: robots[0] for wave, robots in AR_WAVES.items()}
-# Compact, deconflicted wave geometry. Every member uses the same patrol centre;
+# 反辐射突击集群：5 机单集群（2026-12-04 集群战法，波次机制废除）——
+# 受令后集群向东机动到任务区东南集结点编队；ISR 标记任一存活雷达后集群同时放行，
+# 成员各自动态认领存活雷达目标实施撞击（已摧毁/被认领自动跳过）。
+AR_STRIKE_GROUP = ("UAV_2", "UAV_3", "UAV_4", "UAV_5", "UAV_6")
+AR_WAVES = {1: AR_STRIKE_GROUP}
+AR_WAVE = {robot: 1 for robot in AR_STRIKE_GROUP}
+AR_WAVE_LEAD = {1: "UAV_2"}
+# Compact, deconflicted group geometry. Every member uses the same assembly centre;
 # lateral/longitudinal offsets and altitude layers avoid a single-point merge.
-AR_WAVE_CENTRE = {1: (24.36, 121.00, 7000.0), 2: (24.22, 120.90, 7000.0)}
+AR_GROUP_CENTRE = (24.12, 121.40, 6500.0)   # 任务区东南安全边（红簇以南 ≈20 km；含 0~2000 m 高度分层后与出生 5000 m 的高度差 ≤3500 m，全部落在 4000 m 安全包线内）
+AR_WAVE_CENTRE = {1: AR_GROUP_CENTRE}       # 兼容别名
 AR_FORMATION_SLOT = {
-    "UAV_2": (0.0, 0.0, 0.0), "UAV_3": (-2.0, -6.0, 500.0),
-    "UAV_4": (0.0, 0.0, 0.0), "UAV_5": (-2.0, -6.0, 500.0),
-    "UAV_6": (-2.0, 6.0, 1000.0),
+    "UAV_2": (0.0, 0.0, 0.0), "UAV_3": (-3.0, -6.0, 500.0),
+    "UAV_4": (3.0, -6.0, 1000.0), "UAV_5": (-3.0, 6.0, 1500.0),
+    "UAV_6": (3.0, 6.0, 2000.0),
 }
 AR_FORMATION_HEADING_DEG = 90.0
 AR_FORMATION_MAX_SPEED_MPS = 180.0
 AR_FORMATION_LEAD_SPEED_MPS = 160.0
 AR_ASSEMBLY_RADIUS_KM = 3.0
 AR_FORMATION_LEG_KM = 8.0
+# 攻击转换指令速度与转换半径。行为树加速门限取本值的 87.5%（=210）：仿真自驾驶
+# 对 240 指令的稳定值随高度/转弯在 226-232 间浮动，且实测加速率 ~0.33 m/s²
+# （180→228 需 ~145 仿真秒 = 36 墙秒），旧 228 硬门限 + 30 墙秒窗口在 4x 调试
+# 倍率下数学上不可达（2026-12-07 五机全部以 226.3 m/s 判"加速超时"）。
 AR_ATTACK_TRANSITION_SPEED_MPS = 240.0
 AR_ATTACK_TRANSITION_RADIUS_KM = 8.0
-AR_WAVE1_DEFAULT_TARGET = {"UAV_2": "R_S01", "UAV_3": "R_S02"}
-# Legacy import alias: only first-wave defaults, never five arbitrary pairings.
-ARM_DEFAULT_TARGET = dict(AR_WAVE1_DEFAULT_TARGET)
 
 
 def target_allowed(kind: str, node: str) -> bool:

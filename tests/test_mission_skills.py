@@ -14,7 +14,7 @@ from skills.mission_skills import (
     build_relay_positions,
 )
 from skills.swarm_skills import minimum_separation
-from server import _SWARM_SKILL_NAMES
+from app.services.task_runner import _SWARM_SKILL_NAMES
 
 
 class MissionPathPlannerTests(unittest.TestCase):

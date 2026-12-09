@@ -30,7 +30,7 @@ python -m venv .venv
 source .venv/bin/activate
 pip install -r requirements/mock.txt
 
-SIM_ADAPTER=mock AEROWEAVER_UAV_COUNT=3 python backend/server.py
+SIM_ADAPTER=mock AEROWEAVER_UAV_COUNT=3 python backend/run_server.py
 ```
 
 On Windows PowerShell, clone the repository and enter its directory first, then run:
@@ -42,7 +42,7 @@ pip install -r requirements/mock.txt
 
 $env:SIM_ADAPTER = "mock"
 $env:AEROWEAVER_UAV_COUNT = "3"
-python backend/server.py
+python backend/run_server.py
 ```
 
 Open [http://127.0.0.1:5001](http://127.0.0.1:5001).
@@ -131,7 +131,7 @@ AIRSIM_CAMERA_RELAY_URL=http://127.0.0.1:8765
 Then start the server:
 
 ```bash
-python backend/server.py
+python backend/run_server.py
 ```
 
 For a remote AirSim instance, set `AIRSIM_HOST` to its reachable address. Keep

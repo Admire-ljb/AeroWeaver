@@ -8,7 +8,7 @@ DEAD（摧毁敌方防空）技能 —— 每个技能就是一棵行为树（se
 技能表按机型裁剪（注册时按 sead_kinds 过滤），LLM 只看得到自己身体能做的：
     侦察机 UAV_1      sead_recon_patrol
     反辐射无人机      sead_decoy_strike
-    炸弹卡车 UAV_7/8  sead_standoff_hold, sead_await_clearance, sead_strike
+    重型战斗机 UAV_7/8  sead_standoff_hold, sead_await_clearance, sead_strike
 """
 
 from __future__ import annotations
@@ -149,7 +149,7 @@ def _run_tree(root, ctx) -> bool:
 class SeadReconPatrol(SeadSkill):
     name = "sead_recon_patrol"
     description = ("[侦察机] 在红方防区西侧的固定前沿线（约 121.12E，24.54N↔24.00N）上南北往返巡逻，"
-                   "先飞离本机较近的线端；持续上报红方节点航迹、为炸弹卡车提供毁伤评估，"
+                   "先飞离本机较近的线端；持续上报红方节点航迹、为重型战斗机提供毁伤评估，"
                    "直到全部红方节点被摧毁。无需参数。")
     input_schema = {}
     output_schema = {
@@ -194,10 +194,11 @@ class SeadReconPatrol(SeadSkill):
 
 class SeadAruStandby(SeadSkill):
     name = "sead_aru_standby"
-    description = ("[反辐射无人机 AR-UAV] 前往本波公共机动中心的编队槽位；长机与僚机保持固定侧后方错位和高度分层，"
-                   "集结后沿同一盘旋航线协同待命。第一波完成集结后可接续撞击，第二波等待第一波任务终止。无需参数。")
+    description = ("[反辐射无人机 AR-UAV] 随反辐射突击集群前往任务区东南集结点的编队槽位；长机与僚机保持"
+                   "固定侧后方错位和高度分层，集结后沿同一盘旋航线协同待命。ISR 标记任一存活雷达目标后"
+                   "集群同时进入打击段（打击目标由执行段动态认领）。无需参数。")
     input_schema = {}
-    output_schema = {"wave": "所属波次", "released": "是否已获波次放行", "summary": "结果摘要"}
+    output_schema = {"released": "集群是否已获放行（ISR 已标记存活雷达）", "summary": "结果摘要"}
     sead_kinds = ("arm",)
 
     def execute(self, input_data: dict) -> SkillResult:
@@ -206,24 +207,23 @@ class SeadAruStandby(SeadSkill):
         from sead import behavior_tree as bt
         from sead import doctrine
 
-        wave = doctrine.AR_WAVE[robot_id]
         ctx = bt.SeadContext(adapter, robot_id, self.name)
         point = doctrine.ar_standoff(robot_id)
-        lead_id = doctrine.AR_WAVE_LEAD[wave]
+        lead_id = doctrine.AR_WAVE_LEAD[1]
         role_text = "长机" if robot_id == lead_id else "僚机"
-        ctx.say(f"{robot_id}（AR-UAV/{role_text}）进入第 {wave} 波编队集结槽位 "
+        ctx.say(f"{robot_id}（AR-UAV/{role_text}）随反辐射突击集群进入集结点编队槽位 "
                 f"（{point[0]:.3f}N,{point[1]:.3f}E,{point[2]:.0f}m）；"
-                "同波共享机动中心与盘旋航线，保持错位和高度分层。")
+                "集群共享机动中心与盘旋航线，保持错位和高度分层，等待 ISR 标记后集群放行。")
         result = self._execute_tree(robot_id, bt.build_aru_standby(ctx), ctx)
-        result.output["wave"] = wave
-        result.output["released"] = adapter.mission.ar_wave_released(robot_id)
+        result.output["released"] = adapter.mission.any_marked_radar()
         return result
 
 
 class SeadDecoyStrike(SeadSkill):
     name = "sead_decoy_strike"
     description = ("[反辐射无人机 AR-UAV] 对受领的雷达/雷达载体实施撞击；仅允许 "
-                   "R_S01/R_S02/R_F01/R_G01，必须有真实 ISR 几何航迹标记并完成独占认领。"
+                   "R_S01/R_S02/R_F01/R_G01，必须有真实 ISR 几何航迹标记并完成认领；"
+                   "全部雷达被友机认领时自动编入跟进组与友机共打同一目标，不单独滞留待命。"
                    "禁止攻击无雷达的 R_C01 指挥所，不得自行改换目标。")
     input_schema = {
         "target": "必填且必须与受领目标一致：R_S01 / R_S02 / R_F01 / R_G01。",
@@ -240,7 +240,7 @@ class SeadDecoyStrike(SeadSkill):
         ctx = bt.SeadContext(adapter, robot_id, self.name)
         ctx.output["target"] = target
         if not target:
-            return self._fail_fast(robot_id, ctx, time.time(), "没有受领的雷达目标；预备队保持待命")
+            return self._fail_fast(robot_id, ctx, time.time(), "没有认领到存活雷达目标；回到集群掩护位待命")
         from sead import doctrine
         if not doctrine.target_allowed("arm", target):
             return self._fail_fast(robot_id, ctx, time.time(),
@@ -259,7 +259,7 @@ class SeadDecoyStrike(SeadSkill):
 
 class SeadStandoffHold(SeadSkill):
     name = "sead_standoff_hold"
-    description = ("[炸弹卡车] 飞到红方 SAM 防区外的固定待机位并沿待机航线（南北往返）保持，不进入敌防空区；"
+    description = ("[重型战斗机] 飞到红方 SAM 防区外的固定待机位并沿待机航线（南北往返）保持，不进入敌防空区；"
                    "已获清场许可时，一旦出现可认领目标即结束。无需参数。")
     input_schema = {}
     output_schema = {"on_station": "是否到达待机位", "summary": "结果摘要"}
@@ -282,7 +282,7 @@ class SeadStandoffHold(SeadSkill):
 
 class SeadAwaitClearance(SeadSkill):
     name = "sead_await_clearance"
-    description = ("[炸弹卡车] 在防区外保持待机并向指挥官请求清场许可；收到指挥官的“清场”指令后本技能成功，"
+    description = ("[重型战斗机] 在防区外保持待机并向指挥官请求清场许可；收到指挥官的“清场”指令后本技能成功，"
                    "之后才允许使用 sead_strike 开火。")
     input_schema = {}
     output_schema = {"clearance": "是否已获清场许可", "summary": "结果摘要"}
@@ -303,10 +303,11 @@ class SeadAwaitClearance(SeadSkill):
 
 class SeadStrike(SeadSkill):
     name = "sead_strike"
-    description = ("[炸弹卡车] 对指定红方节点发射滑翔弹（需已获清场许可，且目标在本机 40km 射程内，"
-                   "技能会自动抵近到射程）。发射后进行毁伤评估，未命中自动补射，最多 4 发。")
+    description = ("[重型战斗机] 对指定红方节点发射滑翔弹（需已获清场许可，且目标在本机 40km 射程内，"
+                   "技能会自动抵近到射程）。清场后允许打击全部存活红方节点（含未被反辐射机群摧毁的"
+                   "雷达载体）。发射后进行毁伤评估，未命中自动补射，最多 4 发。")
     input_schema = {
-        "target": "必填。仅限残余 SAM/指挥所：R_S01 / R_S02 / R_C01。",
+        "target": "必填。清场后允许全部存活红方节点：R_S01 / R_S02 / R_F01 / R_G01 / R_C01。",
     }
     output_schema = {"target": "目标节点", "destroyed": "目标是否确认摧毁", "summary": "结果摘要"}
     sead_kinds = ("striker",)
@@ -324,7 +325,8 @@ class SeadStrike(SeadSkill):
         from sead import doctrine
         if not doctrine.target_allowed("striker", target):
             return self._fail_fast(robot_id, ctx, time.time(),
-                                   f"{target} 是 AR-UAV 雷达目标，不属于卡车残余 SAM/指挥所打击集合")
+                                   f"{target} 不在重型战斗机清场打击集合内"
+                                   "（R_S01/R_S02/R_F01/R_G01/R_C01）")
         if not adapter.mission.claim(target, robot_id):
             return self._fail_fast(robot_id, ctx, time.time(), f"{target} 已由友机认领，避免重复打击")
         ctx.say(f"{robot_id} 受领打击任务：对 {target} 发射滑翔弹。")

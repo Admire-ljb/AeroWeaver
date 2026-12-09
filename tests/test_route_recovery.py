@@ -57,7 +57,7 @@ class RouteRecoveryTests(unittest.TestCase):
             "last_ack": {},
         }
 
-    def _notify(self, robot_id, text, kind, details=None):
+    def _notify(self, robot_id, text, kind, details=None, chat=True, log_text=None):
         self.notifications.append((robot_id, text, kind, details))
 
     def test_diagnostic_contains_exact_altitude_speed_and_identity(self):
@@ -199,29 +199,16 @@ class RouteRecoveryTests(unittest.TestCase):
         self.assertEqual(root.children[-1].cycler.points, expected)
 
     def test_wave_slots_are_compact_and_deconflicted(self):
-        for robots in doctrine.AR_WAVES.values():
-            points = [doctrine.ar_standoff(robot) for robot in robots]
-            centre = doctrine.AR_WAVE_CENTRE[doctrine.AR_WAVE[robots[0]]]
-            for point in points:
-                self.assertLess(doctrine.distance_km(point[0], point[1], centre[0], centre[1]), 10.0)
-            for index, left in enumerate(points):
-                for right in points[index + 1:]:
-                    separation = doctrine.distance_km(left[0], left[1], right[0], right[1])
-                    self.assertGreater(separation, 5.0)
-                    self.assertGreaterEqual(abs(left[2] - right[2]), 500.0)
-
-    def test_wave_release_is_not_blocked_by_assembly(self):
-        self.adapter.mission.finish_arm_assignment("UAV_2")
-        self.adapter.mission.finish_arm_assignment("UAV_3")
-        self.assertTrue(self.adapter.mission.ar_wave_released("UAV_4"))
-        self.adapter.mission.reset("supervised-release")
-        adapter = SimpleNamespace(mission=self.adapter.mission,
-                                  alive=lambda robot_id: robot_id == "UAV_3")
-        runtime._release_wave2_when_wave1_terminal(adapter)
-        self.assertFalse(self.adapter.mission.ar_wave_released("UAV_4"))
-        adapter.alive = lambda robot_id: False
-        runtime._release_wave2_when_wave1_terminal(adapter)
-        self.assertTrue(self.adapter.mission.ar_wave_released("UAV_4"))
+        robots = doctrine.AR_STRIKE_GROUP
+        points = [doctrine.ar_standoff(robot) for robot in robots]
+        centre = doctrine.AR_GROUP_CENTRE
+        for point in points:
+            self.assertLess(doctrine.distance_km(point[0], point[1], centre[0], centre[1]), 10.0)
+        for index, left in enumerate(points):
+            for right in points[index + 1:]:
+                separation = doctrine.distance_km(left[0], left[1], right[0], right[1])
+                self.assertGreater(separation, 5.0)
+                self.assertGreaterEqual(abs(left[2] - right[2]), 500.0)
 
     def test_ack_timeout_is_not_a_rejection_or_unresponsive(self):
         self.adapter._leases["B_AR-UAV3"] = self.lease
@@ -247,8 +234,8 @@ class RouteRecoveryTests(unittest.TestCase):
         self.assertEqual(self.adapter.route_error("UAV_4"), "")
 
     def test_wave_release_enters_terminal_guidance_without_extra_transition(self):
-        self.adapter.mission.arm_targets["UAV_4"] = "R_G01"
-        self.adapter.mission._wave1_done.set()
+        # 集群放行信号：ISR 标记任一存活雷达目标 → 编队待命立即 SUCCESS（转入打击段）。
+        self.adapter.mission.mark_observed("R_G01", 24.3, 121.6, 10.0)
         position = {"lat_deg": 24.22, "lon_deg": 120.9, "alt_m": 7000.0,
                     "heading_deg": 90.0, "velocity_ned_mps": [0.0, 180.0, 0.0]}
         adapter = SimpleNamespace(
@@ -288,8 +275,46 @@ class RouteRecoveryTests(unittest.TestCase):
                          doctrine.AR_ATTACK_TRANSITION_SPEED_MPS)
         position["velocity_ned_mps"] = [0.0, 235.0, 0.0]
         self.assertEqual(node.update(), Status.RUNNING)
-        adapter.fly_to_marked.assert_called_with("UAV_2", "R_S01")
+        adapter.fly_to_marked.assert_called_with("UAV_2", "R_S01", owner="sead_decoy_strike")
         position["lon_deg"] = 121.63
+        self.assertEqual(node.update(), Status.SUCCESS)
+
+    def test_terminal_acceleration_degrades_to_waypoint_when_route_refused(self):
+        # 2026-12-07 会话证据：ROUTE_PLAN 二次捕获会被安全包线拒收
+        # （current_aircraft_state_outside_safety_envelope）。加速指令被拒时必须
+        # 降级为 WAYPOINT 直飞标记点（WAYPOINT 从未被拒收），而不是整技能失败。
+        self.adapter.mission.mark_observed("R_S01", 24.3, 121.63, 100.0)
+        self.adapter.mission.assign_arm_target("UAV_2", "R_S01")
+        position = {"lat_deg": 24.3, "lon_deg": 121.0, "alt_m": 7000.0,
+                    "speed_mps": 180.0, "velocity_ned_mps": [0.0, 180.0, 0.0]}
+        adapter = SimpleNamespace(mission=self.adapter.mission,
+                                  position_of=lambda robot_id: position,
+                                  fly_to=Mock(return_value={"status": "ACCEPTED"}),
+                                  fly_to_marked=Mock(return_value={
+                                      "status": "REJECTED",
+                                      "reason": "current_aircraft_state_outside_safety_envelope"}),
+                                  say=Mock(),
+                                  unresponsive=lambda robot_id: False,
+                                  route_error=lambda robot_id: "",
+                                  world=lambda: SimpleNamespace(sim_time_s=100.0))
+        ctx = bt.SeadContext(adapter, "UAV_2", "sead_decoy_strike")
+        node = bt.FlyToMarked(ctx, "R_S01")
+        node.initialise()
+        # 加速航路被拒 → 降级 WAYPOINT 直飞（同速同高度指向标记点），节点保持 RUNNING。
+        self.assertEqual(node.update(), Status.RUNNING)
+        adapter.fly_to_marked.assert_called()
+        adapter.fly_to.assert_called()
+        self.assertEqual(adapter.fly_to.call_args.args[1], 24.3)    # 标记点纬度
+        self.assertEqual(adapter.fly_to.call_args.args[4],
+                         doctrine.AR_ATTACK_TRANSITION_SPEED_MPS)
+        # 速度长期未达门限但已进入 8 km 攻击转换半径 → 就近转入终端段，不判超时。
+        node.accel_started_wall = time.time() - 3600.0
+        position["velocity_ned_mps"] = [0.0, 205.0, 0.0]
+        position["lon_deg"] = 121.58        # 距标记 ~4.4 km，处于 3~8 km 转换带
+        self.assertEqual(node.update(), Status.RUNNING)
+        self.assertTrue(node.speed_gate_passed)
+        self.assertTrue(node.route_sent)    # 终端段指令（含拒收降级）已发出
+        position["lon_deg"] = 121.63        # 进入 3 km 撞击区
         self.assertEqual(node.update(), Status.SUCCESS)
 
 

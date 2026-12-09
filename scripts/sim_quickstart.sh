@@ -370,7 +370,7 @@ else
   info "Starting AeroWeaver backend with PX4 adapter"
   PYTHONPATH="${GZ_PYTHONPATH:+$GZ_PYTHONPATH:}${PYTHONPATH:-}" \
   SIM_ADAPTER=px4 PX4_GZ_WORLD="$WORLD" PX4_SIM_MODEL="$MODEL" AEROWEAVER_PORT="$PORT" \
-    "$PYTHON" backend/server.py >"$SERVER_LOG" 2>&1 &
+    "$PYTHON" -u backend/run_server.py >"$SERVER_LOG" 2>&1 &
   echo $! > "$SERVER_PID_FILE"
   ok "Backend started (PID $(cat "$SERVER_PID_FILE"), log: $SERVER_LOG)"
 fi

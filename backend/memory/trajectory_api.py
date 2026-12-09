@@ -1,10 +1,18 @@
-"""Read-only episode and transition inspection, independent of learning retrieval."""
+"""Read-only episode and transition inspection, independent of learning retrieval.
+
+FastAPI 迁移版：Flask 路由改为模块级 APIRouter（app.main include），
+``register_trajectory_api(app, get_memory)`` 改为 ``configure_trajectory_api(get_memory)``。
+"""
 
 from contextlib import closing
 import json
+import logging
 import sqlite3
 
-from flask import jsonify, request
+from fastapi import APIRouter, Query
+from typing import Optional
+
+logger = logging.getLogger(__name__)
 
 
 class TrajectoryBrowser:
@@ -98,50 +106,81 @@ class TrajectoryBrowser:
         return record
 
 
-def register_trajectory_api(app, get_memory):
-    def browser():
-        memory = get_memory()
-        if memory is None:
-            raise RuntimeError("Trajectory memory is not initialized")
-        return TrajectoryBrowser(memory.path)
+_get_memory = None  # configure_trajectory_api 注入
 
-    def pagination():
-        limit, offset = int(request.args.get("limit", 40)), int(request.args.get("offset", 0))
-        if not 1 <= limit <= 200 or offset < 0:
-            raise ValueError("Expected limit 1..200 and offset >= 0")
-        return {"limit": limit, "offset": offset}
+router = APIRouter()
 
-    def respond(operation):
-        try:
-            value = operation(browser())
-            if value is None:
-                return jsonify(ok=False, error="Record not found"), 404
-            return jsonify(ok=True, **value)
-        except ValueError as exc:
-            return jsonify(ok=False, error=str(exc)), 400
-        except (RuntimeError, sqlite3.Error):
-            app.logger.exception("Trajectory inspection unavailable")
-            return jsonify(ok=False, error="Trajectory memory is unavailable"), 503
 
-    @app.get("/api/memory/trajectory-stats")
-    def trajectory_stats():
-        return respond(lambda b: {"stats": b.stats()})
+def configure_trajectory_api(get_memory) -> None:
+    """由 app.main 在启动时注入共享经验存储的访问器。"""
+    global _get_memory
+    _get_memory = get_memory
 
-    @app.get("/api/memory/episodes")
-    def trajectory_episodes():
-        return respond(lambda b: b.episodes(query=request.args.get("q", ""), **pagination()))
 
-    @app.get("/api/memory/episodes/<episode_id>")
-    def trajectory_episode(episode_id):
-        return respond(lambda b: b.episode(episode_id))
+def _browser():
+    memory = _get_memory() if _get_memory is not None else None
+    if memory is None:
+        raise RuntimeError("Trajectory memory is not initialized")
+    return TrajectoryBrowser(memory.path)
 
-    @app.get("/api/memory/transitions")
-    def trajectory_transitions():
-        return respond(lambda b: b.transitions(
-            episode=request.args.get("episode_id"), agent=request.args.get("agent_id"),
-            role=request.args.get("role"), query=request.args.get("q", ""),
-            failed=request.args.get("failed") == "true", **pagination()))
 
-    @app.get("/api/memory/transitions/<record_id>")
-    def trajectory_transition(record_id):
-        return respond(lambda b: ({"record": row} if (row := b.transition(record_id)) else None))
+def _pagination(limit: Optional[str], offset: Optional[str]):
+    limit, offset = int(limit if limit is not None else 40), int(offset if offset is not None else 0)
+    if not 1 <= limit <= 200 or offset < 0:
+        raise ValueError("Expected limit 1..200 and offset >= 0")
+    return {"limit": limit, "offset": offset}
+
+
+def _respond(operation):
+    from app.routers.common import jsonify
+
+    try:
+        value = operation(_browser())
+        if value is None:
+            return jsonify(ok=False, error="Record not found", status_code=404)
+        return jsonify(ok=True, **value)
+    except ValueError as exc:
+        return jsonify(ok=False, error=str(exc), status_code=400)
+    except (RuntimeError, sqlite3.Error):
+        logger.exception("Trajectory inspection unavailable")
+        return jsonify(ok=False, error="Trajectory memory is unavailable", status_code=503)
+
+
+@router.get("/api/memory/trajectory-stats")
+def trajectory_stats():
+    return _respond(lambda b: {"stats": b.stats()})
+
+
+@router.get("/api/memory/episodes")
+def trajectory_episodes(
+    q: Optional[str] = Query(default=""),
+    limit: Optional[str] = Query(default=None),
+    offset: Optional[str] = Query(default=None),
+):
+    return _respond(lambda b: b.episodes(query=q or "", **_pagination(limit, offset)))
+
+
+@router.get("/api/memory/episodes/{episode_id}")
+def trajectory_episode(episode_id: str):
+    return _respond(lambda b: b.episode(episode_id))
+
+
+@router.get("/api/memory/transitions")
+def trajectory_transitions(
+    episode_id: Optional[str] = Query(default=None),
+    agent_id: Optional[str] = Query(default=None),
+    role: Optional[str] = Query(default=None),
+    q: Optional[str] = Query(default=""),
+    failed: Optional[str] = Query(default=None),
+    limit: Optional[str] = Query(default=None),
+    offset: Optional[str] = Query(default=None),
+):
+    return _respond(lambda b: b.transitions(
+        episode=episode_id, agent=agent_id,
+        role=role, query=q or "",
+        failed=(failed or "") == "true", **_pagination(limit, offset)))
+
+
+@router.get("/api/memory/transitions/{record_id}")
+def trajectory_transition(record_id: str):
+    return _respond(lambda b: ({"record": row} if (row := b.transition(record_id)) else None))

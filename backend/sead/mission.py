@@ -3,7 +3,7 @@
 
 它不是记忆模块（zeroshot：不跨任务学习），而是一次任务运行期内所有无人机
 行为树共享的“作战黑板”：交战规则（清场许可 / 暂停 / 中止）、目标节点存活、
-目标认领（防止两辆卡车打同一个节点），以及给操作员看的事件流水。
+目标认领（防止两架重型战斗机打同一个节点），以及给操作员看的事件流水。
 """
 
 from __future__ import annotations
@@ -18,7 +18,10 @@ CLEARANCE_WORDS = (
     "开始打击", "批准开火", "clearance", "cleared", "engage", "open fire", "approved",
 )
 HOLD_WORDS = ("暂停", "保持待机", "继续待机", "先待机", "不要开火", "暂不开火", "不准开火", "hold", "stand by")
-ABORT_WORDS = ("返航", "中止", "终止任务", "退出战斗", "放弃任务", "abort", "rtb", "recall")
+# 返航是正式指令（2026-12-07）：全体存活飞机返回出生空域待命并在态势页同步显示
+# 返航状态；此前"返航"混在 ABORT 里只释放航路，任务卡停留在旧战果状态。
+RTB_WORDS = ("返航", "回航", "回家", "rtb", "recall", "return home")
+ABORT_WORDS = ("中止", "终止任务", "退出战斗", "放弃任务", "abort")
 STATUS_WORDS = ("状态", "战况", "战果", "汇报", "进展", "status", "situation", "report")
 NEGATION_MARKERS = ("不要", "不准", "暂不", "先别", "别", "不得")
 
@@ -36,7 +39,7 @@ def classify_followup(text: str) -> str | None:
             token = marker + word
             if token in lowered or token in str(text):
                 return "HOLD"
-    groups = (("ABORT", ABORT_WORDS), ("CLEARANCE", CLEARANCE_WORDS),
+    groups = (("RTB", RTB_WORDS), ("ABORT", ABORT_WORDS), ("CLEARANCE", CLEARANCE_WORDS),
               ("HOLD", HOLD_WORDS), ("STATUS", STATUS_WORDS))
     for order, words in groups:
         if any(word in lowered for word in words):
@@ -67,6 +70,11 @@ class SeadMission:
             self.hold_stop = threading.Event()   # stops the post-mission holding patterns
             self.arm_targets: dict[str, str] = {}
             self.claims: dict[str, str] = {}
+            # 认领按机种分表：R_S01/R_S02 既是 AR 的撞击目标也是重型战斗机的打击目标，
+            # 两类打击互补并行（撞雷达 + 投弹），互不阻塞对方的认领（2026-12-06 清场
+            # 响应一快一慢事故：AR 认领饿死了战斗机的 claimable）。
+            self.striker_claims: dict[str, str] = {}
+            self.paired: dict[str, str] = {}   # 跟进配对：全部雷达被认领时的共打成员（不占独占认领位）
             self.preferred: dict[str, str] = {}
             self.node_alive: dict[str, bool] = {node: True for node in doctrine.NODES}
             self.node_destroyed_by: dict[str, str] = {}
@@ -81,9 +89,9 @@ class SeadMission:
             self.commander_source = ""
             self.plan_source: dict[str, str] = {}
             self.arm_impact: dict[str, str] = {}
-            self.wave_on_station: dict[int, set[str]] = {wave: set() for wave in doctrine.AR_WAVES}
-            self._wave1_pending: set[str] = set(doctrine.AR_WAVES[1])
-            self._wave1_done = threading.Event()
+            self.shots: dict[str, dict] = {}   # 战斗机开火登记（node→最近一发，供 BDA 待判投影）
+            self.recalled: set[str] = set()   # 指挥官单机返航（巡逻循环据此停发航路）
+            self.rtb = False                  # 全局返航已下达（2026-12-07 正式化）
 
     def cancel_mission(self) -> None:
         with self._lock:
@@ -125,12 +133,29 @@ class SeadMission:
                 self._log("order", f"指挥官下达清场指令：{self.clearance_text}")
             return changed
 
+    def order_rtb(self) -> bool:
+        """返航（正式指令）：全体存活飞机返回出生空域待命。
+
+        记录全局返航标志、召回全体（各机驻留循环据此停发航路）、撤销全部打击
+        认领。实际归航航路由调用方（runtime._followup）逐机下发 fly_to 出生点。
+        """
+        with self._lock:
+            changed = not self.rtb
+            self.rtb = True
+            self.recalled.update(doctrine.ROSTER)
+            self.claims.clear()
+            self.striker_claims.clear()
+            self.paired.clear()
+            if changed:
+                self._log("order", "指挥官下达返航指令：全体存活飞机返回出生空域待命")
+            return changed
+
     def order_hold(self) -> bool:
         with self._lock:
             if self.hold:
                 return False
             self.hold = True
-            self._log("order", "指挥官下达暂停指令：炸弹卡车保持待机")
+            self._log("order", "指挥官下达暂停指令：重型战斗机保持待机")
             return True
 
     def order_abort(self) -> None:
@@ -139,6 +164,20 @@ class SeadMission:
             self.cancel.set()
             self.hold_stop.set()
             self._log("order", "指挥官下达中止指令：全体返航（恢复默认待机航线）")
+
+    # ---- per-UAV recall -------------------------------------------------------------
+    def recall(self, robot_id: str) -> bool:
+        """指挥官对单机下达返航：标记该机（巡逻循环据此停发航路）。返回是否为新召回。"""
+        with self._lock:
+            fresh = robot_id not in self.recalled
+            self.recalled.add(robot_id)
+            if fresh:
+                self._log("order", f"指挥官单机返航指令：{robot_id} 释放外部航路")
+            return fresh
+
+    def is_recalled(self, robot_id: str) -> bool:
+        with self._lock:
+            return robot_id in self.recalled
 
     def strike_permitted(self) -> bool:
         """Trucks may only launch after an explicit operator clearance."""
@@ -227,49 +266,93 @@ class SeadMission:
             else:
                 self.preferred.pop(robot, None)
 
+    def _claim_map(self, robot: str) -> dict[str, str]:
+        """认领表按机种分表：AR 撞击与战斗机投弹对同一目标的打击互补，互不阻塞。"""
+        return self.claims if doctrine.ROSTER.get(robot, {}).get("kind") == "arm" else self.striker_claims
+
     def claimable(self, robot: str) -> str | None:
         """Return one alive, role-valid, unclaimed target without claiming it."""
         with self._lock:
             kind = doctrine.ROSTER.get(robot, {}).get("kind", "")
             priority = (doctrine.RADAR_TARGET_PRIORITY if kind == "arm"
                         else doctrine.STRIKER_TARGET_PRIORITY if kind == "striker" else [])
+            claim_map = self._claim_map(robot)
             preferred = (self.arm_targets.get(robot) if kind == "arm" else self.preferred.get(robot))
             if preferred:
                 if (doctrine.target_allowed(kind, preferred) and self.node_alive.get(preferred, False)
-                        and self.claims.get(preferred) in (None, robot)):
+                        and claim_map.get(preferred) in (None, robot)):
                     return preferred
                 # An explicitly assigned AR-UAV never silently changes to another target.
                 if kind == "arm":
-                    return None
+                    # 跟进配对例外：受领目标存活且已入跟进组 → 即便被友机独占认领也可打
+                    if self.node_alive.get(preferred, False) and self.paired.get(robot) == preferred:
+                        return preferred
+                    if self.node_alive.get(preferred, False):
+                        return None
+                    # 受领目标已被友机摧毁（2026-12-07 修复）：集群战法下 arm_targets 是本机
+                    # 的上一认领而非指挥官硬指派，目标已毁即作废，继续按优先序认领其余存活
+                    # 雷达——否则本机永久领不到目标（战斗机清场扩权后会与 AR 共打同一雷达）。
             alive = [node for node in priority if self.node_alive.get(node, False)]
-            candidates = [node for node in alive if self.claims.get(node) in (None, robot)]
+            candidates = [node for node in alive if claim_map.get(node) in (None, robot)]
             return candidates[0] if candidates else None
 
     def claim_next(self, robot: str) -> str | None:
         """Atomically claim the preferred or next role-valid target."""
         with self._lock:
             target = self.claimable(robot)
-            if target is not None and self.claim(target, robot):
-                if doctrine.ROSTER.get(robot, {}).get("kind") == "arm":
+            if target is not None:
+                if self.claim(target, robot):
+                    if doctrine.ROSTER.get(robot, {}).get("kind") == "arm":
+                        self.arm_targets[robot] = target
+                    return target
+                if self.paired.get(robot) == target:
+                    # 跟进配对：不占用独占认领位，登记受领目标即视为认领成功
                     self.arm_targets[robot] = target
-                return target
+                    return target
             return None
+
+    def pair_follow_target(self, robot: str) -> str | None:
+        """全部存活雷达均被友机独占认领时，把本机编入跟进组与认领者共打同一目标。
+
+        5 机对 4 雷达的编制下，第五架不再滞留编队掩护位干等队友战损——立即随队
+        跟进：选当前打击机数最少的目标（并列取目标优先序靠前），不占用独占认领
+        位；认领友机被击落或撞击未中释放认领后，本机可自然晋升为独占认领者。"""
+        with self._lock:
+            if doctrine.ROSTER.get(robot, {}).get("kind") != "arm":
+                return None
+            alive = [node for node in doctrine.RADAR_TARGET_PRIORITY
+                     if self.node_alive.get(node, False)]
+            if not alive:
+                return None
+            if any(self.claims.get(node) in (None, robot) for node in alive):
+                return None          # 还有独占可领的目标：走正常认领，不配对
+            owners: dict[str, int] = {}
+            for other, node in self.arm_targets.items():
+                if other != robot and node in alive and self.node_alive.get(node, False):
+                    owners[node] = owners.get(node, 0) + 1
+            best = min(alive, key=lambda node: (owners.get(node, 0),
+                                                doctrine.RADAR_TARGET_PRIORITY.index(node)))
+            self.paired[robot] = best
+            self.arm_targets[robot] = best
+            return best
 
     def claim(self, node: str, robot: str) -> bool:
         with self._lock:
             kind = doctrine.ROSTER.get(robot, {}).get("kind", "")
             if not doctrine.target_allowed(kind, node) or not self.node_alive.get(node, False):
                 return False
-            owner = self.claims.get(node)
+            claim_map = self._claim_map(robot)
+            owner = claim_map.get(node)
             if owner is not None and owner != robot:
                 return False
-            self.claims[node] = robot
+            claim_map[node] = robot
             return True
 
     def release_claim(self, node: str, robot: str) -> None:
         with self._lock:
-            if self.claims.get(node) == robot:
-                del self.claims[node]
+            for claim_map in (self.claims, self.striker_claims):
+                if claim_map.get(node) == robot:
+                    del claim_map[node]
 
     def assign_arm_target(self, robot: str, node: str | None) -> bool:
         with self._lock:
@@ -287,44 +370,40 @@ class SeadMission:
         with self._lock:
             return self.arm_targets.get(robot) or ""
 
-    # ---- AR-UAV wave and terminal-impact ownership -----------------------------------
-    def wave_formed(self, robot: str) -> bool:
-        """All surviving members of this wave are on station before holding as a group."""
+    # ---- AR-UAV strike-group release and terminal-impact ownership -------------------
+    def any_marked_radar(self) -> bool:
+        """集群放行信号：任一存活雷达目标已有有效 ISR 标记（5 机同时进入打击段）。"""
         with self._lock:
-            wave = doctrine.AR_WAVE[robot]
-            return all(member in self.wave_on_station[wave] for member in doctrine.AR_WAVES[wave])
-
-    def mark_wave_on_station(self, robot: str) -> None:
-        with self._lock:
-            self.wave_on_station[doctrine.AR_WAVE[robot]].add(robot)
-
-    def ar_wave_released(self, robot: str) -> bool:
-        wave = doctrine.AR_WAVE.get(robot)
-        if wave == 2 and not self._wave1_done.is_set():
-            # Combat termination is independent of generic executor retries or chat.
-            # A platform gone from AFSIM is terminal, even if no outer callback ran.
-            terminal = set(self.arm_impact)
-            for member in doctrine.AR_WAVES[1]:
-                assigned = self.arm_targets.get(member)
-                if assigned and assigned in terminal:
-                    self._wave1_pending.discard(member)
-            if not self._wave1_pending:
-                self._wave1_done.set()
-        return wave == 1 or (wave == 2 and self._wave1_done.is_set())
+            return any(self.is_marked(node) for node in doctrine.RADAR_TARGET_PRIORITY)
 
     def finish_arm_assignment(self, robot: str) -> None:
-        """Mark first-wave termination and release only claims with no impact in flight."""
-        wave = doctrine.AR_WAVE.get(robot)
+        """Mark the arm member terminal and release only claims with no impact in flight."""
         with self._lock:
-            if wave is not None:
-                self.wave_on_station[wave].discard(robot)
             target = self.arm_targets.get(robot)
             if target and target not in self.arm_impact and self.node_alive.get(target, False):
                 self.release_claim(target, robot)
-            if doctrine.AR_WAVE.get(robot) == 1:
-                self._wave1_pending.discard(robot)
-                if not self._wave1_pending:
-                    self._wave1_done.set()
+            self.paired.pop(robot, None)
+
+    def promote_follow_claim(self, node: str, robot: str) -> bool:
+        """跟进机晋升为独占认领者（Impact 复核前调用，2026-12-08）。
+
+        登记的认领者已不在位（认领被释放，或认领者战损/消耗后认领尚未释放）时，
+        跟到跟前的跟进机接管认领完成撞击——否则"跟进修补"只是陪跑到终端被拒。
+        认领者是否存活由调用方（Impact 节点查 adapter.alive）判断，黑板只管表。
+        """
+        with self._lock:
+            if self.paired.get(robot) != node or not self.node_alive.get(node, False):
+                return False
+            owner = self.claims.get(node)
+            if owner == robot:
+                return True
+            if owner is not None:
+                del self.claims[node]
+            self.claims[node] = robot
+            self.arm_targets[robot] = node
+            self.paired.pop(robot, None)
+            self._log("info", f"{robot} 晋升为 {node} 独占认领者（原认领 {owner or '无'} 已不在位）")
+            return True
 
     def try_begin_arm_impact(self, node: str, robot: str) -> bool:
         with self._lock:
@@ -341,6 +420,26 @@ class SeadMission:
         with self._lock:
             if self.arm_impact.get(node) == robot:
                 del self.arm_impact[node]
+
+    # ---- strike-in-progress projection (态势页"打击中·待战果评估"的数据源) -----------
+    def record_shot(self, node: str, robot: str, sim_time: float) -> None:
+        """Register a fighter glide-bomb launch: keeps only the latest shot per node.
+
+        补射覆盖旧登记——BDA 待判窗口永远以最新一发为基准（与 Assess 节点语义一致）。
+        """
+        with self._lock:
+            self.shots[node] = {"robot": str(robot), "sim_time": float(sim_time)}
+
+    def engagement_snapshot(self) -> dict:
+        """Locked copies of the engagement tables for read-only projections."""
+        with self._lock:
+            return {
+                "claims": dict(self.claims),
+                "striker_claims": dict(self.striker_claims),
+                "paired": dict(self.paired),
+                "arm_impact": dict(self.arm_impact),
+                "shots": {node: dict(entry) for node, entry in self.shots.items()},
+            }
 
     # ---- operator-facing bookkeeping ------------------------------------------------
     def log(self, text: str, sim_time: float | None = None, kind: str = "info") -> None:
@@ -369,6 +468,12 @@ class SeadMission:
         """Read-only copy of observations retained for status/attribution displays."""
         with self._lock:
             return dict(self._observation_evidence)
+
+    def events_tail(self, limit: int = 50, kind: str | None = None) -> list[dict]:
+        """事件流水尾部拷贝（指挥侧 MCP 工具用）；kind 可过滤（order/bda/sensor/info…）。"""
+        with self._lock:
+            items = self.events if kind is None else [e for e in self.events if e.get("kind") == kind]
+            return [dict(e) for e in items[-max(1, min(int(limit), 200)):]]
 
     def summary(self) -> dict:
         with self._lock:

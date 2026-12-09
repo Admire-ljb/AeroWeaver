@@ -15,7 +15,7 @@ $env:PYTHONUTF8 = '1'
 $env:PYTHONIOENCODING = 'utf-8'
 $env:PATH = 'D:\software\Miniconda\envs\cc;D:\software\Miniconda\envs\cc\Scripts;D:\software\Miniconda\envs\cc\Library\bin;' + $env:PATH
 New-Item -ItemType Directory -Path (Join-Path $PSScriptRoot 'logs') -Force | Out-Null
-$process = Start-Process -FilePath $python -ArgumentList '-u','backend/server.py' -WorkingDirectory $PSScriptRoot -WindowStyle Hidden -RedirectStandardOutput (Join-Path $PSScriptRoot 'logs\server.stdout.log') -RedirectStandardError (Join-Path $PSScriptRoot 'logs\server.stderr.log') -PassThru
+$process = Start-Process -FilePath $python -ArgumentList '-u','backend/run_server.py' -WorkingDirectory $PSScriptRoot -WindowStyle Hidden -RedirectStandardOutput (Join-Path $PSScriptRoot 'logs\server.stdout.log') -RedirectStandardError (Join-Path $PSScriptRoot 'logs\server.stderr.log') -PassThru
 $process.Id | Set-Content -LiteralPath (Join-Path $PSScriptRoot 'logs\server.pid')
 for ($i = 0; $i -lt 45; $i++) {
     if ($process.HasExited) { throw 'Server exited. See logs\server.stderr.log.' }

@@ -75,6 +75,7 @@ class BridgeState:
         self.control: dict = {}
         self.frames: int = 0
         self.last_frame_wall: float = 0.0
+        self.last_sim_advance_wall: float = 0.0   # wall time the remote sim clock last advanced
         self.removed: set[str] = set()        # platforms that disappeared (deleted in AFSIM)
         self.killed: set[str] = set()         # targets of a KILLED weapon event
         self.events: list[dict] = []          # bounded weapon/control event log
@@ -97,6 +98,21 @@ class BridgeState:
     def sim_alive(self, max_age_s: float = 3.0) -> bool:
         with self._lock:
             return self.frames > 0 and (time.monotonic() - self.last_frame_wall) <= max_age_s
+
+    def sim_ended(self, plateau_s: float = 5.0) -> bool:
+        """True while frames keep arriving but the remote sim clock stopped advancing.
+
+        At end_time AFSIM keeps the XIO stream alive at the frozen sim_time (with
+        surviving platforms still published), so the reliable finished signature is a
+        simulation-clock plateau under live frame flow. A manual Warlock pause shows
+        the same signature; the UI banner states the clock stopped, not why.
+        """
+        with self._lock:
+            if self.frames <= 0:
+                return False
+            if (time.monotonic() - self.last_frame_wall) > plateau_s + 2.0:
+                return False  # frames stopped entirely: bridge lost, not a finished run
+            return (time.monotonic() - self.last_sim_advance_wall) >= plateau_s
 
     def entity(self, name: str) -> dict | None:
         with self._lock:
@@ -181,6 +197,10 @@ class BridgeState:
                     if name not in names and self.frames > 0:
                         del self.entities[name]
                         self.removed.add(name)
+                if self.sim_time_s is None or sim_time > self.sim_time_s or sim_time < self.sim_time_s - 60.0:
+                    # Clock advanced (or a new run jumped in) — the end-of-run plateau
+                    # detector keys off this wall-clock stamp.
+                    self.last_sim_advance_wall = time.monotonic()
                 self.sim_time_s = sim_time
                 self.sim_rate = float(message.get("sim_rate") or 1.0)
                 self.control = dict(message.get("control") or {})

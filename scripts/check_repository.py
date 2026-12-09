@@ -28,7 +28,7 @@ REQUIRED_FILES = [
     "pyproject.toml",
     ".github/SECURITY.md",
     ".github/workflows/ci.yml",
-    "backend/server.py",
+    "backend/app/main.py",
     "tests/test_mock_adapter.py",
     "tests/test_server_smoke.py",
     "scripts/smoke_mock.sh",

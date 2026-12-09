@@ -1,0 +1,5 @@
+# FastAPI 迁移版后端依赖（backend/app/ 包；flask 相关依赖仅 legacy 参考实现需要）
+fastapi>=0.115
+uvicorn[standard]>=0.30
+python-socketio>=5.11
+python-engineio>=4.9

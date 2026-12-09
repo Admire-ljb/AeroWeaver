@@ -55,16 +55,19 @@ def record_selection(robot_id: str, *, task: str, kind: str, allowed: list[str],
 
 def record_execution(robot_id: str, *, skill: str, parameters: dict | None = None,
                      status: str, summary: str | None = None) -> None:
-    """status: 'running' starts (or refreshes) the entry; 'done'/'failed' closes it."""
+    """status: 'running'/'rtb' starts (or refreshes) the entry; 'done'/'failed' closes it.
+
+    'rtb' marks a recalled aircraft flying home (fleet card shows 返航中).
+    """
     with _LOCK:
         ctx = _CTX.setdefault(str(robot_id), {})
         now = time.time()
         state = ctx.setdefault("execution", {})
-        if status == "running":
+        if status in ("running", "rtb"):
             state.update({
                 "skill": str(skill or ""),
                 "parameters": json.loads(json.dumps(parameters or {}, ensure_ascii=False, default=str)),
-                "status": "running",
+                "status": status,
                 "summary": None,
                 "started_at": now,
             })

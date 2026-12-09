@@ -1,3 +1,18 @@
+# 0.Ollama 并发与驻留设置（2026-12-06 新增）
+# ① OLLAMA_NUM_PARALLEL=8：让 DEAD 任务的 8 次技能选择请求真并行，不再排队串行
+# ② OLLAMA_KEEP_ALIVE=30m：模型驻留内存 30 分钟，避免每次任务第一击付 10 秒级冷加载
+# 两个变量都必须在 ollama 服务进程启动时就存在，运行中设置无效。
+setx OLLAMA_NUM_PARALLEL 8
+setx OLLAMA_KEEP_ALIVE 30m
+# 然后重启 Ollama（托盘退出再打开，或）：
+Stop-Process -Name "ollama app" -Force -ErrorAction SilentlyContinue
+Stop-Process -Name "ollama" -Force -ErrorAction SilentlyContinue
+Start-Sleep 2
+$env:OLLAMA_NUM_PARALLEL = "8"
+$env:OLLAMA_KEEP_ALIVE = "30m"
+Start-Process "C:\Users\XEZYNLA\AppData\Local\Programs\Ollama\ollama app.exe"
+# 验证服务恢复：curl http://127.0.0.1:11434/api/tags 应返回模型列表
+
 # 1.启动 AeroWeaver
 Set-Location E:\pastar\AEI_code\AeroWeaver
 

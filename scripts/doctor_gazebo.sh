@@ -195,10 +195,10 @@ check_python_import mavsdk "Install with: python3 -m pip install mavsdk"
 
 printf "\n"
 info "5/7 Checking AeroWeaver server path"
-if [ -f "$PROJECT_DIR/backend/server.py" ]; then
-  pass "backend/server.py exists"
+if [ -f "$PROJECT_DIR/backend/app/main.py" ]; then
+  pass "backend/app/main.py exists"
 else
-  fail "backend/server.py missing; run this script from the AeroWeaver repository."
+  fail "backend/app/main.py missing; run this script from the AeroWeaver repository."
 fi
 if [ -f "$PROJECT_DIR/backend/sim/gz_sensor_bridge.py" ]; then
   pass "Gazebo sensor bridge exists"
@@ -211,7 +211,7 @@ info "6/7 Suggested commands"
 printf "  Setup once:      ./scripts/setup_px4.sh\n"
 printf "  Research demo:   ./scripts/sim_quickstart.sh\n"
 printf "  Start sim:       ./scripts/start_sim.sh %s %s\n" "$WORLD" "$MODEL"
-printf "  Start backend:   SIM_ADAPTER=px4 PX4_GZ_WORLD=%s PX4_SIM_MODEL=%s python backend/server.py\n" "$WORLD" "$MODEL"
+printf "  Start backend:   SIM_ADAPTER=px4 PX4_GZ_WORLD=%s PX4_SIM_MODEL=%s python backend/run_server.py\n" "$WORLD" "$MODEL"
 printf "  Status checks:   curl http://localhost:5001/api/status && curl http://localhost:5001/api/sensor/status\n"
 printf "  Logs:            /tmp/aeroweaver_dds.log /tmp/aeroweaver_gz.log /tmp/aeroweaver_px4.log\n"
 

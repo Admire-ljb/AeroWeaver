@@ -63,7 +63,13 @@ def _load_soft_skill_doc(name):
 
 def build_unified_prompt(skill_table="", perception_summary="", world_state_str="",
                          camera_description="", soft_skills_summary="", robot_id="UAV_1"):
-    """构建统一 system prompt, 让 LLM 同时具备对话、感知和规划能力。"""
+    """构建统一 system prompt（静态段）与动态观测块。
+
+    Returns:
+        (system_prompt, live_block): system 只含静态身份/技能/规则——逐字节稳定，
+        本地推理可命中前缀 KV 缓存；实时感知与机体状态由调用方拼接到本轮
+        user 消息开头，不再嵌入 system（此前每次调用都在破坏前缀缓存）。
+    """
     soul = _read_file(PROFILE_DIR / "SOUL.md")
     body = _read_file(PROFILE_DIR / "BODY.md", max_chars=500)
     # AEROWEAVER_ZEROSHOT=1: no prior experience, skill statistics or soft-skill
@@ -94,17 +100,15 @@ def build_unified_prompt(skill_table="", perception_summary="", world_state_str=
     if memory and "暂无" not in memory:
         parts.append(f"## 我的经验\n{memory}")
 
-    # 感知
-    perception_block = ""
+    # 感知与机体状态是易变数据：不进 system（保前缀稳定），由调用方拼到 user 消息
+    live_lines = []
     if perception_summary:
-        perception_block += perception_summary
+        live_lines.append(perception_summary)
     if camera_description:
-        perception_block += f"\n\n### 最近的视觉分析\n{camera_description}"
-    if perception_block:
-        parts.append(f"## 我感知到的环境\n{perception_block}")
-
+        live_lines.append(f"### 最近的视觉分析\n{camera_description}")
     if world_state_str:
-        parts.append(f"## 我的当前状态\n{world_state_str}")
+        live_lines.append(f"## 我的当前状态\n{world_state_str}")
+    live_block = "\n\n".join(live_lines)
 
     # 技能表
     if skill_table:
@@ -151,7 +155,7 @@ def build_unified_prompt(skill_table="", perception_summary="", world_state_str=
         "**切记: 你的身体只听 JSON plan, 不听你的文字描述。没有 plan = 没有动作。**"
     )
 
-    return "\n\n---\n\n".join(parts)
+    return "\n\n---\n\n".join(parts), live_block
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -333,7 +337,7 @@ def unified_chat(
     Returns:
         dict: {"type": "chat"|"plan", "text": str, "plan": list|None}
     """
-    system_prompt = build_unified_prompt(
+    system_prompt, live_block = build_unified_prompt(
         skill_table=skill_table,
         perception_summary=perception_summary,
         world_state_str=world_state_str,
@@ -348,13 +352,22 @@ def unified_chat(
             "If the operator asks for a physical action, discuss it without executing it."
         )
 
+    # 静态 system 前缀保缓存；实时观测拼在 user 消息；历史 assistant 条目截断瘦身
     messages = [{"role": "system", "content": system_prompt}]
     for msg in chat_history[-20:]:
-        messages.append({"role": msg["role"], "content": msg["content"]})
-    messages.append({"role": "user", "content": user_input})
+        content = str(msg.get("content") or "")
+        if msg.get("role") == "assistant" and len(content) > 200:
+            content = content[:200] + "……（摘要截断）"
+        messages.append({"role": msg["role"], "content": content})
+    user_content = (live_block + "\n\n---\n\n" + user_input) if live_block else user_input
+    messages.append({"role": "user", "content": user_content})
 
     try:
-        raw = llm_client.chat(messages, temperature=0.7, max_tokens=1200)
+        if conversation_only:
+            raw = llm_client.chat(messages, temperature=0.7, max_tokens=800)
+        else:
+            # 技能计划 JSON 输出本就很小：低温保格式稳定，小上限防跑偏
+            raw = llm_client.chat(messages, temperature=0.2, max_tokens=200)
         if conversation_only:
             raw_text = (raw or "").strip()
             candidate_plan = _extract_plan(raw_text) or []
@@ -396,7 +409,7 @@ def unified_chat(
             messages.append({"role": "assistant", "content": raw})
             messages.append({"role": "user", "content": HALLUCINATION_CORRECTION_PROMPT.replace("UAV_1", robot_id)})
 
-            raw2 = llm_client.chat(messages, temperature=0.3, max_tokens=1000)
+            raw2 = llm_client.chat(messages, temperature=0.2, max_tokens=200)
             result2 = _bind_plan_to_robot(parse_response(raw2), robot_id)
 
             if result2["type"] == "plan" and result2["plan"]:

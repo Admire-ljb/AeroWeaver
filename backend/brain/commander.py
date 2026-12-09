@@ -3,8 +3,19 @@
 from __future__ import annotations
 
 import json
+import logging
 import math
 import re
+
+logger = logging.getLogger(__name__)
+
+
+def _log_raw_reply(stage: str, raw) -> None:
+    """LLM 原始输出落盘到文件日志（解析/整形前）：指挥官数据流核验用，不推界面。"""
+    try:
+        logger.info("[%s] 原始输出：\n%s", stage, str(raw or "").strip())
+    except Exception:
+        pass
 
 from brain.uav_agent_context import normalize_robot_id
 from memory.roles import infer_role, normalize_role
@@ -34,6 +45,86 @@ def _extract_json(text: str) -> dict | None:
     return None
 
 
+class CommanderNarrativeStream:
+    """Incrementally decode the operator-facing narrative out of the commander's JSON token stream.
+
+    The commander LLM emits a JSON object whose ``operator_report`` / ``reply`` /
+    ``summary`` field carries the human-readable narrative. :meth:`feed` consumes raw
+    LLM deltas and returns only the newly visible plain-text characters of the first
+    such field; partial escape sequences (``\\n``, ``\\uXXXX`` …) are held back until
+    complete, and everything after the field's closing quote is ignored. Used by the
+    conversation-only path (sead.runtime._converse) so chat replies stream as plain
+    text instead of raw JSON.
+    """
+
+    _FIELD_PATTERN = re.compile(r'"(?:operator_report|reply|summary)"\s*:\s*"')
+    _ESCAPES = {'"': '"', "\\": "\\", "/": "/", "b": "\b", "f": "\f", "n": "\n", "r": "\r", "t": "\t"}
+
+    def __init__(self) -> None:
+        self._buffer = ""        # not yet decoded tail of the raw stream
+        self._phase = "find"     # find -> string -> done
+        self._escape = False     # last char was a backslash inside the string
+        self._unicode = None     # pending hex digits of a \uXXXX escape ("" while collecting)
+
+    def feed(self, delta: str) -> str:
+        """Consume one raw LLM delta, return newly visible narrative characters."""
+        if self._phase == "done" or not delta:
+            return ""
+        self._buffer += delta
+        if self._phase == "find":
+            match = self._FIELD_PATTERN.search(self._buffer)
+            if match is None:
+                # Keep a tail that could still complete into the field header.
+                self._buffer = self._buffer[-28:]
+                return ""
+            self._phase = "string"
+            self._buffer = self._buffer[match.end():]
+        return self._decode_string()
+
+    def _decode_string(self) -> str:
+        out: list[str] = []
+        i, n = 0, len(self._buffer)
+        while i < n:
+            if self._unicode is not None:
+                take = self._buffer[i:i + 4 - len(self._unicode)]
+                self._unicode += take
+                i += len(take)
+                if len(self._unicode) < 4:
+                    break
+                try:
+                    out.append(chr(int(self._unicode, 16)))
+                except ValueError:
+                    pass
+                self._unicode = None
+                self._escape = False
+                continue
+            ch = self._buffer[i]
+            if self._escape:
+                self._escape = False
+                if ch == "u":
+                    self._unicode = ""
+                    i += 1
+                    continue
+                mapped = self._ESCAPES.get(ch)
+                if mapped:
+                    out.append(mapped)
+                i += 1
+                continue
+            if ch == "\\":
+                self._escape = True
+                i += 1
+                continue
+            if ch == '"':
+                self._phase = "done"
+                self._buffer = ""
+                break
+            out.append(ch)
+            i += 1
+        if self._phase != "done":
+            self._buffer = self._buffer[i:]
+        return "".join(out)
+
+
 def _robot_summary(robot_states: dict) -> str:
     rows = []
     for robot_id, state in sorted(robot_states.items()):
@@ -52,6 +143,47 @@ def _commander_prompt(robot_states: dict, force_mission: bool, domain_brief: str
         if force_mission
         else "Decide whether the input is a conversation/question or an executable global mission."
     )
+    if domain_brief:
+        # DEAD 专属精简契约：system 前缀完全静态（不嵌实时坐标，本地推理可命中前缀缓存）；
+        # coordination_peers / initialization / metrics / termination_conditions / movement_budget_m /
+        # max_world_steps / scenario 由 sead.normalize_commander_result 确定性补齐，LLM 不再输出。
+        agents_block = "\n".join(f"- {rid}" for rid in robot_ids)
+        mode_rule_zh = (
+            "操作员已明确选择执行模式：返回 type=mission。"
+            if force_mission
+            else "请自行判断输入是对话/提问，还是可执行的全局任务。"
+        )
+        prompt = f"""你是 AI 智能参谋，整个系统的中枢协调者。
+你没有物理机体、没有技能执行器，也无权直接控制任何一架飞机。
+你只能分配目标与约束；分配完成后，每架飞机独立观察、规划并向自己的机体派发技能。
+严禁为任何飞机输出技能名、动作计划、速度或直接飞行指令。
+{mode_rule_zh}
+
+在册飞机智能体：
+{agents_block}
+
+对话场景只返回 JSON：
+{{"type":"chat","reply":"简短的中文回答"}}
+
+DEAD（摧毁敌方防空）任务只返回 JSON——除以下字段外不得输出任何其他字段
+（coordination_peers / initialization / metrics / termination_conditions /
+movement_budget_m / max_world_steps / scenario 由系统确定性填充）：
+{{
+  "type":"mission",
+  "description":"面向指挥官的任务描述，简体中文，不超过60字",
+  "assignments":[
+    {{"robot_id":"UAV_1","task":"简体中文一句话可执行子任务，不超过40字"}}
+  ]
+}}
+
+任务规则：
+- assignments 必须覆盖上方"在册飞机智能体"清单：每机恰好一条，不重复、不遗漏。
+- 每条 task 是一句简体中文可执行子任务，不超过 40 字；编号（UAV_1、R_S01 等）保留原样不翻译。
+- 交战规则、目标类型约束、集群分工以末尾战场简报为准；简报与本规则的冲突以简报为准。
+- 只输出一个 JSON 对象：不要输出解释文字、技能名、航路点、坐标或多余字段。
+"""
+        prompt += "\n\n" + domain_brief
+        return prompt
     prompt = f"""You are the AI STAFF ASSISTANT, the central coordinator of AeroWeaver.
 You have no physical body, no skill runtime, and no authority to control a UAV.
 You may initialize the pre-mission scene and assign goals, constraints, and peers only.
@@ -68,8 +200,8 @@ For conversation, return JSON only:
 For a mission, return JSON only:
 {{
   "type":"mission",
-  "description":"operator-facing mission description",
-  "summary":"short global strategy",
+  "description":"operator-facing mission description, written in Simplified Chinese",
+  "summary":"short global strategy, written in Simplified Chinese",
   "operator_report":"brief mission-start report in the operator's language",
   "movement_budget_m":15,
   "max_world_steps":48,
@@ -84,7 +216,7 @@ For a mission, return JSON only:
     {{"id":"agent_consensus","description":"Every active UAV reports no unresolved local task or safety issue"}}
   ],
   "assignments":[
-    {{"robot_id":"UAV_1","task":"specific executable subtask","coordination_peers":["UAV_2"]}}
+    {{"robot_id":"UAV_1","task":"one executable subtask sentence in Simplified Chinese","coordination_peers":["UAV_2"]}}
   ],
   "scenario":{{
     "type":"generic",
@@ -108,7 +240,8 @@ For a mission, return JSON only:
 Mission rules:
 - Treat initialization poses as one-time scene-reset data, never as in-mission control actions.
 - Assign goals and constraints, not step-by-step skill plans. UAV agents choose their own actions.
-- Assign exactly one useful, non-duplicated subtask to every active UAV: {', '.join(robot_ids)}.
+- Language contract: description, summary, operator_report, and every assignments[].task must be written in Simplified Chinese for the commander interface. Keep hardware identifiers verbatim (e.g. UAV_1, R_S01) and never translate them.
+- Assign exactly one useful, non-duplicated subtask to every active UAV listed under "Active UAV agents".
 - Provide one distinct, collision-safe initialization pose for every UAV. Down must be negative.
 - Set one shared movement_budget_m (5-40 m) for this decision round. Every assigned UAV should move that aggregate distance unless its subtask is already complete or a safety constraint requires holding.
 - Keep per-UAV movement distances equal or approximately equal; the runtime will rescale translational paths to the shared budget.
@@ -407,17 +540,16 @@ def _normalize_mission(parsed: dict, task: str, robot_states: dict, task_area=No
         ]
 
     budget_instruction = (
-        f"\nShared decision-round movement budget: {movement_budget:.1f} m. "
-        "Propose a translational path with this aggregate distance unless the subtask is "
-        "already complete or safety requires holding; the runtime will enforce the same "
-        "budget for every moving UAV."
+        f"\n共享决策-本轮机动预算：{movement_budget:.1f} m。"
+        "除非子任务已完成或安全需要原地保持，否则请在该总机动距离内规划行动；"
+        "运行时将对每架移动的无人机执行同样的预算。"
     )
     if area_bounds:
         budget_instruction += (
-            "\nHard mission boundary: "
-            f"N=[{area_bounds['north_min']}, {area_bounds['north_max']}], "
-            f"E=[{area_bounds['east_min']}, {area_bounds['east_max']}]. "
-            "Every target and intermediate movement must remain inside it."
+            "\n任务硬边界："
+            f"北=[{area_bounds['north_min']}, {area_bounds['north_max']}]，"
+            f"东=[{area_bounds['east_min']}, {area_bounds['east_max']}]。"
+            "所有目标与中间机动必须保持在边界内。"
         )
     if pursuit_spec:
         for robot_id in robot_ids:
@@ -525,22 +657,39 @@ def handle_global_input(
     conversation_only: bool = False,
     task_area=None,
     domain_brief: str | None = None,
+    on_chunk=None,
 ) -> dict:
-    """Return either a Commander reply or one assignment per active UAV."""
+    """Return either a Commander reply or one assignment per active UAV.
+
+    ``on_chunk`` receives raw LLM deltas while the JSON streams; callers use it to
+    stream the operator-facing narrative (see CommanderNarrativeStream). The returned
+    dict is only built after the full payload has been parsed and normalized.
+    """
     system_prompt = _commander_prompt(
         robot_states, force_mission and not conversation_only, domain_brief
     )
     if conversation_only:
         system_prompt += "\nConversation-only mode is active. Always return type=chat and do not dispatch a mission."
     messages = [{"role": "system", "content": system_prompt}]
-    messages.extend(
-        {"role": item["role"], "content": item["content"]}
-        for item in history[-16:]
-        if item.get("role") in {"user", "assistant"} and item.get("content")
-    )
+    # 历史瘦身：assistant 条目存的是完整命令/战报长文，注入只保留开头摘要——
+    # 界面气泡已有全文，历史只服务 LLM 上下文，200 字足够延续语义。
+    for item in history[-16:]:
+        if item.get("role") not in {"user", "assistant"} or not item.get("content"):
+            continue
+        content = str(item["content"])
+        if item["role"] == "assistant" and len(content) > 200:
+            content = content[:200] + "……（摘要截断）"
+        messages.append({"role": item["role"], "content": content})
     messages.append({"role": "user", "content": user_input})
 
-    raw = llm_client.chat(messages, temperature=0.4, max_tokens=1600)
+    if domain_brief and force_mission and not conversation_only:
+        # DEAD 结构化契约：字段已最小化，低温降低 JSON 变异率，小上限约束输出规模
+        raw = llm_client.chat(messages, temperature=0.2, max_tokens=900, on_chunk=on_chunk)
+    else:
+        raw = llm_client.chat(messages, temperature=0.4, max_tokens=1600, on_chunk=on_chunk)
+    # 原始输出落盘（指挥官要核验"实际真正的 LLM 输出"）：解析/整形前的原文进文件日志，
+    # 只进 logs/<date>.log 不推界面（push_log 会污染操作员日志面板）。
+    _log_raw_reply("LLM① 任务分解", raw)
     parsed = _extract_json(raw) or {}
     if conversation_only or (
         parsed.get("type") == "chat" and not force_mission
@@ -548,6 +697,51 @@ def handle_global_input(
         reply = str(parsed.get("reply") or raw or "AI Staff Assistant is ready.").strip()
         return {"type": "chat", "reply": reply, "assignments": []}
     return _normalize_mission(parsed, user_input, robot_states, task_area=task_area)
+
+
+def render_order_reply(llm_client, normalized: dict, on_chunk=None) -> str | None:
+    """混合渲染 DEAD 正式命令（DEAD 路径专用）。
+
+    LLM 只产出受令确认与全局策略综述（≤3 句，流式上屏）；逐机任务列表由系统
+    从校验后的 assignments 直接拼接续流——零转述误差，输出 token 从 ~500 降到
+    ~120。LLM 开头失败返回 None，调用方回退确定性 operator_report 模板。
+    """
+    assignments = normalized.get("assignments") or []
+    if not assignments:
+        return None
+    payload = {
+        "mission": normalized.get("description") or "",
+        "assignments": [
+            {"robot_id": item.get("robot_id"), "task": item.get("task")}
+            for item in assignments
+        ],
+    }
+    system_prompt = (
+        "你是AI智能参谋，负责起草将向各飞机下达的正式任务命令，并向指挥官回执。"
+        "基于下面【已校验任务分配】，只输出回执的受令确认与全局策略综述：\n"
+        "- 2 到 3 句简体中文；第一句确认受令，其余概述全局策略与协同要点。\n"
+        "- 不要逐条复述各机任务（系统随后会另起一段列出任务分解清单）；不要自己罗列编号清单。\n"
+        "- 只使用分配里的事实，不得添加目标编号、阶段或承诺；不输出 JSON 或 markdown。"
+    )
+    messages = [
+        {"role": "system", "content": system_prompt},
+        {"role": "user", "content": "【已校验任务分配】\n" + json.dumps(payload, ensure_ascii=False)},
+    ]
+    try:
+        opening = str(llm_client.chat(
+            messages, temperature=0.3, max_tokens=200, on_chunk=on_chunk,
+        ) or "").strip()
+    except Exception:
+        return None
+    _log_raw_reply("LLM② 命令渲染", opening)
+    if not opening:
+        return None
+    bullets = "\n\n任务分解：\n" + "\n".join(
+        f"• {item.get('robot_id')}：{item.get('task')}" for item in assignments
+    )
+    if on_chunk:
+        on_chunk(bullets)
+    return opening + bullets
 
 
 def build_progress_report(mission_snapshot: dict, llm_client, phase: str) -> str:

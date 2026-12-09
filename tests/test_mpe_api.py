@@ -30,7 +30,10 @@ def test_mpe_api_lifecycle_and_catalog():
 
 
 def test_map_landmarks_endpoint_has_valid_path():
-    import server
-    response = server.app.test_client().get("/api/map/landmarks")
+    from fastapi.testclient import TestClient
+
+    from app.main import fast_app
+
+    response = TestClient(fast_app).get("/api/map/landmarks")
     assert response.status_code == 200
-    assert isinstance(response.json["landmarks"], list)
+    assert isinstance(response.json()["landmarks"], list)

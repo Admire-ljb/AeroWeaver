@@ -59,7 +59,7 @@ LOSS_CONFIRM_S = 2.0            # ... and it stays missing for this long while o
 
 class AfsimSeadAdapter(SimAdapter):
     name = "afsim"
-    description = "AFSIM DEAD cluster via aei_state_bridge (ISR + AR-UAV + bomb trucks, lease-based external control)"
+    description = "AFSIM DEAD cluster via aei_state_bridge (ISR + AR-UAV + heavy fighters, lease-based external control)"
     supported_vehicles = ["fixedwing"]
 
     def __init__(self) -> None:
@@ -97,6 +97,12 @@ class AfsimSeadAdapter(SimAdapter):
         # The bridge requires a strictly increasing seq per (platform, session) stream,
         # across NEW commands as well as renewals — never restart at 1.
         self._flight_seq: dict[str, int] = {}
+        # 任务控制锁：_start_mission 置位后，任务前待命驻留（idle_hold）的航路指令
+        # 一律拒收、现存待命租约立即丢弃——待命驻留与任务树争夺同一架飞机的控制权
+        # 是 2026-12-06 UAV_6 "慢半拍/自己飞偏" 事故的根因，这里从控制层根除。
+        self._mission_control = False
+        # ISR 标记拒收去重键（每个 节点×拒因 只打一条诊断日志）。
+        self._mark_reject_seen: set = set()
 
     # ═══════════════════════════════ lifecycle ═══════════════════════════════
     def connect(self, connection_str: str = "", timeout: float = 15.0) -> bool:
@@ -135,6 +141,14 @@ class AfsimSeadAdapter(SimAdapter):
     def sim_alive(self) -> bool:
         """True while the AFSIM bridge is publishing simulation frames."""
         return self._bridge.state.sim_alive(4.0)
+
+    def sim_status(self) -> dict:
+        """End-of-run flag + last simulation time for the UI (world_state.sim)."""
+        state = self._bridge.state
+        return {
+            "ended": state.sim_ended(5.0),
+            "sim_time_s": round(float(state.sim_time_s or 0.0), 1),
+        }
 
     # ═══════════════════════════════ robot binding ═══════════════════════════════
     def set_active_robot(self, robot_id: str) -> None:
@@ -327,7 +341,31 @@ class AfsimSeadAdapter(SimAdapter):
         return self._bridge.state.entity(self.platform_of(robot_id))
 
     def alive(self, robot_id: str) -> bool:
-        return self._bridge.state.is_present(self.platform_of(robot_id))
+        # 被武器事件击毁的平台可能以残骸形式重新出现在状态流里（entities 重新收录），
+        # is_present 会随之翻真——必须同时排除 KILLED 记录，否则树/驻留循环会向残骸下指令。
+        platform = self.platform_of(robot_id)
+        return (self._bridge.state.is_present(platform)
+                and not self._bridge.state.was_killed(platform))
+
+    @property
+    def mission_control_active(self) -> bool:
+        return self._mission_control
+
+    def begin_mission_control(self) -> None:
+        """任务启动瞬间调用：控制权整体移交任务行为树。
+
+        - 丢弃全部 idle_hold 租约：后台续租泵停止重发待命航点（事故中待命点以
+          15-30 sim-s 的节奏持续重发，把执行任务的飞机反复拽回待命柱）。
+        - 置位任务控制锁：此后 fly_to/fly_to_marked 拒收 idle_hold 来源的指令。
+        不发送 RELEASE_ROUTE：飞机保持当前临时航路，数秒内由任务树接管。"""
+        with self._lock:
+            self._mission_control = True
+            dropped = [p for p, lease in self._leases.items() if lease.get("owner") == "idle_hold"]
+            for platform in dropped:
+                self._leases.pop(platform, None)
+        if dropped:
+            logger.info("[afsim] mission control: dropped %d idle_hold lease(s): %s",
+                        len(dropped), ",".join(dropped))
 
     def range_km(self, robot_id: str, lat: float, lon: float) -> float | None:
         entity = self.position_of(robot_id)
@@ -351,15 +389,20 @@ class AfsimSeadAdapter(SimAdapter):
 # 全机基础工具：
     # 飞往航点：下发单个航路点（含标签 / 目标 / 终点参数）。同一航段只下发一次，租约由后台自动续期；安全层可拒收（REJECTED，带原因）；看门狗判定航路是否真的生效
     def fly_to(self, robot_id: str, lat: float, lon: float, alt_m: float, speed_mps: float,
-               *, label: str = "waypoint", target: str = "", goal=None) -> dict:
+               *, label: str = "waypoint", target: str = "", goal=None,
+               owner: str = "mission") -> dict:
         """Command one robot to a waypoint (lat/lon deg, altitude m, speed m/s).
 
         ``goal`` is the point the aircraft must close on when it differs from the
         commanded waypoint (the firing point tracked while closing on ``target``).
-        Returns the bridge acknowledgement — which says nothing about whether the
-        route is being flown; the watchdog judges that.  The lease is renewed in the
-        background until replaced or released.
+        ``owner`` tags the lease with its controller (behavior-tree skill name); a
+        pre-mission idle-hold request is refused outright once the mission owns
+        control.  Returns the bridge acknowledgement — which says nothing about
+        whether the route is being flown; the watchdog judges that.  The lease is
+        renewed in the background until replaced or released.
         """
+        if owner == "idle_hold" and self._mission_control:
+            return {"status": "REJECTED", "reason": "mission_in_progress"}
         platform = self.platform_of(robot_id)
         spec = doctrine.ROSTER[robot_id]
         # Stay inside the bridge/plugin safety envelope (alt 1000-15000 m, speed 120-350 m/s).
@@ -374,10 +417,13 @@ class AfsimSeadAdapter(SimAdapter):
         }
         return self._set_lease(platform, "WAYPOINT", params, label=label, target=target,
                                target_display=doctrine.to_display(lat, lon, alt_m), spec=spec,
-                               watch_goal=goal or (lat, lon))
+                               watch_goal=goal or (lat, lon), owner=owner)
 
-    def fly_to_marked(self, robot_id: str, target: str, *, speed_mps: float | None = None) -> dict:
+    def fly_to_marked(self, robot_id: str, target: str, *, speed_mps: float | None = None,
+                      owner: str = "mission") -> dict:
         """One fixed lead-in-to-target route, using only the current ISR mark."""
+        if owner == "idle_hold" and self._mission_control:
+            return {"status": "REJECTED", "reason": "mission_in_progress"}
         marked = self.mission.marked_position(target)
         position = self.position_of(robot_id)
         if marked is None or position is None:
@@ -400,7 +446,7 @@ class AfsimSeadAdapter(SimAdapter):
         return self._set_lease(self.platform_of(robot_id), "ROUTE_PLAN", params,
                                label=f"AR-UAV终端引导-{target}", target=target,
                                target_display=doctrine.to_display(*marked, alt_m), spec=spec,
-                               watch_goal=marked)
+                               watch_goal=marked, owner=owner)
 
     def _next_flight_seq(self, platform: str) -> int:
         with self._lock:
@@ -408,12 +454,14 @@ class AfsimSeadAdapter(SimAdapter):
             return self._flight_seq[platform]
 
     def _set_lease(self, platform: str, mode: str, params: dict, *, label: str, target: str = "",
-                   target_display=None, spec: dict | None = None, watch_goal=None) -> dict:
+                   target_display=None, spec: dict | None = None, watch_goal=None,
+                   owner: str = "mission") -> dict:
         with self._lock:
             previous = self._leases.get(platform)
             lease = {
                 "mode": mode,
                 "params": params,
+                "owner": owner,
                 "id": str(uuid.uuid4()),
                 "seq": self._next_flight_seq(platform),
                 "label": label,
@@ -441,8 +489,9 @@ class AfsimSeadAdapter(SimAdapter):
             self._drop_route(platform, lease, ack, phase="initial",
                              action="初始指令未被接受，未建立本地租约", release=False)
         else:
+            # 正常确认是高频技术报文（巡逻每到端点重飞都会有一条）：只进日志，不进指挥通信。
             self._report_route(platform, lease, ack, phase="initial",
-                               action="航路已接受，后台按相同参数续租")
+                               action="航路已接受，后台按相同参数续租", chat=False)
         return dict(ack)
 
     def _route_diagnostic(self, platform: str, lease: dict, ack: dict, *,
@@ -499,20 +548,29 @@ class AfsimSeadAdapter(SimAdapter):
 
     def _report_route(self, platform: str, lease: dict, ack: dict, *,
                       phase: str, action: str, kind: str = "info",
-                      terminal: bool = False) -> dict:
+                      terminal: bool = False, chat: bool = True,
+                      brief: str | None = None) -> dict:
+        """聊天侧只显示 brief（精简文案），日志保留全字段诊断（details['message']）。"""
         details = self._route_diagnostic(platform, lease, ack, phase=phase, action=action)
         if terminal:
             details["intent"] = "sead_route_error"
             self._route_errors[platform] = details
         robot_id = doctrine.PLATFORM_TO_ROBOT.get(platform, platform)
-        self.say(robot_id, details["message"], kind, details=details)
+        self.say(robot_id, brief or details["message"], kind, details=details,
+                 chat=chat, log_text=details["message"])
         return details
 
     def _drop_route(self, platform: str, lease: dict, ack: dict, *,
                     phase: str, action: str, release: bool) -> None:
         """A failed command owns no live lease; it is not evidence of a stuck aircraft."""
+        robot_id = doctrine.PLATFORM_TO_ROBOT.get(platform, platform)
+        status = str(ack.get("status") or "TIMEOUT")
+        reason = str(ack.get("reason") or "no_ack")
+        brief = (f"{robot_id} 初始航路指令未被接受（{status}/{reason}），未建立航路。"
+                 if phase == "initial"
+                 else f"{robot_id} 恢复重发未被接受（{status}/{reason}），已停止该航路（不判定为运动失控）。")
         self._report_route(platform, lease, ack, phase=phase, action=action,
-                           kind="error", terminal=True)
+                           kind="error", terminal=True, brief=brief)
         with self._lock:
             lease["watch"] = None
             lease["rejects"] = 0
@@ -618,8 +676,9 @@ class AfsimSeadAdapter(SimAdapter):
         if self._bridge.state.is_present(platform):
             self._bridge.send_flight(platform, "RELEASE_ROUTE", {}, command_id=str(uuid.uuid4()),
                                      seq=self._next_flight_seq(platform), timeout=0.8)
+        # 自动恢复进行中：只进日志；恢复失败（耗尽次数）才会以告警进入指挥通信。
         self.say(robot_id, f"{robot_id} 航路未生效（{reason}），已释放航路，准备重新下发"
-                           f"（第 {watch['recoveries']} 次）。")
+                           f"（第 {watch['recoveries']} 次）。", chat=False)
 
     def _reissue(self, platform: str, lease: dict) -> None:
         """Settling is over: the same waypoint again, as a brand-new command."""
@@ -642,9 +701,10 @@ class AfsimSeadAdapter(SimAdapter):
         if entity is not None:
             watch["ref_range_km"] = doctrine.distance_km(entity["lat_deg"], entity["lon_deg"], *watch["goal"])
             watch["ref_off_deg"] = self._bearing_error(entity, watch["goal"])
-        self.say(robot_id, f"{robot_id} 已重新下发航路（{lease['label']}），恢复执行。")
+        # 恢复重发成功：自动恢复闭环完成，全字段诊断进日志即可，不打扰指挥官。
+        self.say(robot_id, f"{robot_id} 已重新下发航路（{lease['label']}），恢复执行。", chat=False)
         self._report_route(platform, lease, ack, phase="reissue",
-                           action="恢复重发已接受，重新观察真实运动进展")
+                           action="恢复重发已接受，重新观察真实运动进展", chat=False)
 
     def _latch_unresponsive(self, platform: str, lease: dict, reason: str) -> None:
         """Every recovery failed: stop commanding the aircraft and say so."""
@@ -657,8 +717,8 @@ class AfsimSeadAdapter(SimAdapter):
         ack = dict(lease.get("last_ack") or {"status": "TIMEOUT", "reason": "motion_watchdog_exhausted"})
         details = self._route_diagnostic(platform, lease, ack, phase="watchdog", action=text)
         details.update({"intent": "sead_route_error", "verdict": "route_unresponsive"})
-        details["message"] = text
-        self.say(robot_id, text, "error", details=details)
+        # 故障进指挥通信（精简文案），日志保留全字段诊断。
+        self.say(robot_id, text, "error", details=details, log_text=details["message"])
         # Hand the aircraft back to its own scenario route and stop renewing.
         if self._leases.get(platform) is lease:
             del self._leases[platform]
@@ -682,10 +742,14 @@ class AfsimSeadAdapter(SimAdapter):
             terminal = drop
         # Rejection says nothing about physical progress. Only the motion watchdog
         # below may initiate release/re-command or declare an aircraft unresponsive.
+        robot_id = doctrine.PLATFORM_TO_ROBOT.get(platform, platform)
         action = (f"续租连续 {lease['rejects']} 次异常，释放该航路；不将其记为运动失控"
                   if drop else f"续租异常 {lease['rejects']}/{RENEW_MAX_REJECTIONS}；先保留当前航路并继续观察")
+        brief = (f"{robot_id} 航路续租连续 {RENEW_MAX_REJECTIONS} 次异常，已释放该航路（不判定为运动失控）。"
+                 if drop
+                 else f"{robot_id} 航路续租异常 {lease['rejects']}/{RENEW_MAX_REJECTIONS}，保留航路继续观察。")
         self._report_route(platform, lease, ack, phase="renewal", action=action,
-                           kind="error", terminal=terminal)
+                           kind="error", terminal=terminal, brief=brief)
         if drop:
             with self._lock:
                 lease["rejects"] = 0
@@ -773,11 +837,13 @@ class AfsimSeadAdapter(SimAdapter):
                 return False
             time.sleep(min(0.1, max(0.0, deadline - time.monotonic())))
         return not self.mission.cancelled()
-    # 数据链上报：向指挥官 / 编队上报消息（态势报告、请求清场、发射通报等），同时进入日志流水
-    def say(self, robot_id: str, text: str, kind: str = "agent", *, details: dict | None = None) -> None:
+    # 数据链上报：向指挥官 / 编队上报消息（态势报告、请求清场、发射通报等），同时进入日志流水。
+    # chat=False 只写日志（技术性 ACK）；log_text 让日志保留全字段诊断、聊天只显示精简文案。
+    def say(self, robot_id: str, text: str, kind: str = "agent", *, details: dict | None = None,
+            chat: bool = True, log_text: str | None = None) -> None:
         if self.notify is not None:
             try:
-                self.notify(robot_id, text, kind, details=details)
+                self.notify(robot_id, text, kind, details=details, chat=chat, log_text=log_text)
             except Exception:
                 logger.exception("notify failed")
 
@@ -793,9 +859,14 @@ class AfsimSeadAdapter(SimAdapter):
                     lease = self._leases.get(platform)
                     if lease is None:
                         continue
+                    if self._mission_control and lease.get("owner") == "idle_hold":
+                        # 任务已接管：待命租约残留也绝不续租（与 begin_mission_control 双保险）。
+                        del self._leases[platform]
+                        continue
                     watch = lease.get("watch")
                     settling = bool(watch) and watch["stage"] == "settling"
-                    present = self._bridge.state.is_present(platform)
+                    present = (self._bridge.state.is_present(platform)
+                               and not self._bridge.state.was_killed(platform))
                     if not present:
                         # A consumed or shot-down platform has no control lease to renew.
                         del self._leases[platform]
@@ -845,6 +916,25 @@ class AfsimSeadAdapter(SimAdapter):
         for track in snapshot["tracks"].values():
             node = by_index.get(int(track.get("target_index") or 0))
             if node not in doctrine.NODES:
+                continue
+            # 雷达载荷是桥端发布的全网共享航迹集：红方传感器也会跟踪我方飞机（SAM
+            # 站锁定来袭 AR-UAV 是标准动作），所以航迹里可能出现"索引指向红方节点、
+            # 位置却是我方机动平台"的错误关联条目（2026-12-07 会话：UAV_2 追着这种
+            # 幻影标记向东狂奔 ~130 km）。地面防空节点既不长翅膀也不挪窝——双重
+            # 物理门锚定真值。注意高度门限取 3500 m 而非更低：本场景有地形，红方
+            # 节点航迹的 alt_m 是海拨地形高度（实测 R_S01 处 ~600 m，evt 武器终点
+            # 佐证），而我方所有飞机飞行高度 ≥5000 m——3500 m 恰好分隔两族。
+            track_lat, track_lon = float(track["lat_deg"]), float(track["lon_deg"])
+            track_alt = float(track.get("alt_m") or 0.0)
+            spec = doctrine.NODES[node]
+            drift_km = doctrine.distance_km(track_lat, track_lon, spec["lat"], spec["lon"])
+            if track_alt > 3500.0 or drift_km > 15.0:
+                # 首次拒收打一条诊断日志：真标记被误拒时这就是第一现场。
+                reason_key = (node, track_alt > 3500.0)
+                if reason_key not in self._mark_reject_seen:
+                    self._mark_reject_seen.add(reason_key)
+                    logger.warning("[afsim] ISR 标记拒收 %s：alt=%.0f m，距冻结几何 %.1f km"
+                                   "——判定为错误关联航迹，不写入黑板", node, track_alt, drift_km)
                 continue
             update_time = float(track.get("update_time_s") or 0.0)
             frame_time = float(track.get("sim_time_s") or 0.0)

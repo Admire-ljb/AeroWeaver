@@ -2,7 +2,8 @@
 # It intentionally does not include PX4/Gazebo/AirSim; the UI is served separately.
 FROM python:3.12-slim
 WORKDIR /app
-ENV PYTHONDONTWRITEBYTECODE=1 \
+ENV AEROWEAVER_HOST=0.0.0.0 \
+    PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     SIM_ADAPTER=mock \
     AEROWEAVER_PORT=5001
@@ -10,4 +11,4 @@ COPY requirements/mock.txt requirements/mock.txt
 RUN pip install --no-cache-dir -r requirements/mock.txt
 COPY backend/ ./backend/
 EXPOSE 5001
-CMD ["python", "backend/server.py"]
+CMD ["python", "-u", "backend/run_server.py"]

@@ -1,12 +1,14 @@
 import ast
 import json
+import os
 import logging
 from pathlib import Path
 import threading
 from types import SimpleNamespace
 from unittest.mock import Mock
 
-from flask import Flask
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 import pytest
 
 from adapters.mock_adapter import MockAdapter
@@ -77,28 +79,27 @@ def test_invalid_rosters_fail_before_instantiation(assignments):
 
 
 def commander_dispatch(monkeypatch, layout, adapter_name="mock", error=None):
-    # Isolate the actual Mock dispatch branch without booting the server's background loops.
-    source = Path(api.__file__).parents[1] / "server.py"
-    tree = ast.parse(source.read_text(encoding="utf-8"))
-    function = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "_run_commander_input")
-    function.body = [function.body[0]]
-    module = ast.fix_missing_locations(ast.Module(body=[function], type_ignores=[]))
+    # 只隔离 Mock 任务分发分支，不启动服务器后台循环：monkeypatch task_runner
+    # 的协作者后直接调用真函数（旧版 AST 截断方案与 _run_commander_input 的
+    # AFSIM 卫语句冲突，在迁移前就集体失效）。
+    from app.services import task_runner
+
     parser = Mock(return_value=layout, side_effect=error)
     monkeypatch.setattr(api, "llm_infer_task_layout", parser)
     monkeypatch.setattr(adapter_manager, "get_adapter", lambda: SimpleNamespace(name=adapter_name))
+    monkeypatch.setattr("brain.commander.handle_global_input",
+                        Mock(return_value={"type": "chat", "reply": "ok", "assignments": []}))
     state = Mock()
     state.mock_task_start.return_value = ({"task": {
         "title": "Pursuit", "role_counts": {"pursuer": 6, "evader": 2},
         "roles": dict.fromkeys([f"UAV_{i}" for i in range(1, 9)], "pursuer"),
         "seed": 0, "mission_id": "unit-test",
     }}, 200)
-    context = {
-        "state": state, "logger": logging.getLogger(__name__),
-        "_active_uav_states": lambda: {"UAV_1": {}, "UAV_2": {}},
-        "_emit_uav_agent_reply": Mock(),
-    }
-    exec(compile(module, str(source), "exec"), context)
-    context["_run_commander_input"]("UAV1-6 chase 7-8", "test", "mission", "test-sid")
+    monkeypatch.setattr(task_runner, "state", state)
+    monkeypatch.setattr(task_runner, "_active_uav_states", lambda: {"UAV_1": {}, "UAV_2": {}})
+    monkeypatch.setattr(task_runner, "_emit_uav_agent_reply", Mock())
+    monkeypatch.setattr(task_runner, "_build_skill_inventory_reply", lambda message: None)
+    task_runner._run_commander_input("UAV1-6 chase 7-8", "test", "mission", "test-sid")
     return state, parser
 
 
@@ -137,6 +138,8 @@ def test_scenario_api_resets_all_eight_bodies_without_starting_motion(monkeypatc
     adapter = MockAdapter()
     adapter._connected = True
     monkeypatch.setattr(api, "get_adapter", lambda: adapter)
+    monkeypatch.setattr(api, "spawn_thread",
+                        lambda name, target, *args: socket.start_background_task(target, *args))
     state = Mock()
     state.initialized = True
     state.is_executing = False
@@ -145,19 +148,20 @@ def test_scenario_api_resets_all_eight_bodies_without_starting_motion(monkeypatc
     state.try_begin_robot_executions.return_value = (True, [])
     state._ai_stop_event = threading.Event()
     socket = Mock()
-    app = Flask(__name__)
+    app = FastAPI()
+    app.include_router(api.mock_router)
     resize = Mock(side_effect=lambda count, poses: adapter.retain_fleet(p["robot_id"] for p in poses))
     api.register_mock_tasks(
-        app, state, socket, resize_fleet=resize, set_mode=Mock(),
+        state, resize_fleet=resize, set_mode=Mock(),
         emit_progress=Mock(), send_message=Mock(), system_status=lambda: {}, skill_catalog=lambda: [],
     )
     try:
-        response = app.test_client().post("/api/mock/tasks/start", json={
+        response = TestClient(app).post("/api/mock/tasks/start", json={
             **pursuit_layout(), "policy": "llm", "parser_source": "llm",
             "task_area": {"north_min": -90, "north_max": 65, "east_min": -72, "east_max": 90},
         })
-        assert response.status_code == 200, response.json
-        snapshot = response.json["task"]
+        assert response.status_code == 200, response.json()
+        snapshot = response.json()["task"]
         assert snapshot["scenario_id"] == "pursuit"
         assert snapshot["parser_source"] == "llm"
         assert snapshot["role_counts"] == {"pursuer": 6, "evader": 2}

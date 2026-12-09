@@ -13,7 +13,7 @@ mavsdk_adapter.py — MAVSDK + AirSim hybrid adapter
 
 Flight: MAVSDK -> PX4 (offboard velocity control)
 Perception: AirSim RPC (camera/LiDAR/depth)
-Launch: SIM_ADAPTER=mavsdk python backend/server.py
+Launch: SIM_ADAPTER=mavsdk python backend/run_server.py
 """
 import asyncio, logging, math, time, threading
 from typing import Optional
