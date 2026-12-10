@@ -5,13 +5,19 @@ from __future__ import annotations
 import json
 import logging
 import math
+import os
 import re
 
 logger = logging.getLogger(__name__)
 
 
 def _log_raw_reply(stage: str, raw) -> None:
-    """LLM 原始输出落盘到文件日志（解析/整形前）：指挥官数据流核验用，不推界面。"""
+    """LLM 原始输出落盘到文件日志（解析/整形前）：指挥官数据流核验用，不推界面。
+
+    环境开关 AEROWEAVER_LOG_LLM_RAW=0 可关闭——单测的 FakeClient 输出不该
+    污染当日取证日志（tests/conftest.py 默认关闭）。"""
+    if os.getenv("AEROWEAVER_LOG_LLM_RAW", "1").strip().lower() in ("0", "false", "off"):
+        return
     try:
         logger.info("[%s] 原始输出：\n%s", stage, str(raw or "").strip())
     except Exception:
@@ -147,11 +153,18 @@ def _commander_prompt(robot_states: dict, force_mission: bool, domain_brief: str
         # DEAD 专属精简契约：system 前缀完全静态（不嵌实时坐标，本地推理可命中前缀缓存）；
         # coordination_peers / initialization / metrics / termination_conditions / movement_budget_m /
         # max_world_steps / scenario 由 sead.normalize_commander_result 确定性补齐，LLM 不再输出。
-        agents_block = "\n".join(f"- {rid}" for rid in robot_ids)
+        # 机队清单不再单列（2026-12-09 上下文工程：与简报编成段合并）——编成=末尾简报的
+        # 实时存活清单（commander_brief 由 _alive_uav_states 喂入，已损失机单列告知），
+        # 任务规则引用之；对话契约仅在对话模式给出（执行模式下 mode_rule 已锁定 type=mission）。
         mode_rule_zh = (
             "操作员已明确选择执行模式：返回 type=mission。"
             if force_mission
             else "请自行判断输入是对话/提问，还是可执行的全局任务。"
+        )
+        chat_block = (
+            ""
+            if force_mission
+            else '对话场景只返回 JSON：\n{"type":"chat","reply":"简短的中文回答"}\n\n'
         )
         prompt = f"""你是 AI 智能参谋，整个系统的中枢协调者。
 你没有物理机体、没有技能执行器，也无权直接控制任何一架飞机。
@@ -159,13 +172,7 @@ def _commander_prompt(robot_states: dict, force_mission: bool, domain_brief: str
 严禁为任何飞机输出技能名、动作计划、速度或直接飞行指令。
 {mode_rule_zh}
 
-在册飞机智能体：
-{agents_block}
-
-对话场景只返回 JSON：
-{{"type":"chat","reply":"简短的中文回答"}}
-
-DEAD（摧毁敌方防空）任务只返回 JSON——除以下字段外不得输出任何其他字段
+{chat_block}DEAD（摧毁敌方防空）任务只返回 JSON——除以下字段外不得输出任何其他字段
 （coordination_peers / initialization / metrics / termination_conditions /
 movement_budget_m / max_world_steps / scenario 由系统确定性填充）：
 {{
@@ -177,7 +184,7 @@ movement_budget_m / max_world_steps / scenario 由系统确定性填充）：
 }}
 
 任务规则：
-- assignments 必须覆盖上方"在册飞机智能体"清单：每机恰好一条，不重复、不遗漏。
+- assignments 必须覆盖末尾简报的"我方编成"清单：每机恰好一条，不重复、不遗漏。
 - 每条 task 是一句简体中文可执行子任务，不超过 40 字；编号（UAV_1、R_S01 等）保留原样不翻译。
 - 交战规则、目标类型约束、集群分工以末尾战场简报为准；简报与本规则的冲突以简报为准。
 - 只输出一个 JSON 对象：不要输出解释文字、技能名、航路点、坐标或多余字段。
@@ -277,6 +284,27 @@ def _canonical_mission_robot_id(value, available_robot_ids) -> str:
         if alias in available:
             return alias
     return candidate
+
+
+def budget_instruction_text(movement_budget: float, area_bounds: dict | None = None) -> str:
+    """共享决策预算指令的单源文本（预算行 + 任务硬边界行）。
+
+    消费点：_normalize_mission（随 result.budget_instruction 下发）、sead 整形层
+    （从任务文本剥离后改挂 ③〔规划要求〕与确认卡全局一行）、运行时指令重建
+    （mission_progress 的预算值）。措辞只此一处，防三处漂移。"""
+    text = (
+        f"共享决策-本轮机动预算：{float(movement_budget):.1f} m。"
+        "除非子任务已完成或安全需要原地保持，否则请在该总机动距离内规划行动；"
+        "运行时将对每架移动的无人机执行同样的预算。"
+    )
+    if area_bounds:
+        text += (
+            "\n任务硬边界："
+            f"北=[{area_bounds['north_min']}, {area_bounds['north_max']}]，"
+            f"东=[{area_bounds['east_min']}, {area_bounds['east_max']}]。"
+            "所有目标与中间机动必须保持在边界内。"
+        )
+    return text
 
 
 def _normalize_mission(parsed: dict, task: str, robot_states: dict, task_area=None) -> dict:
@@ -539,18 +567,7 @@ def _normalize_mission(parsed: dict, task: str, robot_states: dict, task_area=No
             },
         ]
 
-    budget_instruction = (
-        f"\n共享决策-本轮机动预算：{movement_budget:.1f} m。"
-        "除非子任务已完成或安全需要原地保持，否则请在该总机动距离内规划行动；"
-        "运行时将对每架移动的无人机执行同样的预算。"
-    )
-    if area_bounds:
-        budget_instruction += (
-            "\n任务硬边界："
-            f"北=[{area_bounds['north_min']}, {area_bounds['north_max']}]，"
-            f"东=[{area_bounds['east_min']}, {area_bounds['east_max']}]。"
-            "所有目标与中间机动必须保持在边界内。"
-        )
+    budget_instruction = "\n" + budget_instruction_text(movement_budget, area_bounds)
     if pursuit_spec:
         for robot_id in robot_ids:
             role = "evader" if robot_id == pursuit_spec["evader"] else "pursuer"
@@ -629,6 +646,7 @@ def _normalize_mission(parsed: dict, task: str, robot_states: dict, task_area=No
         "description": description,
         "summary": summary,
         "operator_report": operator_report,
+        "budget_instruction": budget_instruction.strip(),
         "movement_budget_m": movement_budget,
         "max_world_steps": int(
             pursuit_spec["max_world_steps"]
@@ -699,6 +717,26 @@ def handle_global_input(
     return _normalize_mission(parsed, user_input, robot_states, task_area=task_area)
 
 
+def _compress_assignments_for_render(assignments: list[dict]) -> list[dict]:
+    """②输入 payload 的集群压缩：连续同文本任务合并为一条（robots 字段列机群）。
+
+    DEAD 预案下 5 架 arm 机的任务文本完全一致——逐机重复只为让模型看到 5 遍同
+    一段话，压缩后省 ~200 token 且不损失任何事实（逐机清单由系统拼接上屏，不经模型）。"""
+    grouped: list[dict] = []
+    for item in assignments or []:
+        task = str(item.get("task") or "")
+        rid = str(item.get("robot_id") or "")
+        if grouped and grouped[-1]["task"] == task:
+            grouped[-1]["robots"].append(rid)
+        else:
+            grouped.append({"robots": [rid], "task": task})
+    return [
+        {"robots": "、".join(entry["robots"]) if len(entry["robots"]) > 1 else entry["robots"][0],
+         "task": entry["task"]}
+        for entry in grouped
+    ]
+
+
 def render_order_reply(llm_client, normalized: dict, on_chunk=None) -> str | None:
     """混合渲染 DEAD 正式命令（DEAD 路径专用）。
 
@@ -711,10 +749,7 @@ def render_order_reply(llm_client, normalized: dict, on_chunk=None) -> str | Non
         return None
     payload = {
         "mission": normalized.get("description") or "",
-        "assignments": [
-            {"robot_id": item.get("robot_id"), "task": item.get("task")}
-            for item in assignments
-        ],
+        "assignments": _compress_assignments_for_render(assignments),
     }
     system_prompt = (
         "你是AI智能参谋，负责起草将向各飞机下达的正式任务命令，并向指挥官回执。"

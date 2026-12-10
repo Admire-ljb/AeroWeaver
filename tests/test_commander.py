@@ -56,9 +56,30 @@ def test_commander_fills_missing_assignments_for_every_active_uav():
     assert len(result["initialization"]) == 3
     assert len({tuple(item["position"]) for item in result["initialization"]}) == 3
     assert all("机动预算：15.0 m" in item["task"] for item in result["assignments"])
+    assert "共享决策-本轮机动预算" in result["budget_instruction"]
     assert "no authority to control a UAV" in client.messages[0]["content"]
     assert "UAV agents choose their own actions" in client.messages[0]["content"]
     assert [item["id"] for item in result["termination_conditions"]] == ["coverage", "consensus"]
+
+
+def test_compress_assignments_for_render_groups_identical_cluster_tasks():
+    # ② 输入 payload 的集群压缩（2026-12-09）：连续同文本任务合并为一条，
+    # 5 架 arm 机不再把同一段战法文本重复 5 遍喂给渲染模型。
+    from brain.commander import _compress_assignments_for_render
+
+    assignments = [
+        {"robot_id": "UAV_1", "task": "巡逻侦察。"},
+        {"robot_id": "UAV_2", "task": "随集群东进。"},
+        {"robot_id": "UAV_3", "task": "随集群东进。"},
+        {"robot_id": "UAV_4", "task": "随集群东进。"},
+        {"robot_id": "UAV_5", "task": "高空待机。"},
+    ]
+    compressed = _compress_assignments_for_render(assignments)
+    assert compressed == [
+        {"robots": "UAV_1", "task": "巡逻侦察。"},
+        {"robots": "UAV_2、UAV_3、UAV_4", "task": "随集群东进。"},
+        {"robots": "UAV_5", "task": "高空待机。"},
+    ]
 
 def test_commander_chat_mode_does_not_dispatch_uavs():
     client = FakeClient('{"type":"chat","reply":"There are three active UAV agents."}')

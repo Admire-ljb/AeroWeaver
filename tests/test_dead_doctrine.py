@@ -14,6 +14,7 @@ from sead.runtime import (
     _facts_text,
     _targets_snapshot,
     classify_followup,
+    commander_brief,
     default_plan,
     fallback_commander_result,
     normalize_commander_result,
@@ -666,6 +667,58 @@ class DeadDoctrineTests(unittest.TestCase):
         node6 = bt.WaveStationKeep(ctx6)
         node6.initialise()
         self.assertEqual(node6.update(), bt.Status.SUCCESS)
+
+    def test_normalize_strips_budget_from_tasks_and_carries_note(self):
+        # 预算剥离（2026-12-09 上下文工程）：任务文本回归纯任务语义，预算段改挂
+        # budget_note——确认卡 bullet 不再拖预算长尾，③ 预算由〔规划要求〕统一注入。
+        from brain.commander import budget_instruction_text
+
+        note = budget_instruction_text(15.0)
+        result = normalize_commander_result({
+            "type": "mission",
+            "description": "摧毁全部红方防空节点。",
+            "assignments": [{"robot_id": "UAV_1",
+                             "task": "巡逻侦察，标记并评估存活雷达目标位置。\n" + note}],
+            "budget_instruction": note,
+        }, "启动 DEAD 任务")
+        task = result["assignments"][0]["task"]
+        self.assertTrue(task.startswith("巡逻侦察，标记并评估存活雷达目标位置。"))
+        self.assertNotIn("共享决策-本轮机动预算", task)
+        self.assertEqual(result["budget_note"], note)
+        self.assertNotIn("共享决策-本轮机动预算", result["operator_report"])
+
+    def test_commander_brief_live_roster(self):
+        # 简报实时编成（2026-12-09 上下文工程）：编成段由存活机队视图生成，已损失机
+        # 不进编成、单列告知；裸清单已并入简报（提示词不再单列"在册飞机智能体"）。
+        alive = {rid: {} for rid in doctrine.ROBOT_IDS if rid != "UAV_3"}
+        brief = commander_brief(alive)
+        self.assertIn("我方（蓝方）7 架固定翼无人机在空", brief)
+        self.assertIn("已损失（本任务不派任务）：UAV_3", brief)
+        self.assertNotIn("- UAV_3 = ", brief)
+        self.assertIn("- UAV_1 = 侦察机（平台 B_ISR1）", brief)
+        # None/空 → 回退全量 ROSTER（等价历史行为）
+        full = commander_brief(None)
+        self.assertIn("我方（蓝方）8 架固定翼无人机在空", full)
+        self.assertNotIn("已损失", full)
+
+    def test_normalize_filters_dead_robots(self):
+        # 存活过滤：assignments 与 coordination_peers 收敛到存活集——已损失飞机不再
+        # 出现在指挥官可见的任务分解清单里（与简报编成、执行层三层一致）。
+        live = [rid for rid in doctrine.ROBOT_IDS if rid != "UAV_3"]
+        result = normalize_commander_result({
+            "type": "mission",
+            "description": "摧毁全部红方防空节点。",
+            "assignments": [{"robot_id": "UAV_1", "task": "巡逻侦察"},
+                            {"robot_id": "UAV_3", "task": "随集群打击"}],
+        }, "启动 DEAD 任务", live_robot_ids=live)
+        ids = [item["robot_id"] for item in result["assignments"]]
+        self.assertEqual(len(ids), 7)
+        self.assertNotIn("UAV_3", ids)
+        peers = next(item for item in result["assignments"] if item["robot_id"] == "UAV_2")["coordination_peers"]
+        self.assertNotIn("UAV_3", peers)
+        # 默认 None = 全部 ROSTER（向后兼容）
+        full = normalize_commander_result({"type": "mission", "assignments": []}, "启动 DEAD 任务")
+        self.assertEqual(len(full["assignments"]), 8)
 
     def test_normalize_carries_target_plan_and_report_section(self):
         # 确认卡〔目标预案〕段随整形结果生成（与执行同源，零 LLM）；待确认槽快照透出。
