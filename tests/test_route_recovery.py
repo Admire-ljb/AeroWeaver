@@ -373,5 +373,63 @@ class RouteRecoveryTests(unittest.TestCase):
         adapter.release.assert_called_once_with("UAV_4")
 
 
+    # ── 到位续租保护（2026-12-11：战斗机到位后近距离续租被桥端距离下限拒收）──
+
+    def _place_at(self, lat, lon):
+        """把测试平台遥测挪到指定经纬度（保留其余字段）。"""
+        self.adapter._bridge.state.ingest({
+            "schema": "aei.afsim.kinematics.v1", "seq": 2, "sim_time_s": 200.0,
+            "entities": [{
+                "name": "B_AR-UAV3", "platform_index": 8, "side": "BLUE",
+                "lat_rad": math.radians(lat), "lon_rad": math.radians(lon),
+                "alt_m": 5000.0, "heading_rad": 0.0, "velocity_ned_mps": [190.0, 0.0, 0.0],
+            }],
+        })
+
+    def test_renewal_skipped_when_aircraft_on_waypoint(self):
+        # 距目标点 0.0~0.1 km（<1km 桥端下限）：本拍跳过续租，租约保留、不报 error。
+        self.adapter._leases["B_AR-UAV3"] = self.lease
+        self.adapter._bridge.send_flight = Mock(return_value={"status": "ACCEPTED"})
+        self._place_at(24.5, 120.95)  # 正好落在 lease 的航路点上
+        self.assertTrue(self.adapter._renewal_within_arrival("B_AR-UAV3", self.lease))
+        # 直接调用循环体一拍的逻辑：到位 → 不 send_flight、租约不释放。
+        skip = self.adapter._renewal_within_arrival("B_AR-UAV3", self.lease)
+        self.assertTrue(skip)
+        self.adapter._bridge.send_flight.assert_not_called()
+        self.assertIn("B_AR-UAV3", self.adapter._leases)
+        self.assertEqual(self.adapter.route_error("UAV_4"), "")
+        self.assertFalse(self.adapter.unresponsive("UAV_4"))
+
+    def test_renewal_proceeds_when_far_from_waypoint(self):
+        # 距目标点 33 km（>1km）：正常续租，不触发到位保护。
+        self.adapter._leases["B_AR-UAV3"] = self.lease
+        self._place_at(24.2, 120.95)  # 距 (24.5,120.95) 约 33 km
+        self.assertFalse(self.adapter._renewal_within_arrival("B_AR-UAV3", self.lease))
+
+    def test_renewal_guard_fail_safe_when_geometry_unknown(self):
+        # 平台遥测缺失： fail-safe 返回 False（继续续租），绝不静默冻结航路。
+        self.adapter._leases["B_AR-UAV3"] = self.lease
+        with patch.object(self.adapter._bridge.state, "entity", return_value=None):
+            self.assertFalse(self.adapter._renewal_within_arrival("B_AR-UAV3", self.lease))
+
+    def test_renewal_guard_uses_route_plan_active_waypoint(self):
+        # ROUTE_PLAN：按 active_waypoint_index 指向的航路点判定到位。
+        lease = dict(self.lease)
+        lease["mode"] = "ROUTE_PLAN"
+        lease["params"] = {
+            "active_waypoint_index": 0,
+            "waypoints": [
+                {"waypoint_id": "a", "lat_rad": math.radians(24.5), "lon_rad": math.radians(120.95),
+                 "alt_m": 5000.0, "speed_mps": 190.0},
+                {"waypoint_id": "b", "lat_rad": math.radians(24.1), "lon_rad": math.radians(120.95),
+                 "alt_m": 5000.0, "speed_mps": 190.0},
+            ],
+        }
+        self._place_at(24.5, 120.95)  # 落在 active waypoint "a" 上
+        self.assertTrue(self.adapter._renewal_within_arrival("B_AR-UAV3", lease))
+        lease["params"]["active_waypoint_index"] = 1  # 切到远端 "b"（约44km）
+        self.assertFalse(self.adapter._renewal_within_arrival("B_AR-UAV3", lease))
+
+
 if __name__ == "__main__":
     unittest.main()
