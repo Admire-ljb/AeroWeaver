@@ -166,6 +166,7 @@ class UAVAgentContextStore:
         *,
         kind: str = "dialogue",
         intent: str = "CHAT",
+        plan_id: str = "",
     ) -> dict:
         robot_id = normalize_robot_id(robot_id)
         with self._lock:
@@ -180,6 +181,7 @@ class UAVAgentContextStore:
                 "content": str(content),
                 "kind": str(kind),
                 "intent": str(intent),
+                "plan_id": str(plan_id or ""),
             }
             self._messages.append(event)
             self._messages = self._messages[-self.max_messages :]
@@ -297,4 +299,7 @@ class UAVAgentContextStore:
                 }
                 for robot_id, context in sorted(self._contexts.items())
             }
-            return {"contexts": contexts, "messages": deepcopy(self._messages), "links": self.links()}
+            # snapshot() 已持有同一把锁，不能调用再次加锁的 links()；普通 Lock
+            # 会在这里自锁，导致新页面恢复历史消息时后端线程卡死。
+            return {"contexts": contexts, "messages": deepcopy(self._messages),
+                    "links": deepcopy(list(self._links.values()))}

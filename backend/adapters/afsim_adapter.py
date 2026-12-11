@@ -52,6 +52,15 @@ RECOVER_SETTLE_SIM_S = 5.0      # the scenario route must be resumed this long b
 RECOVER_SETTLE_WALL_MAX_S = 10.0
 RENEW_MAX_REJECTIONS = 3        # finite, reported lease failures; never a motion verdict
 
+# Bridge safety floor (FlightCommandStateMachine: rangeM < safety_min_waypoint_range_m=1000
+# ⇒ REJECTED waypoint_range_outside_safety_envelope). Once the aircraft is essentially on the
+# commanded point, re-renewing that same near waypoint is pointless and is exactly what the
+# bridge refuses — observed on the strike fighters the moment they reached the standoff anchor
+# (range 0.0~0.1 km), which then dropped the lease, failed the behaviour tree and triggered a
+# useless LLM replan. Skip the renewal while inside this radius; the behaviour tree advances to
+# the next leg (a fresh, far-enough command) on its own. Lease + watchdog stay alive meanwhile.
+RENEW_SKIP_WITHIN_KM = 1.0
+
 # Loss detection for the operator's display (wall-clock seconds).
 FIRST_FRAMES = 20               # a roster platform missing once the bridge has published this many frames is gone
 LOSS_CONFIRM_S = 2.0            # ... and it stays missing for this long while others are still published
@@ -726,6 +735,39 @@ class AfsimSeadAdapter(SimAdapter):
             self._bridge.send_flight(platform, "RELEASE_ROUTE", {}, command_id=str(uuid.uuid4()),
                                      seq=self._next_flight_seq(platform), timeout=0.8)
 
+    def _renewal_within_arrival(self, platform: str, lease: dict) -> bool:
+        """True when the aircraft is already on the commanded waypoint (≤ RENEW_SKIP_WITHIN_KM).
+
+        Renewing such a near waypoint is refused by the bridge's minimum-range floor and would
+        otherwise cascade into lease-drop → tree FAILURE → a pointless LLM replan. WAYPOINT reads
+        the point straight from params; ROUTE_PLAN uses the active waypoint, else the watchdog
+        goal. Returns False (keep renewing) whenever the geometry is unknown — fail-safe to the
+        old behaviour rather than silently freezing a route that still needs its lease.
+        """
+        if lease.get("mode") not in ("WAYPOINT", "ROUTE_PLAN"):
+            return False
+        entity = self._bridge.state.entity(platform)
+        if entity is None:
+            return False
+        goal = None
+        params = lease.get("params") or {}
+        if lease["mode"] == "WAYPOINT":
+            if "lat_rad" in params and "lon_rad" in params:
+                goal = (math.degrees(params["lat_rad"]), math.degrees(params["lon_rad"]))
+        else:
+            waypoints = params.get("waypoints") or []
+            index = int(params.get("active_waypoint_index") or 0)
+            if 0 <= index < len(waypoints):
+                wp = waypoints[index]
+                goal = (math.degrees(wp["lat_rad"]), math.degrees(wp["lon_rad"]))
+        if goal is None:
+            watch = lease.get("watch") or {}
+            goal = watch.get("goal")
+        if not goal:
+            return False
+        range_km = doctrine.distance_km(entity["lat_deg"], entity["lon_deg"], goal[0], goal[1])
+        return range_km <= RENEW_SKIP_WITHIN_KM
+
     def _note_renewal(self, platform: str, lease: dict, ack: dict) -> None:
         drop = False
         terminal = False
@@ -871,10 +913,15 @@ class AfsimSeadAdapter(SimAdapter):
                         # A consumed or shot-down platform has no control lease to renew.
                         del self._leases[platform]
                         continue
-                    if not settling:
+                    # 已到位（距目标点 ≤1km）的租约本拍跳过续租：桥端对 <1km 的近距离航路点
+                    # 一律 REJECTED（safety_min_waypoint_range_m），到位后继续续租只会白白
+                    # 触发拒收→释放→行为树失败→无意义的 LLM 重规划。租约与 watch 保留，
+                    # 行为树 LegCycler 会切到下一段并下发新指令（不改动 watch.stage）。
+                    skip_renewal = settling or self._renewal_within_arrival(platform, lease)
+                    if not skip_renewal:
                         lease["seq"] = self._next_flight_seq(platform)
-                # A settling lease is not renewed: its route was released on purpose.
-                if not settling and present:
+                # A settling or already-on-station lease is not renewed this tick.
+                if not skip_renewal and present:
                     ack = self._bridge.send_flight(platform, lease["mode"], lease["params"],
                                                    command_id=lease["id"], seq=lease["seq"], timeout=0.8)
                     self._note_renewal(platform, lease, ack)

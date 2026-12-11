@@ -158,7 +158,8 @@ def _get_uav_agent_snapshot():
     return state.agent_contexts.snapshot()
 
 
-def _emit_uav_agent_message(robot_id, sender, receiver, content, *, kind="dialogue", intent="CHAT", sid=None):
+def _emit_uav_agent_message(robot_id, sender, receiver, content, *, kind="dialogue", intent="CHAT", sid=None,
+                            plan_id=""):
     event = state.agent_contexts.record_message(
         robot_id,
         sender,
@@ -166,19 +167,22 @@ def _emit_uav_agent_message(robot_id, sender, receiver, content, *, kind="dialog
         content,
         kind=kind,
         intent=intent,
+        plan_id=plan_id,
     )
     if sid:
         emit("uav_agent_message", event, to=sid)
     return event
 
 
-def _emit_uav_agent_reply(robot_id, sid, reply, *, intent="CHAT", message="", ok=True, **extra):
+def _emit_uav_agent_reply(robot_id, sid, reply, *, intent="CHAT", message="", ok=True,
+                          plan_id="", **extra):
     payload = {
         "ok": ok,
         "intent": intent,
         "reply": reply,
         "message": message,
         "robot_id": robot_id,
+        "plan_id": str(plan_id or ""),
         **extra,
     }
     emit("ai_chat_reply", payload, to=sid)
@@ -191,6 +195,7 @@ def _emit_uav_agent_reply(robot_id, sid, reply, *, intent="CHAT", message="", ok
             kind="agent",
             intent=intent,
             sid=sid,
+            plan_id=plan_id,
         )
 
 
@@ -1276,10 +1281,10 @@ def _sead_hooks() -> dict:
     }
 
 
-def confirm_sead_pending(approved: bool, sid: str = "") -> None:
-    """人在回路：转发指挥官对任务分解的确认/取消（DEAD 确认门）。"""
+def confirm_sead_pending(approved: bool, sid: str = "", plan_id: str = "") -> None:
+    """人在回路：转发指挥官对指定任务分解的确认/取消（DEAD 确认门）。"""
     from sead.runtime import confirm_pending_plan
-    confirm_pending_plan(_sead_hooks(), approved=bool(approved), sid=sid or "")
+    confirm_pending_plan(_sead_hooks(), approved=bool(approved), sid=sid or "", plan_id=str(plan_id or ""))
 
 
 def start_sead_idle_hold() -> None:

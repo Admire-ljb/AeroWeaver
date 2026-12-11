@@ -171,12 +171,34 @@ class SeadMission:
 
     # ---- per-UAV recall -------------------------------------------------------------
     def recall(self, robot_id: str) -> bool:
-        """指挥官对单机下达返航：标记该机（巡逻循环据此停发航路）。返回是否为新召回。"""
+        """单机返航＝退出当前作战关系并返回出生空域，不只是停发巡逻航路。
+
+        认领、跟进、预案与战斗机偏好全部撤销，目标可供其他存活飞机接棒。
+        已发生的 arm_impact/shots 保留作真实 BDA 证据，不伪装成从未交战。
+        """
         with self._lock:
             fresh = robot_id not in self.recalled
             self.recalled.add(robot_id)
+            released = {node for node, owner in self.claims.items() if owner == robot_id}
+            released.update(node for node, owner in self.striker_claims.items() if owner == robot_id)
+            released.update(node for node, owner in self.paired.items() if owner == robot_id)
+            released.update(node for node, owner in self.arm_targets.items() if owner == robot_id)
+            released.update(node for node, owner in self.preferred.items() if owner == robot_id)
+            released.update(node for node, owner in self.seeded.items() if owner == robot_id)
+            released.update(node for node, owner in self.seed_fallbacks.items() if owner == robot_id)
+            for claim_map in (self.claims, self.striker_claims):
+                for node, owner in list(claim_map.items()):
+                    if owner == robot_id:
+                        del claim_map[node]
+            self.paired.pop(robot_id, None)
+            self.arm_targets.pop(robot_id, None)
+            self.preferred.pop(robot_id, None)
+            self.seeded.pop(robot_id, None)
+            self.seed_fallbacks.pop(robot_id, None)
             if fresh:
-                self._log("order", f"指挥官单机返航指令：{robot_id} 释放外部航路")
+                detail = ("，退出 " + "、".join(sorted(released)) + " 作战任务并释放认领；目标可由友机接棒"
+                          if released else "，退出当前作战任务")
+                self._log("order", f"指挥官单机返航指令：{robot_id}{detail}，返回出生空域待命")
             return fresh
 
     def is_recalled(self, robot_id: str) -> bool:
@@ -265,6 +287,9 @@ class SeadMission:
     def set_preferred(self, robot: str, node: str | None) -> None:
         """Remember a role-valid commander preference; None clears it."""
         with self._lock:
+            if robot in self.recalled:
+                self.preferred.pop(robot, None)
+                return
             if node and doctrine.target_allowed("striker", node) and node not in self.preferred.values():
                 self.preferred[robot] = node
             else:
@@ -277,6 +302,8 @@ class SeadMission:
     def claimable(self, robot: str) -> str | None:
         """Return one alive, role-valid, unclaimed target without claiming it."""
         with self._lock:
+            if robot in self.recalled:
+                return None
             kind = doctrine.ROSTER.get(robot, {}).get("kind", "")
             priority = (doctrine.RADAR_TARGET_PRIORITY if kind == "arm"
                         else doctrine.STRIKER_TARGET_PRIORITY if kind == "striker" else [])
@@ -311,6 +338,8 @@ class SeadMission:
     def claim_next(self, robot: str) -> str | None:
         """Atomically claim the preferred or next role-valid target."""
         with self._lock:
+            if robot in self.recalled:
+                return None
             target = self.claimable(robot)
             if target is not None:
                 if self.claim(target, robot):
@@ -330,7 +359,7 @@ class SeadMission:
         跟进：选当前打击机数最少的目标（并列取目标优先序靠前），不占用独占认领
         位；认领友机被击落或撞击未中释放认领后，本机可自然晋升为独占认领者。"""
         with self._lock:
-            if doctrine.ROSTER.get(robot, {}).get("kind") != "arm":
+            if robot in self.recalled or doctrine.ROSTER.get(robot, {}).get("kind") != "arm":
                 return None
             alive = [node for node in doctrine.RADAR_TARGET_PRIORITY
                      if self.node_alive.get(node, False)]
@@ -354,6 +383,8 @@ class SeadMission:
 
     def claim(self, node: str, robot: str) -> bool:
         with self._lock:
+            if robot in self.recalled:
+                return False
             kind = doctrine.ROSTER.get(robot, {}).get("kind", "")
             if not doctrine.target_allowed(kind, node) or not self.node_alive.get(node, False):
                 return False
@@ -397,7 +428,7 @@ class SeadMission:
         with self._lock:
             for robot, node in (plan or {}).items():
                 kind = doctrine.ROSTER.get(robot, {}).get("kind")
-                if kind not in ("arm", "striker") or not node:
+                if robot in self.recalled or kind not in ("arm", "striker") or not node:
                     continue
                 if not doctrine.target_allowed(kind, node) or not self.node_alive.get(node, False):
                     continue
@@ -414,6 +445,8 @@ class SeadMission:
 
     def seed_target(self, robot: str) -> str | None:
         with self._lock:
+            if robot in self.recalled:
+                return None
             return self.seeded.get(robot)
 
     def seed_fallback(self, robot: str) -> None:
@@ -473,7 +506,8 @@ class SeadMission:
 
     def try_begin_arm_impact(self, node: str, robot: str) -> bool:
         with self._lock:
-            if (not doctrine.target_allowed("arm", node) or not self.node_alive.get(node, False)
+            if (robot in self.recalled or not doctrine.target_allowed("arm", node)
+                    or not self.node_alive.get(node, False)
                     or node not in self.marked_nodes or self.claims.get(node) != robot):
                 return False
             owner = self.arm_impact.get(node)
@@ -506,6 +540,7 @@ class SeadMission:
                 "arm_impact": dict(self.arm_impact),
                 "shots": {node: dict(entry) for node, entry in self.shots.items()},
                 "seeded": dict(self.seeded),
+                "recalled": sorted(self.recalled),
             }
 
     # ---- operator-facing bookkeeping ------------------------------------------------
@@ -563,4 +598,5 @@ class SeadMission:
                 "plan_source": dict(self.plan_source),
                 "preplan": dict(self.seeded),
                 "preplan_fallback": dict(self.seed_fallbacks),
+                "recalled": sorted(self.recalled),
             }

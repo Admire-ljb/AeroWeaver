@@ -53,6 +53,9 @@ export function useSocket() {
     active: false, phase: 'planning', text: '', startedAt: 0, awaiting: false,
   })
   const [commLinks, setCommLinks] = useState([])
+  const [planConfirmation, setPlanConfirmation] = useState({
+    pending_plan_id: '', decisions: {}, mission_active: false,
+  })
   const [commanderProgress, setCommanderProgress] = useState({
     mission_id: '',
     status: 'idle',
@@ -163,6 +166,9 @@ export function useSocket() {
     })
     socket.on('commander_progress', (data) => {
       if (data && typeof data === 'object') setCommanderProgress(data)
+    })
+    socket.on('plan_confirmation_state', (data) => {
+      if (data && typeof data === 'object') setPlanConfirmation(data)
     })
     socket.on('uav_agent_snapshot', (data) => {
       const messages = Array.isArray(data?.messages)
@@ -361,6 +367,7 @@ export function useSocket() {
     chatHistory,
     agentMessages,
     commLinks,
+    planConfirmation,
     executeSkill,
     commanderProgress,
     selectRobot,

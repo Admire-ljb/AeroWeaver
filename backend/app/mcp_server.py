@@ -56,8 +56,6 @@ def _sead_mission():
 
 
 # ══ commander_*：大模型应用侧（第一批）══════════════════════════════════════
-
-
 @mcp.tool()
 def commander_get_situation() -> dict:
     """全队态势快照：机队（位置/速度/航向/角色/存活）、红方目标（存活/已摧毁·战果归属）、交战投影（谁在打谁+相位）、仿真状态。只读。"""
@@ -127,11 +125,11 @@ def commander_issue_mission(message: str) -> dict:
 
 
 @mcp.tool()
-def commander_confirm_mission(approved: bool) -> dict:
-    """确认或取消待确认槽中的任务分解（人在回路确认门，与界面〔确认执行/取消〕同一条通路）。approved=true 确认执行，false 取消。"""
+def commander_confirm_mission(approved: bool, plan_id: str = "") -> dict:
+    """确认或取消指定任务分解；plan_id 为空时兼容当前槽，旧卡 id 不会误确认新方案。"""
     _source_log("commander_confirm_mission", "approved" if approved else "cancelled")
     from app.services import task_runner
-    task_runner.confirm_sead_pending(bool(approved), sid="")
+    task_runner.confirm_sead_pending(bool(approved), sid="", plan_id=str(plan_id or ""))
     return {"ok": True, "approved": bool(approved),
             "note": "确认后任务开始执行；取消后槽清空。槽空时后端会诚实回执。"}
 

@@ -836,6 +836,8 @@ function MissionMap({
       .map((target) => [target.target_id, target.position]))
     return list.flatMap((entry) => {
       const uav = robotPos.get(String(entry?.robot || ''))
+      // weapon_inflight 只保留目标侧 BDA，不画"返航机仍在参战"的机→目标连线。
+      if (entry?.phase === 'weapon_inflight') return []
       const position = targetPos.get(String(entry?.target || ''))
       if (!uav || !position) return []
       return [{
@@ -851,7 +853,7 @@ function MissionMap({
   const strikePhases = useMemo(() => {
     const map = {}
     for (const line of engageLines) {
-      if (line.phase === 'striking' || line.phase === 'impacting') map[line.key.split('->')[1]] = line.phase
+      if (line.phase === 'striking' || line.phase === 'impacting' || line.phase === 'weapon_inflight') map[line.key.split('->')[1]] = line.phase
     }
     return map
   }, [engageLines])
@@ -1790,7 +1792,7 @@ export function TrajectoryWorkspace({
   )
 }
 
-export function AgentDialogueWorkspace({ connected, language, uavs, selectedAgentId, messages, commLinks, commanderProgress, commanderStream, onSelectAgent, onPlanConfirm }) {
+export function AgentDialogueWorkspace({ connected, language, uavs, selectedAgentId, messages, commLinks, commanderProgress, commanderStream, onSelectAgent, onPlanConfirm, planConfirmation }) {
   const t = makeTranslator(language)
   const agents = [
     { robotId: 'COMMANDER', id: t('AI智能参谋', 'AI Staff Assistant'), color: '#f2ac23' },
@@ -1842,7 +1844,8 @@ export function AgentDialogueWorkspace({ connected, language, uavs, selectedAgen
       <ScrollFeed className="agent-message-list" revision={rows.length + (commanderStream?.text?.length || 0)} language={language}>
         {rows.length > 0 && <CommunicationFeed key={activeAgentId} messages={rows}
           language={language} selectedAgentId={activeAgentId} formatTime={formatLogTime}
-          commanderStream={isCommander ? commanderStream : null} onPlanConfirm={onPlanConfirm} />}
+          commanderStream={isCommander ? commanderStream : null} onPlanConfirm={onPlanConfirm}
+          planConfirmation={planConfirmation} />}
         {!rows.length && (
           <div className="agent-dialogue-empty">
             <strong>{communicationNodeLabel(activeAgentId, language)}</strong>
@@ -1880,6 +1883,7 @@ function RightWorkspace({
   commanderProgress,
   agentMessages,
   commanderStream,
+  planConfirmation,
   commLinks,
   uavs,
   selectedAgentId,
@@ -1966,6 +1970,7 @@ function RightWorkspace({
           commanderStream={commanderStream}
           onSelectAgent={onSelectAgent}
           onPlanConfirm={onPlanConfirm}
+          planConfirmation={planConfirmation}
         />
       ) : activeView === 'fleet' ? (
         <FleetWorkspace
@@ -2140,12 +2145,13 @@ export function FleetWorkspace({ language, worldState, systemStatus, commanderPr
               const engagementList = Array.isArray(worldState?.engagements) ? worldState.engagements : []
               const strikePhase = engagementList
                 .find((entry) => entry?.target === target.target_id
-                  && (entry.phase === 'striking' || entry.phase === 'impacting'))?.phase
+                  && (entry.phase === 'striking' || entry.phase === 'impacting' || entry.phase === 'weapon_inflight'))?.phase
               return <div className="semantic-row target" key={target.target_id || target.label}>
                 <strong>{target.label || t('目标', 'Target')}</strong>
                 <span className={`target-state ${target.status === 'destroyed' ? 'destroyed' : strikePhase ? 'striking' : ''}`}>{target.status === 'destroyed'
                   ? t('已摧毁', 'Destroyed') + (target.destroyed_by ? ` · ${String(target.destroyed_by).replace('_', '-')} ${zh ? '战果' : 'kill'}` : '')
                   : strikePhase === 'impacting' ? t('撞击在飞', 'Impact in flight')
+                    : strikePhase === 'weapon_inflight' ? t('弹药在飞·待评估', 'Weapon in flight — assessing')
                     : strikePhase ? t('打击中·待评估', 'Engaged — assessing')
                       : t('存活', 'Active')}</span>
                 <span className="semantic-desc">[{formatVec(target.position)}]</span>
@@ -2899,6 +2905,7 @@ export default function App() {
     commanderStream,
     commLinks,
     commanderProgress,
+    planConfirmation,
 
     sendChat,
     stopExecution,
@@ -2962,8 +2969,8 @@ export default function App() {
 
   const socket = getSocket()
   // 人在回路：指挥官在确认操作条上批准/取消待执行的任务分解
-  const handleStaffPlanConfirm = (approved) => {
-    socket?.emit('staff_plan_confirm', { approved: Boolean(approved) })
+  const handleStaffPlanConfirm = (approved, planId) => {
+    socket?.emit('staff_plan_confirm', { approved: Boolean(approved), plan_id: planId || '' })
   }
   const sensorOptions = useMemo(() => localizedSensorOptions(language), [language])
   const missionUavCount = useMemo(
@@ -3466,6 +3473,7 @@ ${areaContext}` : text
             lastAiReport={lastAiReport}
             agentMessages={agentMessages}
             commanderStream={commanderStream}
+            planConfirmation={planConfirmation}
             commLinks={commLinks}
             commanderProgress={commanderProgress}
             uavs={uavs}

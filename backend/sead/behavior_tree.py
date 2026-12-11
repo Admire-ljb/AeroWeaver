@@ -331,6 +331,8 @@ class FlyTo(SeadNode):
                 return ctx.done(self, "ISR 已标记存活雷达目标，集群结束集结转入打击段")
         if ctx.skill_name == "sead_aru_standby":
             ctx.speed_mps = doctrine.ar_formation_speed(ctx.robot_id, position)
+        if ctx.mission.is_recalled(ctx.robot_id):
+            return ctx.fail(self, "指挥官已下达单机返航，停止抵近并退出当前作战任务")
         range_km = doctrine.distance_km(position["lat_deg"], position["lon_deg"], self.lat, self.lon)
         if range_km <= self.arrive_km:
             return ctx.done(self, f"到达 {self.name}（距离 {range_km:.1f} km）")
@@ -384,6 +386,8 @@ class FlyToMarked(FlyTo):
         return None
 
     def update(self) -> Status:
+        if self.ctx.mission.is_recalled(self.ctx.robot_id):
+            return self.ctx.fail(self, "指挥官已下达单机返航，停止抵近并退出当前作战任务")
         marked = self.ctx.mission.marked_position(self.target)
         if marked is None:
             return self.ctx.fail(self, "缺少真实 ISR 标记位置，禁止撞击")
@@ -604,6 +608,8 @@ class Fire(SeadNode):
         ctx = self.ctx
         if self.aborted():
             return Status.FAILURE
+        if ctx.mission.is_recalled(ctx.robot_id):
+            return ctx.fail(self, "指挥官已下达单机返航，禁止再次发射")
         if not ctx.mission.strike_permitted():
             return ctx.fail(self, "清场许可已撤回，取消发射")
         if not doctrine.target_allowed(ctx.kind, self.target):
@@ -678,6 +684,8 @@ class Impact(SeadNode):
         if self.aborted():
             return Status.FAILURE
         if self.sent_wall is None:
+            if ctx.mission.is_recalled(ctx.robot_id):
+                return ctx.fail(self, "指挥官已下达单机返航，取消撞击并退出作战任务")
             if ctx.position() is None:
                 return ctx.fail(self, "平台已损失")
             world = ctx.adapter.world()

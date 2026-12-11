@@ -14,18 +14,22 @@ function Elapsed({ startedAt }) {
 
 // 指挥通信页统一聊天气泡流：AI 参谋线程（指挥官 ↔ AI智能参谋）与单机视图
 // （AI智能参谋下发 ↔ UAV-x 返回）同构。滚动与"回到最新 ↓"由外层 ScrollFeed 负责。
-export default function CommunicationFeed({ messages, language, selectedAgentId, formatTime, commanderStream, onPlanConfirm }) {
+export default function CommunicationFeed({ messages, language, selectedAgentId, formatTime, commanderStream, onPlanConfirm, planConfirmation }) {
   const zh = language === 'zh'
   const cs = commanderStream
   const streaming = Boolean(cs && (cs.active || cs.awaiting))
   const commanderThread = !selectedAgentId || selectedAgentId === 'COMMANDER'
-  // 人在回路：待确认任务分解的指挥官决定（气泡级状态，点击后锁定）。
-  // pending 是单槽：只有最后一条 PENDING 可操作，更早的显示"已被新计划取代"。
-  const [planDecisions, setPlanDecisions] = useState({})
-  const decidePlan = (key, approved) => {
-    setPlanDecisions((prev) => ({ ...prev, [key]: approved ? 'confirmed' : 'cancelled' }))
-    onPlanConfirm?.(approved)
+  // 后端是确认结果的权威来源；本组件可能在切页/切单机视图时卸载，不能在本机
+  // useState 里记忆"已确认"。decision 同时广播到其他标签页，历史卡不会复活按钮。
+  const [submitting, setSubmitting] = useState({})
+  const decidePlan = (key, planId, approved) => {
+    if (submitting[key]) return
+    setSubmitting((prev) => ({ ...prev, [key]: true }))
+    onPlanConfirm?.(approved, planId)
   }
+  useEffect(() => {
+    setSubmitting({})
+  }, [planConfirmation])
   let lastPendingKey = null
   messages.forEach((message, index) => {
     if (message.intent === 'PENDING' && message.sender !== 'Operator') {
@@ -52,7 +56,11 @@ export default function CommunicationFeed({ messages, language, selectedAgentId,
     const isReport = commanderThread && message.intent === 'REPORT'
     const isPendingPlan = commanderThread && !fromOperator && message.intent === 'PENDING'
     const planKey = isPendingPlan ? String(message.id || message.ts || 'pending-' + index) : null
-    const decision = planKey ? planDecisions[planKey] : null
+    const planId = String(message.plan_id || '')
+    // 旧消息没有 plan_id 时，执行中的任务足以否定其可操作性；新消息按 plan_id 对齐。
+    const decision = planId
+      ? planConfirmation?.decisions?.[planId] || null
+      : (planConfirmation?.mission_active ? 'confirmed' : null)
 
     const article = <article key={message.id || 'bubble-' + index} className={'chat-bubble-row ' + (fromRight ? 'from-right' : 'from-agent')}>
       <div className={'chat-bubble ' + tone}>
@@ -70,7 +78,8 @@ export default function CommunicationFeed({ messages, language, selectedAgentId,
     </article>
 
     if (!planKey) return article
-    const actionable = planKey === lastPendingKey
+    const actionable = planKey === lastPendingKey && planId
+      && planConfirmation?.pending_plan_id === planId
     return <div key={planKey} className="plan-confirm-group">
       {article}
       <div className="plan-confirm-bar">
@@ -83,13 +92,15 @@ export default function CommunicationFeed({ messages, language, selectedAgentId,
         ) : actionable ? (
           <>
             <span className="plan-confirm-hint">{zh ? '等待指挥官确认后开始执行' : 'Awaiting commander confirmation'}</span>
-            <button type="button" className="plan-confirm-btn"
-              onClick={() => decidePlan(planKey, true)}>{zh ? '确认执行' : 'Confirm'}</button>
-            <button type="button" className="plan-cancel-btn"
-              onClick={() => decidePlan(planKey, false)}>{zh ? '取消' : 'Cancel'}</button>
+            <button type="button" className="plan-confirm-btn" disabled={Boolean(submitting[planKey])}
+              onClick={() => decidePlan(planKey, planId, true)}>{zh ? '确认执行' : 'Confirm'}</button>
+            <button type="button" className="plan-cancel-btn" disabled={Boolean(submitting[planKey])}
+              onClick={() => decidePlan(planKey, planId, false)}>{zh ? '取消' : 'Cancel'}</button>
           </>
+        ) : planId ? (
+          <span className="plan-decision cancelled">{zh ? '已处理或已被新计划取代' : 'Decided or superseded'}</span>
         ) : (
-          <span className="plan-decision cancelled">{zh ? '已被新计划取代' : 'Superseded by a newer plan'}</span>
+          <span className="plan-decision cancelled">{zh ? '历史任务卡 · 不可再确认' : 'Historical plan · no longer actionable'}</span>
         )}
       </div>
     </div>
@@ -112,7 +123,7 @@ export default function CommunicationFeed({ messages, language, selectedAgentId,
         <div className="chat-bubble-meta">
           <strong>{speakerLabel('COMMANDER')}</strong>
           <span className={'chat-badge ' + badgeClass}>{badgeText}</span>
-          {cs.active && <Elapsed startedAt={cs.startedAt || Date.now()} />}
+          {cs.active && <Elapsed startedAt={cs.startedAt} />}
         </div>
         <p>{body}{cs.active && phase === 'reply' && <span className="cursor-blink" aria-hidden="true">▊</span>}</p>
       </div>
