@@ -48,6 +48,10 @@ async def on_connect(sid, environ):
         # DEAD 主路径：首个客户端连接后启动一次任务前待命驻留（桥接管会清场景航路）。
         from app.services.task_runner import start_sead_idle_hold
         spawn_thread("sead-idle-hold-start", start_sead_idle_hold)
+        # 新页面/重连后恢复权威确认状态，历史 PENDING 文书不能重新变成可操作按钮。
+        from sead.runtime import plan_confirmation_snapshot
+        from app.services.task_runner import _sead_hooks
+        await sio.emit("plan_confirmation_state", plan_confirmation_snapshot(_sead_hooks()), room=sid)
 
 
 @sio.on("disconnect")
@@ -338,8 +342,9 @@ async def on_ai_chat(sid, data=None):
 async def on_staff_plan_confirm(sid, data=None):
     """人在回路：指挥官确认/取消待执行的任务分解（前端确认操作条）。"""
     approved = bool((data or {}).get("approved"))
+    plan_id = str((data or {}).get("plan_id") or "")
     from app.services.task_runner import confirm_sead_pending
-    spawn_thread("sead-plan-confirm", confirm_sead_pending, approved, sid)
+    spawn_thread("sead-plan-confirm", confirm_sead_pending, approved, sid, plan_id)
     await sio.emit("ai_chat_reply", {"ok": True, "received": True}, room=sid)
 
 
