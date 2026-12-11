@@ -52,6 +52,9 @@ _SKILL_TIMING_LOCK = threading.Lock()
 # 人在回路：拟制完成、等待指挥官确认执行的任务分解（单槽，新任务覆盖旧 pending）
 _PENDING_PLAN: dict | None = None
 _PENDING_LOCK = threading.Lock()
+# 与待确认槽分离：确认后槽清空，历史卡的处理结果仍须供所有页面恢复。
+_PLAN_DECISIONS: dict[str, str] = {}
+_PLAN_DECISIONS_MAX = 64
 
 
 # ═══════════════════════════════ commander brief ═══════════════════════════════
@@ -378,16 +381,20 @@ def run_commander_input(hooks: dict, *, message: str, display_message: str, mode
                                  intent="CHAT", message=display_message)
         return
     # 人在回路：拟制完成后不自动执行，等待指挥官在确认操作条上批准（新任务覆盖旧 pending）。
+    plan_id = f"plan-{int(time.time() * 1000)}-{secrets.token_hex(3)}"
     with _PENDING_LOCK:
         _PENDING_PLAN = {
+            "plan_id": plan_id,
             "result": result,
             "message": message,
             "display_message": display_message,
             "sid": sid,
         }
+    if hooks.get("emit"):
+        hooks["emit"]("plan_confirmation_state", plan_confirmation_snapshot(hooks))
     state.push_log("info", "任务分解已生成，等待指挥官确认执行", {"intent": "sead_pending"})
     hooks["commander_reply"]("COMMANDER", sid, result["operator_report"], intent="PENDING",
-                             message=display_message)
+                             message=display_message, plan_id=plan_id)
 
 
 def _alive_uav_states(hooks: dict) -> dict:
@@ -678,6 +685,7 @@ def pending_plan_snapshot() -> dict | None:
             return None
         result = pending.get("result") or {}
         return {
+            "plan_id": str(pending.get("plan_id") or ""),
             "operator_report": str(result.get("operator_report") or ""),
             "description": str(result.get("description") or ""),
             "message": str(pending.get("message") or ""),
@@ -685,17 +693,53 @@ def pending_plan_snapshot() -> dict | None:
         }
 
 
-def confirm_pending_plan(hooks: dict, *, approved: bool, sid: str = "") -> None:
-    """人在回路：指挥官对待执行任务分解的确认/取消（配合前端确认操作条）。
+def plan_confirmation_snapshot(hooks: dict | None = None) -> dict:
+    """确认卡的权威状态：供新连接、切页及其他标签页恢复同一份事实。
 
-    单槽 pending：确认 → 用原参数启动任务（不重复发送命令全文）；
-    取消 → 清槽回执；槽空 → 诚实提示。"""
-    global _PENDING_PLAN
-    state = hooks["state"]
+    PENDING 消息是历史文书，不因其仍在消息库就永远可操作。确认/取消结果覆盖该
+    plan_id；其后生成的新 pending 则是新卡，可独立审阅。没有后端 id 的旧消息由
+    mission_active 在前端兜底，避免升级前遗留卡片在执行中重新长出确认按钮。
+    """
     with _PENDING_LOCK:
         pending = _PENDING_PLAN
-        _PENDING_PLAN = None
+        return {
+            "pending_plan_id": str((pending or {}).get("plan_id") or ""),
+            "decisions": dict(_PLAN_DECISIONS),
+            "mission_active": bool(hooks and hooks["mission_active"]()),
+        }
+
+
+def confirm_pending_plan(hooks: dict, *, approved: bool, sid: str = "", plan_id: str = "") -> None:
+    """人在回路：确认/取消指定任务卡；结果持久于后端并广播给全部标签页。
+
+    plan_id 防止旧卡误确认新方案；同一卡重复点击只回执，不重复启动任务。
+    """
+    global _PENDING_PLAN
+    state = hooks["state"]
+    decision = "confirmed" if approved else "cancelled"
+    with _PENDING_LOCK:
+        pending = _PENDING_PLAN
+        current_id = str((pending or {}).get("plan_id") or "")
+        if (plan_id and str(plan_id) in _PLAN_DECISIONS) or (pending and current_id in _PLAN_DECISIONS):
+            error = "该任务方案已处理，不会重复执行。"
+        elif plan_id and current_id and str(plan_id) != current_id:
+            error = "该方案已被新方案取代，请审阅最新任务卡。"
+        else:
+            error = ""
+            if pending and current_id:
+                _PLAN_DECISIONS[current_id] = decision
+                while len(_PLAN_DECISIONS) > _PLAN_DECISIONS_MAX:
+                    _PLAN_DECISIONS.pop(next(iter(_PLAN_DECISIONS)))
+            _PENDING_PLAN = None
+    # 快照会再次获取 _PENDING_LOCK；emit/回执也绝不放在锁内执行。
+    if error:
+        if hooks.get("emit"):
+            hooks["emit"]("plan_confirmation_state", plan_confirmation_snapshot(hooks))
+        hooks["commander_reply"]("COMMANDER", sid, error, intent="CHAT")
+        return
     target_sid = (pending or {}).get("sid") or sid
+    if hooks.get("emit"):
+        hooks["emit"]("plan_confirmation_state", plan_confirmation_snapshot(hooks))
     if not pending:
         hooks["commander_reply"]("COMMANDER", sid, "当前没有待确认的任务计划。", intent="CHAT")
         return

@@ -95,7 +95,7 @@ class McpCommanderToolsTests(unittest.TestCase):
     def test_confirm_mission_delegates_to_sead_pending(self):
         with patch("app.services.task_runner.confirm_sead_pending") as confirm:
             result = mcp_server.commander_confirm_mission(True)
-        confirm.assert_called_once_with(True, sid="")
+        confirm.assert_called_once_with(True, sid="", plan_id="")
         self.assertTrue(result["ok"])
 
     def test_issue_mission_runs_commander_path_in_background(self):
