@@ -824,6 +824,7 @@ def _run_assignment(hooks: dict, assignment: dict, sid: str, mission_id: str) ->
             cluster_deadline = time.monotonic() + 2400.0   # 集群段安全上限
             fail_streak = 0
             while (not sead.cancelled() and adapter.alive(robot_id)
+                   and not sead.is_recalled(robot_id)
                    and time.monotonic() < cluster_deadline):
                 if all(sead.target_destroyed(node) for node in doctrine.RADAR_TARGET_PRIORITY):
                     success = True
@@ -1013,7 +1014,7 @@ def _truck_mopup(hooks: dict, robot_id: str, task: str, sid: str, mission_id: st
     idle_announced = False
     waiting_announced = False
     while (not sead.cancelled() and hooks["mission_active"]() and adapter.alive(robot_id)
-           and not sead.all_destroyed()):
+           and not sead.is_recalled(robot_id) and not sead.all_destroyed()):
         if not sead.strike_permitted():
             if not waiting_announced:
                 waiting_announced = True
@@ -1485,10 +1486,12 @@ def _engagements_snapshot(adapter) -> list[dict]:
       paired    跟进共打（点线，不占独占认领位）
       striking  战斗机已发射·BDA 待判窗口内（实线亮色，目标显示"打击中"）
       impacting 反辐射机撞击在飞（实线脉冲，目标显示"打击中"）
-    已摧毁目标不出条目（连线消失=战果确认）；阵亡飞机不出条目。
+    已摧毁目标不出条目（连线消失=战果确认）；阵亡/返航飞机不出认领与抵近连线。
+    返航前已发射的武器仅以 weapon_inflight 保留 BDA 待评估事实，不代表该机仍参战。
     """
     sead = adapter.mission
     tables = sead.engagement_snapshot()
+    recalled = set(tables.get("recalled") or sead.recalled)
     try:
         sim_time = float(adapter.world().sim_time_s)
     except Exception:
@@ -1508,7 +1511,7 @@ def _engagements_snapshot(adapter) -> list[dict]:
 
     def add(robot: str, node: str, phase: str) -> None:
         key = (robot, node)
-        if key in seen or not alive(robot) or sead.target_destroyed(node):
+        if key in seen or not alive(robot) or robot in recalled or sead.target_destroyed(node):
             return
         seen.add(key)
         engagements.append({"robot": robot, "target": node, "role": role(robot), "phase": phase})
@@ -1525,6 +1528,14 @@ def _engagements_snapshot(adapter) -> list[dict]:
     # 跟进组（robot→node）：不覆盖独占认领/撞击在飞条目。
     for robot, node in tables["paired"].items():
         add(robot, node, "paired")
+    # 已发射弹药的 BDA 是仿真事实，独立于"飞机当前是否仍执行打击任务"。
+    # 返航后认领线消失，仅目标侧短期保留弹药在飞·待评估，不画飞机参战连线。
+    for node, shot in tables["shots"].items():
+        robot = shot.get("robot")
+        if robot in recalled and not sead.target_destroyed(node):
+            if sim_time - float(shot["sim_time"]) < doctrine.BDA_WINDOW_SIM_S:
+                engagements.append({"robot": robot, "target": node, "role": role(robot),
+                                    "phase": "weapon_inflight"})
     return engagements
 
 
