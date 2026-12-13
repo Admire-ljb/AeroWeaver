@@ -142,20 +142,28 @@ def _robot_summary(robot_states: dict) -> str:
     return "\n".join(rows)
 
 
-def _commander_prompt(robot_states: dict, force_mission: bool, domain_brief: str | None = None) -> str:
+def _commander_prompt(
+    robot_states: dict,
+    force_mission: bool,
+    domain_brief: str | None = None,
+    *,
+    scenario_pack=None,
+    brief_text: str | None = None,
+) -> str:
     robot_ids = sorted(robot_states)
     mode_rule = (
         "The operator explicitly selected execution mode. Return type=mission."
         if force_mission
         else "Decide whether the input is a conversation/question or an executable global mission."
     )
+    if scenario_pack is not None:
+        return scenario_pack.build_commander_prompt(
+            force_mission=force_mission,
+            brief_text=str(brief_text if brief_text is not None else (domain_brief or "")),
+        )
     if domain_brief:
-        # DEAD 专属精简契约：system 前缀完全静态（不嵌实时坐标，本地推理可命中前缀缓存）；
-        # coordination_peers / initialization / metrics / termination_conditions / movement_budget_m /
-        # max_world_steps / scenario 由 sead.normalize_commander_result 确定性补齐，LLM 不再输出。
-        # 机队清单不再单列（2026-12-09 上下文工程：与简报编成段合并）——编成=末尾简报的
-        # 实时存活清单（commander_brief 由 _alive_uav_states 喂入，已损失机单列告知），
-        # 任务规则引用之；对话契约仅在对话模式给出（执行模式下 mode_rule 已锁定 type=mission）。
+        # 通用领域简报契约（向后兼容未传入 scenario_pack 的调用方）：
+        # 不再硬编码 DEAD，且将交战/分解规则统一收口到简报块，避免两层规则冲突。
         mode_rule_zh = (
             "操作员已明确选择执行模式：返回 type=mission。"
             if force_mission
@@ -166,15 +174,11 @@ def _commander_prompt(robot_states: dict, force_mission: bool, domain_brief: str
             if force_mission
             else '对话场景只返回 JSON：\n{"type":"chat","reply":"简短的中文回答"}\n\n'
         )
-        prompt = f"""你是 AI 智能参谋，整个系统的中枢协调者。
-你没有物理机体、没有技能执行器，也无权直接控制任何一架飞机。
-你只能分配目标与约束；分配完成后，每架飞机独立观察、规划并向自己的机体派发技能。
-严禁为任何飞机输出技能名、动作计划、速度或直接飞行指令。
+        prompt = f"""你是 AI 智能参谋，负责根据【战场简报与交战规则】将指挥官意图分解为各机子任务。
+你没有物理机体与技能执行器，严禁输出技能名、航路点、坐标、速度或直接飞行指令。
 {mode_rule_zh}
 
-{chat_block}DEAD（摧毁敌方防空）任务只返回 JSON——除以下字段外不得输出任何其他字段
-（coordination_peers / initialization / metrics / termination_conditions /
-movement_budget_m / max_world_steps / scenario 由系统确定性填充）：
+{chat_block}任务模式只返回单个合法 JSON 对象（不得包含解释文字或多余字段）：
 {{
   "type":"mission",
   "description":"面向指挥官的任务描述，简体中文，不超过60字",
@@ -183,13 +187,11 @@ movement_budget_m / max_world_steps / scenario 由系统确定性填充）：
   ]
 }}
 
-任务规则：
-- assignments 必须覆盖末尾简报的"我方编成"清单：每机恰好一条，不重复、不遗漏。
-- 每条 task 是一句简体中文可执行子任务，不超过 40 字；编号（UAV_1、R_S01 等）保留原样不翻译。
-- 交战规则、目标类型约束、集群分工以末尾战场简报为准；简报与本规则的冲突以简报为准。
-- 只输出一个 JSON 对象：不要输出解释文字、技能名、航路点、坐标或多余字段。
+输出格式要求：
+- assignments 必须覆盖下方简报中的在空我方编成：每机恰好一条，不重复、不遗漏。
+- 编号（UAV_1、R_S01 等）保留原样不翻译；严格遵守下方交战规则。
 """
-        prompt += "\n\n" + domain_brief
+        prompt += "\n" + domain_brief
         return prompt
     prompt = f"""You are the AI STAFF ASSISTANT, the central coordinator of AeroWeaver.
 You have no physical body, no skill runtime, and no authority to control a UAV.
@@ -675,6 +677,8 @@ def handle_global_input(
     conversation_only: bool = False,
     task_area=None,
     domain_brief: str | None = None,
+    scenario_pack=None,
+    brief_text: str | None = None,
     on_chunk=None,
 ) -> dict:
     """Return either a Commander reply or one assignment per active UAV.
@@ -684,7 +688,11 @@ def handle_global_input(
     dict is only built after the full payload has been parsed and normalized.
     """
     system_prompt = _commander_prompt(
-        robot_states, force_mission and not conversation_only, domain_brief
+        robot_states,
+        force_mission and not conversation_only,
+        domain_brief,
+        scenario_pack=scenario_pack,
+        brief_text=brief_text,
     )
     if conversation_only:
         system_prompt += "\nConversation-only mode is active. Always return type=chat and do not dispatch a mission."
@@ -700,8 +708,8 @@ def handle_global_input(
         messages.append({"role": item["role"], "content": content})
     messages.append({"role": "user", "content": user_input})
 
-    if domain_brief and force_mission and not conversation_only:
-        # DEAD 结构化契约：字段已最小化，低温降低 JSON 变异率，小上限约束输出规模
+    if (scenario_pack is not None or domain_brief) and force_mission and not conversation_only:
+        # 战术想定结构化契约：低温降低 JSON 变异率，小上限约束输出规模
         raw = llm_client.chat(messages, temperature=0.2, max_tokens=900, on_chunk=on_chunk)
     else:
         raw = llm_client.chat(messages, temperature=0.4, max_tokens=1600, on_chunk=on_chunk)

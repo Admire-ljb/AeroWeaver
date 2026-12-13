@@ -270,7 +270,32 @@ def _send_agent_network_message(source, target, content, sid, *, mission_id="", 
     return event
 
 
-def _generate_uav_response(robot_id, message, *, conversation_only=False):
+def _format_tactical_state_line(rid: str, rd: dict, *, unit: str = "km") -> str:
+    pos = rd.get("position") or [0, 0, 0]
+    try:
+        n, e, d = float(pos[0]), float(pos[1]), float(pos[2])
+        alt = -d
+        pos_str = f"位置=(北{n:.2f}{unit}, 东{e:.2f}{unit}), 高度={alt:.2f}{unit}"
+    except (IndexError, TypeError, ValueError):
+        pos_str = f"位置={pos}"
+    return (
+        f"{rid}: {pos_str}, 电量={rd.get('battery', '?')}%, "
+        f"状态={rd.get('status', '?')}, 在空={rd.get('in_air', '?')}"
+    )
+
+
+def _generate_uav_response(
+    robot_id,
+    message,
+    *,
+    conversation_only=False,
+    plan_only=False,
+    scenario_pack=None,
+    robot_role="",
+    allowed_skills=None,
+    replan=False,
+    max_tokens=None,
+):
     from brain.chat_mode import unified_chat
     from llm_client import get_client
 
@@ -290,33 +315,45 @@ def _generate_uav_response(robot_id, message, *, conversation_only=False):
 
         world_state = state.world_model.get_world_state()
         own_state = world_state.get("robots", {}).get(robot_id, {})
-        position = own_state.get("position", [0, 0, 0])
-        peers = [rid for rid in world_state.get("robots", {}) if rid != robot_id]
-        world_lines = [
-            f"我的编号={robot_id}",
-            f"我的位置={position}, 电量={own_state.get('battery', '?')}%, "
-            f"状态={own_state.get('status', '?')}, 在空中={own_state.get('in_air', '?')}",
-        ]
-        if peers:
-            world_lines.append(f"可通信智能体={', '.join(sorted(peers))}")
+        tactical_mode = bool(plan_only or scenario_pack is not None)
+        if tactical_mode:
+            unit = getattr(scenario_pack, "coordinate_unit", "km") if scenario_pack is not None else "km"
+            world_state_str = _format_tactical_state_line(robot_id, own_state, unit=unit)
+        else:
+            position = own_state.get("position", [0, 0, 0])
+            peers = [rid for rid in world_state.get("robots", {}) if rid != robot_id]
+            world_lines = [
+                f"我的编号={robot_id}",
+                f"我的位置={position}, 电量={own_state.get('battery', '?')}%, "
+                f"状态={own_state.get('status', '?')}, 在空中={own_state.get('in_air', '?')}",
+            ]
+            if peers:
+                world_lines.append(f"可通信智能体={', '.join(sorted(peers))}")
+            world_state_str = "\n".join(world_lines)
 
         skill_table = ""
         registry = state.robot_registries.get(robot_id)
         if registry:
             try:
                 from skills.skill_loader import build_skill_summary
-                skill_table = build_skill_summary(registry.get_skill_catalog())
+                skill_table = build_skill_summary(
+                    registry.get_skill_catalog(),
+                    max_desc_chars=0 if tactical_mode else 30,
+                    allowed_names=allowed_skills,
+                    include_soft=not tactical_mode,
+                )
             except Exception:
                 pass
 
         camera_description = ""
-        try:
-            from perception.daemon import get_daemon
-            daemon = get_daemon()
-            if daemon and daemon.is_running:
-                camera_description = daemon.get_detailed_summary().get("vlm", "")
-        except Exception:
-            pass
+        if not tactical_mode:
+            try:
+                from perception.daemon import get_daemon
+                daemon = get_daemon()
+                if daemon and daemon.is_running:
+                    camera_description = daemon.get_detailed_summary().get("vlm", "")
+            except Exception:
+                pass
 
         result = unified_chat(
             user_input=message,
@@ -324,10 +361,15 @@ def _generate_uav_response(robot_id, message, *, conversation_only=False):
             llm_client=client,
             skill_table=skill_table,
             perception_summary=perception_summary,
-            world_state_str="\n".join(world_lines),
+            world_state_str=world_state_str,
             camera_description=camera_description,
             conversation_only=conversation_only,
             robot_id=robot_id,
+            plan_only=plan_only,
+            scenario_pack=scenario_pack,
+            robot_role=robot_role,
+            replan=replan,
+            max_tokens=max_tokens,
         )
         state.agent_contexts.append_history(robot_id, "user", message)
         state.agent_contexts.append_history(robot_id, "assistant", result["text"])
@@ -1765,6 +1807,24 @@ def _execute_plan_from_chat(task, steps, sid, robot_id=None, reply_to="Operator"
 
             # 重规划
             if failed_step and replan_count < MAX_REPLANS:
+                from adapters.adapter_manager import get_adapter
+                sead_mission = getattr(get_adapter(), "mission", None)
+                tactical_pack = None
+                if sead_mission is not None:
+                    from scenarios.registry import get_scenario_pack
+                    tactical_pack = get_scenario_pack(getattr(sead_mission, "scenario_id", None))
+                    failed_name = str(failed_step.get("skill") or "")
+                    if (
+                        sead_mission.cancelled()
+                        or sead_mission.is_recalled(robot_id)
+                        or failed_name in tactical_pack.bt_self_healing_skills
+                    ):
+                        state.push_log(
+                            "info",
+                            f"{robot_id} 步骤 {failed_name} 由行为树/黑板循环接管自愈，跳过通用 LLM 重规划",
+                        )
+                        break
+
                 replan_count += 1
                 state.push_log("info", f"🔄 重规划 (第{replan_count}次)...")
                 emit("ai_thinking", {"phase": "replanning", "detail": f"{failed_step.get('skill','?')} 失败, 重新规划..."})
@@ -1774,17 +1834,44 @@ def _execute_plan_from_chat(task, steps, sid, robot_id=None, reply_to="Operator"
                 client = get_client(module="planner")
 
                 world_state = state.world_model.get_world_state()
-                w_lines = [f"{rid}: pos={rd.get('position')}, battery={rd.get('battery')}%, status={rd.get('status')}" for rid, rd in world_state.get("robots", {}).items()]
-
                 history_str = "\n".join(f"  - {sd.get('skill','?')}: {'成功' if r.success else f'失败({r.error_msg})'}" for sd, r in all_step_results)
-                replan_msg = f"刚才执行任务\"{task}\"时, 出了问题:\n{history_str}\n\n请根据当前状态重新规划。已成功的步骤不需要重复。"
+                if tactical_pack is not None:
+                    from sead import doctrine
+                    from sead.runtime import _peer_summary
+                    unit = tactical_pack.coordinate_unit
+                    w_lines = [
+                        _format_tactical_state_line(rid, rd, unit=unit)
+                        for rid, rd in sorted(world_state.get("robots", {}).items())
+                    ]
+                    role_key = doctrine.ROSTER.get(robot_id, {}).get("kind", agent_role)
+                    allowed_names = tactical_pack.allowed_skills_for(role_key)
+                    replan_msg = tactical_pack.build_replan_user_prompt(
+                        task=task,
+                        state_summary="\n".join(w_lines),
+                        peer_summary=_peer_summary(None, robot_id),
+                        history_str=history_str,
+                        failed_skill=str(failed_step.get("skill") or "?"),
+                        failed_error=str(failed_error or "执行失败"),
+                    )
+                    world_state_for_chat = ""
+                else:
+                    role_key = agent_role
+                    allowed_names = None
+                    w_lines = [f"{rid}: pos={rd.get('position')}, battery={rd.get('battery')}%, status={rd.get('status')}" for rid, rd in world_state.get("robots", {}).items()]
+                    replan_msg = f"刚才执行任务\"{task}\"时, 出了问题:\n{history_str}\n\n请根据当前状态重新规划。已成功的步骤不需要重复。"
+                    world_state_for_chat = "\n".join(w_lines)
 
                 skill_table = ""
                 reg = state.robot_registries.get(robot_id)
                 if reg:
                     try:
                         from skills.skill_loader import build_skill_summary
-                        skill_table = build_skill_summary(reg.get_skill_catalog())
+                        skill_table = build_skill_summary(
+                            reg.get_skill_catalog(),
+                            max_desc_chars=0 if tactical_pack is not None else 30,
+                            allowed_names=allowed_names,
+                            include_soft=tactical_pack is None,
+                        )
                     except Exception:
                         pass
 
@@ -1803,8 +1890,13 @@ def _execute_plan_from_chat(task, steps, sid, robot_id=None, reply_to="Operator"
                     chat_history=[],
                     llm_client=client,
                     skill_table=skill_table,
-                    world_state_str="\n".join(w_lines),
+                    world_state_str=world_state_for_chat,
                     robot_id=robot_id,
+                    plan_only=True,
+                    scenario_pack=tactical_pack,
+                    robot_role=role_key,
+                    replan=True,
+                    max_tokens=400,
                 )
 
                 if replan_result["type"] == "plan" and replan_result["plan"]:
@@ -1813,11 +1905,11 @@ def _execute_plan_from_chat(task, steps, sid, robot_id=None, reply_to="Operator"
                     # 从此无例外——非法技能/目标在此剔除；剔除后为空按失败处理，不留
                     # 未校验步骤进入执行。
                     try:
-                        from adapters.adapter_manager import get_adapter
                         from sead.runtime import validate_plan
-                        sead_mission = getattr(get_adapter(), "mission", None)
                         if sead_mission is not None:
-                            steps = validate_plan(robot_id, steps, sead_mission) or []
+                            steps = validate_plan(
+                                robot_id, steps, sead_mission, allow_standoff_hold=True
+                            ) or []
                             if not steps:
                                 state.push_log("warn", f"重规划步骤未通过计划校验（{robot_id}），按失败处理")
                                 break

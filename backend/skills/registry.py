@@ -37,6 +37,7 @@ class SkillRegistry:
         *,
         allowed_skill_names: Iterable[str] | None = None,
         soft_skill_names: Iterable[str] | None = None,
+        include_online_composite: bool = True,
     ):
         """
         Args:
@@ -45,6 +46,7 @@ class SkillRegistry:
         """
         self._registry: dict[str, Skill] = {}
         self.auto_generate_doc = auto_generate_doc
+        self.include_online_composite = bool(include_online_composite)
         self._allowed_skill_names = (
             None
             if allowed_skill_names is None
