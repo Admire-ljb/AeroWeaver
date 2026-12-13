@@ -1,0 +1,79 @@
+scenario_id: dead
+name: "DEAD（摧毁敌方防空）"
+short_name: "DEAD"
+summary: "摧毁全部红方地面防空节点，ISR 侦察标记 + 反辐射无人机集群撞击 + 重型战斗机清场后清剿"
+coordinate_unit: "km"
+coordinate_origin: "原点在红方节点簇中心"
+supports_movement_budget: false
+keywords:
+  - dead
+  - 摧毁敌方防空
+  - 摧毁全部红方防空
+  - 防空摧毁
+target_header: "敌方（红方）地面防空节点（目标：全部摧毁；S01/S02 含有机火控雷达）："
+mission_summary: "ISR 真实航迹标记；反辐射突击集群（5 机）东进编队后动态打击存活雷达载体；重型战斗机在人工清场后清剿全部残余红方单元（含漏网雷达载体）。"
+bt_self_healing_skills:
+  - sead_decoy_strike
+decomposition_rules:
+  - "assignments 必须覆盖我方在空编成清单：每机恰好一条，不重复、不遗漏。"
+  - "每条 task 是一句简体中文可执行子任务（不超过 40 字）；编号（UAV_1、R_S01 等）保留原样不翻译。"
+roe_rules:
+  - "侦察机 UAV_1 只负责前沿巡逻、真实几何航迹发现/标记与毁伤评估，不宣称具备 ESM 辐射侦测。"
+  - "反辐射无人机（AR-UAV，UAV_2~UAV_6）只能打击有雷达的目标 R_S01/R_S02/R_F01/R_G01，严禁攻击无雷达的 R_C01。"
+  - "反辐射突击集群（UAV_2~UAV_6）：受令后一起向东机动至东南集结点编队待命；ISR 标记任一存活雷达后集群动态认领存活雷达撞击。各成员 task 统一写为“随集群东进集结，ISR 标记后动态打击存活雷达目标”，不要写死目标编号。"
+  - "重型战斗机（UAV_7/UAV_8）在防区外高空待机，只有指挥官下达“清场”后才可开火；清场后清剿全部残余红方节点（R_S01/R_S02/R_F01/R_G01/R_C01）。"
+  - "所有在空单位保持数据链畅通。"
+metrics:
+  - key: nodes_destroyed_pct
+    label: "红方节点摧毁率"
+    unit: "%"
+    target: 100
+    measurement: completion_pct
+termination_conditions:
+  - id: all_nodes_destroyed
+    description: "5 个红方防空节点全部确认摧毁"
+  - id: datalink_kept
+    description: "任务期间全体无人机保持数据链畅通"
+roles:
+  isr:
+    label: "侦察机"
+    target_policy: "none"
+    allowed_skills:
+      - sead_recon_patrol
+    default_task: "侦察机前出至防区外高空巡逻，建立任务空域态势感知；通过真实 B_ISR1/geo 几何航迹发现并标记红方节点，为 AR-UAV 提供雷达目标位置并承担毁伤评估。"
+    default_plan:
+      - step: 1
+        skill: sead_recon_patrol
+        parameters: {}
+    planning_rule: "只能使用 sead_recon_patrol（无参数）。"
+    replan_rule: "恢复前沿侦察巡逻请直接选择 sead_recon_patrol（无参数）。"
+  arm:
+    label: "反辐射无人机"
+    target_policy: "radar_only"
+    allowed_skills:
+      - sead_aru_standby
+      - sead_decoy_strike
+    default_task: "反辐射突击集群成员（UAV_2~UAV_6 共 5 机）：受令后随集群向东机动至任务区东南集结点编队待命；ISR 标记任一存活雷达目标后集群同时进入打击段，各机动态认领存活雷达目标实施反辐射撞击；目标被友机摧毁或撞击未中自动改打其余存活雷达；禁止攻击无雷达的指挥所。"
+    default_plan:
+      - step: 1
+        skill: sead_aru_standby
+        parameters: {}
+    planning_rule: "当前为开局编队阶段，必须只选 sead_aru_standby（无参数）前往集结点；打击目标由集群执行段动态认领，不要选 sead_decoy_strike；严禁攻击 R_C01。"
+    replan_rule: "若需要回到集结待命位，选 sead_aru_standby；若需对已认领雷达实施撞击，选 sead_decoy_strike(target)，仅允许 R_S01/R_S02/R_F01/R_G01，严禁 R_C01。"
+  striker:
+    label: "重型战斗机"
+    target_policy: "all_nodes"
+    allowed_skills:
+      - sead_standoff_hold
+      - sead_await_clearance
+      - sead_strike
+    default_task: "重型战斗机：在防区外高空待机；未收到指挥官明确“清场”指令前禁止开火；清场后清剿全部残余红方节点 R_S01/R_S02/R_F01/R_G01/R_C01（含未被摧毁的雷达载体），已摧毁目标自动跳过。"
+    default_plan:
+      - step: 1
+        skill: sead_standoff_hold
+        parameters: {}
+      - step: 2
+        skill: sead_await_clearance
+        parameters: {}
+    planning_rule: "清场前禁止选择 sead_strike；当前只需只选 sead_await_clearance（无参数）在防区外待机并请求清场（不要单选 sead_standoff_hold）。sead_strike(target) 仅在清场后对存活节点使用。"
+    replan_rule: "若错误信息为航路超出安全包线（waypoint_range_outside_safety_envelope）或待机中断，优先用 sead_standoff_hold 返回安全待机航线并接续 sead_await_clearance，严禁未清场就选 sead_strike。"

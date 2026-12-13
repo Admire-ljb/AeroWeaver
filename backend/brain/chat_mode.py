@@ -70,8 +70,6 @@ def build_unified_prompt(skill_table="", perception_summary="", world_state_str=
         本地推理可命中前缀 KV 缓存；实时感知与机体状态由调用方拼接到本轮
         user 消息开头，不再嵌入 system（此前每次调用都在破坏前缀缓存）。
     """
-    soul = _read_file(PROFILE_DIR / "SOUL.md")
-    body = _read_file(PROFILE_DIR / "BODY.md", max_chars=500)
     # AEROWEAVER_ZEROSHOT=1: no prior experience, skill statistics or soft-skill
     # library in the prompt — decisions come from the current state only.
     zeroshot = os.getenv("AEROWEAVER_ZEROSHOT", "0") == "1"
@@ -93,10 +91,6 @@ def build_unified_prompt(skill_table="", perception_summary="", world_state_str=
         f"你拥有与其他无人机隔离的独立上下文。用\"我\"描述自己，并始终以 {robot_id} 的身份行动。"
     )
 
-    if soul:
-        parts.append(f"## 我的人格\n{soul}")
-    if body:
-        parts.append(f"## 我的身体\n{body}")
     if memory and "暂无" not in memory:
         parts.append(f"## 我的经验\n{memory}")
 
@@ -319,6 +313,39 @@ def _bind_plan_to_robot(result, robot_id):
     return result
 
 
+def build_plan_only_prompt(
+    skill_table: str = "",
+    robot_id: str = "UAV_1",
+    *,
+    scenario_pack=None,
+    robot_role: str = "",
+    replan: bool = False,
+) -> str:
+    """构建纯任务规划/重规划的静态 system prompt（无搜救规则、无解释文字冲突）。"""
+    robot_id = str(robot_id or "UAV_1").strip().upper().replace("-", "_")
+    if scenario_pack is not None:
+        return scenario_pack.build_agent_system_prompt(
+            robot_id=robot_id,
+            role_key=robot_role,
+            skill_summary=skill_table,
+            replan=replan,
+        )
+    mode_desc = (
+        "刚才执行的步骤失败，请结合错误原因从可用技能中选择恢复或替代动作。"
+        if replan
+        else "指挥官已批准当前任务，请直接从可用技能中选择执行计划。"
+    )
+    return (
+        f"你是智能无人机 {robot_id}，独立自主规划，只控制本机。\n"
+        f"{mode_desc}\n"
+        "严禁输出解释文字、提问或使用列表之外的技能；只输出一个合法 JSON 对象。\n\n"
+        "## 可用技能\n"
+        f"{skill_table or '(当前无可用技能)'}\n\n"
+        "## 输出格式（严格 JSON，不要附加任何文字）\n"
+        f'{{"plan": [{{"step": 1, "skill": "技能名", "robot": "{robot_id}", "parameters": {{}}}}]}}'
+    )
+
+
 def unified_chat(
     user_input,
     chat_history,
@@ -329,21 +356,48 @@ def unified_chat(
     camera_description="",
     conversation_only=False,
     robot_id="UAV_1",
+    *,
+    plan_only=False,
+    scenario_pack=None,
+    robot_role="",
+    replan=False,
+    max_tokens=None,
 ):
     """
     统一对话接口: LLM 自己决定是回答还是规划。
     包含幻觉检测: 如果 LLM 描述了物理动作但没输出 plan, 自动追问一轮。
+    当 plan_only=True（或传入 scenario_pack）且非纯对话时，走精简 JSON-only 规划提示词，
+    不注入 AirSim 搜救模板与“先说明思路”的冲突约束。
 
     Returns:
         dict: {"type": "chat"|"plan", "text": str, "plan": list|None}
     """
-    system_prompt, live_block = build_unified_prompt(
-        skill_table=skill_table,
-        perception_summary=perception_summary,
-        world_state_str=world_state_str,
-        camera_description=camera_description,
-        robot_id=robot_id,
-    )
+    robot_id = str(robot_id or "UAV_1").strip().upper().replace("-", "_")
+    use_plan_only = bool(plan_only or scenario_pack is not None) and not conversation_only
+    if use_plan_only:
+        system_prompt = build_plan_only_prompt(
+            skill_table=skill_table,
+            robot_id=robot_id,
+            scenario_pack=scenario_pack,
+            robot_role=robot_role,
+            replan=replan,
+        )
+        live_lines = []
+        if perception_summary:
+            live_lines.append(perception_summary)
+        if camera_description:
+            live_lines.append(f"### 最近的视觉分析\n{camera_description}")
+        if world_state_str:
+            live_lines.append(world_state_str)
+        live_block = "\n\n".join(live_lines)
+    else:
+        system_prompt, live_block = build_unified_prompt(
+            skill_table=skill_table,
+            perception_summary=perception_summary,
+            world_state_str=world_state_str,
+            camera_description=camera_description,
+            robot_id=robot_id,
+        )
     if conversation_only:
         system_prompt += (
             "\n\n---\n\n## CONVERSATION-ONLY MODE\n"
@@ -359,15 +413,16 @@ def unified_chat(
         if msg.get("role") == "assistant" and len(content) > 200:
             content = content[:200] + "……（摘要截断）"
         messages.append({"role": msg["role"], "content": content})
-    user_content = (live_block + "\n\n---\n\n" + user_input) if live_block else user_input
+    user_content = (live_block + "\n\n" + user_input) if live_block else user_input
     messages.append({"role": "user", "content": user_content})
 
+    plan_max_tokens = int(max_tokens or (400 if use_plan_only else 200))
     try:
         if conversation_only:
             raw = llm_client.chat(messages, temperature=0.7, max_tokens=800)
         else:
-            # 技能计划 JSON 输出本就很小：低温保格式稳定，小上限防跑偏
-            raw = llm_client.chat(messages, temperature=0.2, max_tokens=200)
+            # 技能计划 JSON 输出：plan_only 模式预留 400 tokens 防重规划阶段截断
+            raw = llm_client.chat(messages, temperature=0.2, max_tokens=plan_max_tokens)
         if conversation_only:
             raw_text = (raw or "").strip()
             candidate_plan = _extract_plan(raw_text) or []
@@ -409,7 +464,7 @@ def unified_chat(
             messages.append({"role": "assistant", "content": raw})
             messages.append({"role": "user", "content": HALLUCINATION_CORRECTION_PROMPT.replace("UAV_1", robot_id)})
 
-            raw2 = llm_client.chat(messages, temperature=0.2, max_tokens=200)
+            raw2 = llm_client.chat(messages, temperature=0.2, max_tokens=plan_max_tokens)
             result2 = _bind_plan_to_robot(parse_response(raw2), robot_id)
 
             if result2["type"] == "plan" and result2["plan"]:

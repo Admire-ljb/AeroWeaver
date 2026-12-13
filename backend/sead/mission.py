@@ -57,9 +57,10 @@ class SeadMission:
         self.reset()
 
     # ---- lifecycle -----------------------------------------------------------------
-    def reset(self, mission_id: str | None = None) -> None:
+    def reset(self, mission_id: str | None = None, *, scenario_id: str = "dead") -> None:
         with self._lock:
             self.mission_id = mission_id
+            self.scenario_id = str(scenario_id or "dead").strip().lower()
             self.phase = "idle" if mission_id is None else "executing"
             self.clearance = False
             self.clearance_wall: float | None = None
