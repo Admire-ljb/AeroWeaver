@@ -204,6 +204,8 @@ def _install_registry_hook() -> None:
 
     def patched_init(self, *args, **kwargs):
         original_init(self, *args, **kwargs)
+        if not getattr(self, "include_online_composite", True):
+            return
         previous = self.auto_generate_doc
         self.auto_generate_doc = False
         try:

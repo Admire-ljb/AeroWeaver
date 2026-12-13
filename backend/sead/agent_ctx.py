@@ -49,8 +49,22 @@ def record_selection(robot_id: str, *, task: str, kind: str, allowed: list[str],
             "raw_reply": _clip(response),
             "plan": json.loads(json.dumps(plan, ensure_ascii=False, default=str)) if plan else [],
             "plan_source": str(source or ""),
+            "initial_plan_source": str(source or ""),
             "selected_at": time.time(),
         })
+
+
+def record_dynamic_dispatch(robot_id: str, *, task: str, plan, note: str = "") -> None:
+    """Record a blackboard-driven target claim/dispatch without erasing initial LLM selection."""
+    with _LOCK:
+        ctx = _CTX.setdefault(str(robot_id), {})
+        ctx.update({
+            "task": str(task or ""),
+            "plan": json.loads(json.dumps(plan, ensure_ascii=False, default=str)) if plan else [],
+            "dynamic_note": str(note or ""),
+        })
+        if not ctx.get("plan_source"):
+            ctx["plan_source"] = "fallback"
 
 
 def record_execution(robot_id: str, *, skill: str, parameters: dict | None = None,

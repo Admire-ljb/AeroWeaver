@@ -21,27 +21,38 @@ DOCS_DIR = Path(__file__).parent / "docs"
 SOFT_DOCS_DIR = Path(__file__).parent / "soft_docs"
 
 
-def build_skill_summary(skill_catalog: list[dict]) -> str:
+def build_skill_summary(
+    skill_catalog: list[dict],
+    *,
+    max_desc_chars: int = 30,
+    allowed_names: set[str] | frozenset[str] | list[str] | tuple[str, ...] | None = None,
+    include_soft: bool = True,
+) -> str:
     """
     Level 1: 生成紧凑的技能摘要表。
-    每个技能一行, 只包含名称、参数和简短描述。
-    目标: ~200 tokens。
+    每个技能一行, 只包含名称、参数和描述。
+    当 max_desc_chars <= 0 时保留完整描述（适用于每机仅 1-3 个技能的战术想定）。
     """
     if not skill_catalog:
         return "(当前无可用技能)"
 
+    allowed_set = set(allowed_names) if allowed_names is not None else None
     hard = []
     soft = []
     perception = []
 
     for s in skill_catalog:
+        name = str(s.get("name") or "")
+        if allowed_set is not None and name not in allowed_set:
+            continue
         stype = s.get("skill_type", "hard")
+        if stype == "soft" and not include_soft:
+            continue
         params = ", ".join(s.get("input_schema", {}).keys()) or "无参数"
-        desc = s.get("description", "")
-        # 截断描述到 30 字
-        if len(desc) > 30:
-            desc = desc[:30] + "..."
-        line = f"  {s['name']}({params}) -- {desc}"
+        desc = str(s.get("description", "") or "")
+        if max_desc_chars and max_desc_chars > 0 and len(desc) > max_desc_chars:
+            desc = desc[:max_desc_chars] + "..."
+        line = f"  {name}({params}) -- {desc}"
 
         if stype == "hard":
             hard.append(line)
@@ -51,6 +62,9 @@ def build_skill_summary(skill_catalog: list[dict]) -> str:
             perception.append(line)
         else:
             hard.append(line)
+
+    if not (hard or soft or perception):
+        return "(当前无可用技能)"
 
     sections = []
     if hard:

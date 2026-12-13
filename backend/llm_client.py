@@ -39,6 +39,38 @@ from typing import Any
 logger = logging.getLogger(__name__)
 _TRANSIENT_HTTP_CODES = {429, 500, 502, 503, 504}
 
+_IO_TRACE_LOCK = threading.Lock()
+
+def _io_trace(kind: str, messages: list, reply: Any) -> None:
+    """LLM 原始输入输出全量落盘（取证开关 AEROWEAVER_LOG_LLM_IO=1 时启用）。
+
+    每次 LLM 调用把完整输入 messages 与完整输出 reply 追加写入
+    logs/llm_io_YYYY-MM-DD.txt（解析/整形前的事实记录，供上下文工程核对）。
+    默认关闭；写失败静默忽略，绝不影响调用主链路。"""
+    import datetime as _dt
+    import os as _os
+    if _os.getenv("AEROWEAVER_LOG_LLM_IO", "0").strip().lower() not in ("1", "true", "on"):
+        return
+    try:
+        day = _dt.date.today().isoformat()
+        stamp = _dt.datetime.now().strftime("%H:%M:%S")
+        path = _os.path.join(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))),
+                             "logs", f"llm_io_{day}.txt")
+        lines = [f"╔══ {stamp} ══ {kind} ═════════════════════════════════════════"]
+        for i, msg in enumerate(messages or []):
+            role = str(msg.get("role", "?"))
+            content = str(msg.get("content", ""))
+            lines.append(f"─── 输入 messages[{i}] [{role}] ───")
+            lines.append(content)
+        lines.append("─── 输出 ───")
+        lines.append(str(reply if reply is not None else "").strip())
+        lines.append("")
+        with _IO_TRACE_LOCK:
+            with open(path, "a", encoding="utf-8") as fh:
+                fh.write("\n".join(lines) + "\n")
+    except Exception:
+        pass
+
 
 def _strip_thinking(text: str) -> str:
     """
@@ -188,7 +220,9 @@ class LLMClient:
             RuntimeError: 网络错误或响应解析失败
         """
         if self._api_type == "openai_compat":
-            return self._chat_openai_compat(messages, temperature, max_tokens, on_chunk=on_chunk, **kwargs)
+            reply = self._chat_openai_compat(messages, temperature, max_tokens, on_chunk=on_chunk, **kwargs)
+            _io_trace(f"chat·{self._model}", messages, reply)
+            return reply
         else:
             raise NotImplementedError(f"api_type '{self._api_type}' 暂不支持")
 
@@ -210,7 +244,9 @@ class LLMClient:
         on_chunk 仍是同步回调（app.compat.emit 非阻塞线程安全，可在事件循环内直接调）。
         """
         if self._api_type == "openai_compat":
-            return await self._achat_openai_compat(messages, temperature, max_tokens, on_chunk=on_chunk, **kwargs)
+            reply = await self._achat_openai_compat(messages, temperature, max_tokens, on_chunk=on_chunk, **kwargs)
+            _io_trace(f"achat·{self._model}", messages, reply)
+            return reply
         raise NotImplementedError(f"api_type '{self._api_type}' 暂不支持 async chat")
 
     async def _await_before_retry(self, operation: str, attempt: int, reason: Any) -> None:
@@ -334,9 +370,12 @@ class LLMClient:
             return {"selected_id": None, "logprobs": {}, "source": "empty"}
         if self._api_type != "openai_compat":
             raise NotImplementedError(f"api_type '{self._api_type}' 暂不支持 candidate ranking")
-        return self._rank_candidates_openai_compat(
+        ranked = self._rank_candidates_openai_compat(
             messages, ids, temperature=temperature, max_tokens=max_tokens
         )
+        _io_trace(f"rank_candidates·{self._model}·候选{len(ids)}", messages,
+                  str(ranked.get("selected_id")))
+        return ranked
 
     def _rank_candidates_openai_compat(
         self,
@@ -548,9 +587,12 @@ class LLMClient:
             RuntimeError: 网络错误或响应解析失败
         """
         if self._api_type == "openai_compat":
-            return self._chat_with_tools_openai_compat(
+            result = self._chat_with_tools_openai_compat(
                 messages, tools, tool_choice, temperature
             )
+            _io_trace(f"chat_with_tools·{self._model}", messages,
+                      json.dumps(result.get("message") or {}, ensure_ascii=False))
+            return result
         else:
             raise NotImplementedError(f"api_type '{self._api_type}' 暂不支持 chat_with_tools")
 

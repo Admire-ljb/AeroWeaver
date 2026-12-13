@@ -35,15 +35,20 @@ def _skill_profile_name(adapter_name: str | None = None) -> str:
 
 
 def _build_sead_registry(robot_id: str, robot_type: str):
-    """AFSIM SEAD profile: only the behavior-tree skills this airframe can perform."""
+    """AFSIM tactical profile: only the behavior-tree skills this airframe can perform."""
     from skills.registry import SkillRegistry
-    from skills.cognitive_skills import Report, Alert, AskUser, UpdateMap
+    from skills.cognitive_skills import Report
     from skills.sead_skills import SEAD_SKILL_FACTORIES, doctrine_kind
 
     kind = doctrine_kind(robot_id)
-    reg = SkillRegistry(auto_generate_doc=False, allowed_skill_names=None, soft_skill_names=set())
+    reg = SkillRegistry(
+        auto_generate_doc=False,
+        allowed_skill_names=None,
+        soft_skill_names=set(),
+        include_online_composite=False,
+    )
     reg.adapter_profile = "sead"
-    for SkillClass in [*SEAD_SKILL_FACTORIES, Report, Alert, AskUser, UpdateMap]:
+    for SkillClass in [*SEAD_SKILL_FACTORIES, Report]:
         instance = SkillClass()
         kinds = getattr(instance, "sead_kinds", None)
         if not kinds or kind in kinds:
