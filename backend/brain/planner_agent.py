@@ -102,11 +102,8 @@ def build_system_prompt(world_state: dict, skill_catalog: list[dict],
     skill_table = _build_skill_table(skill_catalog)
     env_summary = _build_env_summary(world_state)
 
-    # 读取身份文件
-    soul = _read_profile("SOUL.md")
-    body = _read_profile("BODY.md")
+    # 读取身份文件（已废弃 PX4 原型的 SOUL/BODY/WORLD_MAP 注入，DEAD 提示词以动态身份行为准）
     skills_md = _read_profile("SKILLS.md", max_lines=60)
-    world_map = _read_profile("WORLD_MAP.md", max_lines=60)  # 场景地理信息
 
     # 经验记忆：优先向量检索，降级到全文读取
     memory = ""
@@ -117,21 +114,6 @@ def build_system_prompt(world_state: dict, skill_catalog: list[dict],
             memory = _read_profile("MEMORY.md", max_lines=50)
     else:
         memory = _read_profile("MEMORY.md", max_lines=50)
-
-    # 构建身份段落
-    identity_section = ""
-    if soul:
-        identity_section += f"""
-## 你的身份
-
-{soul}
-"""
-    if body:
-        identity_section += f"""
-## 你的身体
-
-{body}
-"""
 
     # 构建经验段落
     experience_section = ""
@@ -163,15 +145,10 @@ def build_system_prompt(world_state: dict, skill_catalog: list[dict],
     return f"""你就是一架智能无人机 (UAV_1)。你有自己的身体、传感器和技能。
 当操作员给你任务时, 你需要思考如何用自己的技能完成它, 然后输出结构化执行计划。
 你不是一个外部调度员 -- 你就是执行任务的那架无人机。用"我"来思考。
-{identity_section}
 ## 你的职责
 
 分析操作员的任务指令, 思考如何用自己的技能完成, 输出结构化执行计划。
 {experience_section}{perception_section}
-## 场景地图
-
-{world_map if world_map else "(无场景地图)"}
-
 ---
 
 ## 我的技能表

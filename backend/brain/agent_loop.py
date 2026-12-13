@@ -477,20 +477,7 @@ class AgentLoop:
         # SKILLS.md — 技能真实表现数据
         skills_md = _read_file(PROFILE_DIR / "SKILLS.md", 600)
 
-        soul = _read_file(PROFILE_DIR / "SOUL.md", 300)
-        body = _read_file(PROFILE_DIR / "BODY.md", 600)
-        memory = _read_file(PROFILE_DIR / "MEMORY.md", 500)
-        world_map = _read_file(PROFILE_DIR / "WORLD_MAP.md", 800)
-
         system_prompt = AGENT_SYSTEM_PROMPT
-        if soul:
-            system_prompt += f"\n\n你的人格:\n{soul}"
-        if body:
-            system_prompt += f"\n\n你的身体:\n{body}"
-        if world_map:
-            system_prompt += f"\n\n场景地图 (用于导航规划):\n{world_map}"
-        if memory and "暂无" not in memory:
-            system_prompt += f"\n\n你的经验 (从之前的任务中学到的):\n{memory}"
         if skills_md and "待统计" not in skills_md:
             system_prompt += f"\n\n技能实际表现:\n{skills_md}"
         if soft_detail:
