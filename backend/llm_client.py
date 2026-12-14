@@ -172,6 +172,21 @@ class LLMClient:
         except (TypeError, ValueError):
             self._max_retries = 2
 
+    def _adapt_openai_params(
+        self,
+        temperature: float,
+        max_tokens: int | None,
+    ) -> tuple[float, int | None]:
+        """Adapt temperature / max_tokens for models with strict upstream rules."""
+        model_lower = (self._model or "").lower()
+        if model_lower.startswith("kimi"):
+            # Some Kimi endpoints (e.g. kimi-3.1p / k2.5) reject temperature != 1
+            # and consume max_tokens on reasoning_content before emitting content.
+            temperature = 1
+            if max_tokens is not None and max_tokens < 1024:
+                max_tokens = 1024
+        return temperature, max_tokens
+
     def _wait_before_retry(self, operation: str, attempt: int, reason: Any) -> None:
         delay = min(0.5 * (2 ** attempt), 2.0)
         logger.warning(
@@ -272,6 +287,7 @@ class LLMClient:
     ) -> str:
         import httpx
 
+        temperature, max_tokens = self._adapt_openai_params(temperature, max_tokens)
         url = f"{self._base_url}/chat/completions"
         payload: dict = {
             "model":       self._model,
@@ -468,6 +484,7 @@ class LLMClient:
         使用流式模式（stream=True）逐块读取，避免推理模型长时间等待导致连接断开。
         最终拼接所有 delta.content 返回完整文本（过滤掉 <think> 推理链）。
         """
+        temperature, max_tokens = self._adapt_openai_params(temperature, max_tokens)
         url = f"{self._base_url}/chat/completions"
 
         payload: dict = {
@@ -609,6 +626,7 @@ class LLMClient:
         注意：此方法使用 stream=False，推理模型可能因耗时过长导致连接断开。
         建议工具调用场景使用响应快的非推理模型（如 qwen2.5:7b）。
         """
+        temperature, _ = self._adapt_openai_params(temperature, None)
         url = f"{self._base_url}/chat/completions"
 
         payload: dict = {

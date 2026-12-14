@@ -1,0 +1,305 @@
+# 0.Ollama 并发与驻留设置（2026-12-06 新增）
+# ① OLLAMA_NUM_PARALLEL=8：让 DEAD 任务的 8 次技能选择请求真并行，不再排队串行
+# ② OLLAMA_KEEP_ALIVE=30m：模型驻留内存 30 分钟，避免每次任务第一击付 10 秒级冷加载
+# 两个变量都必须在 ollama 服务进程启动时就存在，运行中设置无效。
+setx OLLAMA_NUM_PARALLEL 8
+setx OLLAMA_KEEP_ALIVE 30m
+# 然后重启 Ollama（托盘退出再打开，或）：
+Stop-Process -Name "ollama app" -Force -ErrorAction SilentlyContinue
+Stop-Process -Name "ollama" -Force -ErrorAction SilentlyContinue
+Start-Sleep 2
+$env:OLLAMA_NUM_PARALLEL = "8"
+$env:OLLAMA_KEEP_ALIVE = "30m"
+Start-Process "C:\Users\XEZYNLA\AppData\Local\Programs\Ollama\ollama app.exe"
+# 验证服务恢复：curl http://127.0.0.1:11434/api/tags 应返回模型列表
+
+# 1.启动 AeroWeaver
+Set-Location E:\pastar\AEI_code\AeroWeaver
+
+# 停止之前由本地脚本启动的服务
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\stop-local.ps1
+
+# 降低仿真速度，给本地模型留出更多决策时间
+$env:AEROWEAVER_MOCK_REALTIME_FACTOR = "0.25"
+
+# 使用 cc 环境后台启动
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\start-local.ps1
+
+
+# 2.把任务决策模型明确设置为 qwen3-vl:4b
+$base = "http://127.0.0.1:5001"
+
+Invoke-RestMethod "$base/api/llm/active" -Method Put -ContentType "application/json" -Body '{"provider":"ollama_local"}'
+
+Invoke-RestMethod "$base/api/llm/module/planner" -Method Put -ContentType "application/json" -Body '{"provider":"ollama_local","model":"qwen3-vl:4b"}'
+
+
+验证：
+Set-Location E:\pastar\AEI_code\AeroWeaver
+$env:PYTHONUTF8 = "1"
+
+@'
+import sys
+sys.path.insert(0, "backend")
+
+from llm_client import get_client
+
+client = get_client(module="planner")
+print("URL:", client.provider_url, flush=True)
+print("Model:", client.model, flush=True)
+
+reply = client.chat(
+    [
+        {
+            "role": "user",
+            "content": 'Return only this JSON object: {"option_index":0}'
+        }
+    ],
+    temperature=0,
+    max_tokens=100
+)
+print("Reply:", reply, flush=True)
+'@ | & "D:\software\Miniconda\envs\cc\python.exe" -
+
+正常结果：
+URL: http://127.0.0.1:11434/v1
+Model: qwen3-vl:4b
+Reply: {"option_index":0}
+
+
+# 启动世界通信多智能体任务
+Set-Location E:\pastar\AEI_code\AeroWeaver
+$base = "http://127.0.0.1:5001"
+
+$task = @{
+    task_id    = "world_communication"
+    policy     = "llm"
+    seed       = 7
+    max_rounds = 300
+    role_counts = @{
+        leader  = 1
+        pursuer = 2
+        forager = 2
+    }
+} | ConvertTo-Json -Depth 5
+
+$run = Invoke-RestMethod "$base/api/mock/tasks/start" -Method Post -ContentType "application/json" -Body $task
+
+$run | ConvertTo-Json -Depth 6
+
+
+疑问：
+1.问：现在按你说的，确实是启动起来，但是感觉好抽象我跑这个任务的时候。发现这个什么觅食者先去找那个food0，然后追逐者也去找那个food0，然后最后leader也跑去那个food0。整个过程，我很多疑问呢，就是大模型在哪里调用的，比如这个任务的目标是什么？你是说这个是有智能体之间通信是体现在哪里？现在我感觉有点懵？还有支不支持用户在这个全局任务输入框中输入一些语言，来改变当前的任务行为？这个论文不是说有自动选择skills的流程吗？这个体现在这个任务中吗？
+
+答：
+1．为什么最后都聚到了 food_0？
+这里实际上分成两个对抗阵营：
+| 无人机 | 角色 | 目标 |
+| UAV_1 | 领导者 | 发现觅食者、共享位置，也可以参与追捕 |
+| UAV_2、UAV_3 | 追捕者 | 追踪觅食者，利用队友提供的信息 |
+| UAV_4、UAV_5 | 觅食者 | 寻找食物，利用森林掩护、躲避追捕 |
+
+2．大模型具体在哪里调用？它决定什么？
+这次并不是模型观看网页画面后直接控制飞机。系统给每架无人机准备一份文本形式的局部观测，包括：
+- 自己的角色、位置和速度；
+- 可见的无人机、食物、森林；
+- 收到的队友消息；
+- 当前允许执行的技能及目标。
+然后调用 Ollama，让模型从候选列表中选一个选项
+
+3．智能体之间的通信体现在哪里？
+你截图右侧已经出现了两类通信。
+
+第一类是目标信息：
+UAV_1 → UAV_3
+target_id: UAV_4
+position: [...]
+意思是：“我报告 UAV_4 的位置，你可以利用这个信息。”
+
+4．论文说的“自动选择 skills”，这个任务体现了吗？
+体现了“模型从候选技能中选择”，但没有展示完整的技能激活与经验改进流程。
+具体分开看：
+流程	当前预设任务的实际情况
+从用户语言理解任务	我们通过 API 直接指定场景，跳过了这一步
+分配角色	我们显式指定角色数量，由程序构建角色
+按任务和角色限制技能	有，主要由代码中的固定角色技能表完成
+根据局部观测生成候选动作	有，由代码生成
+模型选择技能和目标	有，这次已实际验证
+执行技能并交换信息	有
+保存轨迹和奖励	有
+使用历史经验修正当前选择	这条流程未启用
+在线更新经验用于改进策略	这条流程未启用
+
+
+问：稍微也理解了一点，但是还没有完全理解。但我觉得现在这界面还是有点抽象啊。你觉得是不是可以在这个页面做一些修改？比如我这个任务的目标是什么？然后有哪些是我自己阵营的，哪些是敌方阵营的啊？这个东西你可以在前端界面上显示出来，以及右下角那个UAV标识，那显示出来，混在一起，我感到非常乱；
+
+
+
+
+5．能不能在全局任务输入框输入语言，改变行为？
+需要区分“启动新任务”和“中途修改当前任务”。
+
+可以用自然语言启动预设任务。 停止当前任务后，在“全局任务输入”中选择“智能”或“执行”，输入：
+启动世界通信任务：UAV_1 为领导者，UAV_2 和 UAV_3 为追捕者，UAV_4 和 UAV_5 为觅食者。
+
+对应入口会调用模型识别场景和角色，再启动预设任务。
+
+但对于当前这种运行中的 Mock 预设任务，没有完整接通自然语言实时修改策略的功能。例如：
+UAV_4 不要再去 food_0，改去 food_1，并优先躲避追捕者。
+
+这句话目前不能可靠地更新正在运行的 UAV_4 决策上下文。新的执行请求通常会被要求先停止当前任务；选择“对话”能进行交流，也不代表底层任务策略已经改变。
+
+更关键的是，预设任务的语言解析主要提取场景和角色。即使停止后重新输入带额外要求的指令，也不能保证“优先躲避”“禁止去 food_0”等约束会被保留并送入每次决策。
+
+
+问：我现在能跑通我想问一下，现在系统架构是什么？这个多层体之间是怎么交互的？还有这个自己选择skills是怎么选的？能不能发个流程图或者是画一个生成一张图片告诉我一下。当前针对当前这个任务而言，现在系统架构是什么？嗯，大模型在哪里调用的？调用频率怎么样；以及我在任务执行过程当中，在页面全局任务输入管理，我可以输入下发一些其他的任务信息吗？生成一张信息密度比较高的PNG图片给我
+
+答：
+图依据你本地代码和运行记录整理，重点是：
+- 架构：页面 → Commander入口 → 场景初始化 → 5个局部智能体 → 技能执行 → 仿真反馈。
+- 模型调用：5个智能体共用 qwen3-vl:4b，分别提交自己的局部观测。
+- 技能选择：代码生成合法候选，模型返回编号，执行器再次校验。
+- 调用频率：异步请求，并非每帧调用；上一轮整个机群平均约 1.80次/秒。
+- 运行中输入：可以选择“对话”提问；当前不支持用一句新指令直接修改正在执行的局部策略。启动新任务需先停止，会重新初始化场景。
+
+
+问：[13:15:46][系统]Peer message UAV_5 -> UAV_4: {"skill": "seek_food", "position": [15.549093539913722, 26.397048973436384, -5.0], "target_id": "food_0"}
+[13:15:46][系统]UAV_5 -> UAV_4 | intent: {'skill': 'seek_food', 'position': [15.549093539913722, 26.397048973436384, -5.0], 'target_id': 'food_0'}
+页面上显示的这些是啥？每条都代表LLM一次调用的输出？
+
+答：“我是 UAV_4，我正在执行 寻找食物，我的当前位置是 [16.60, 26.04, -5.0]，目标是 food_0。”
+
+这里的 position 是发送者自己的位置，不是食物的位置。两架都是红方觅食者，所以它们在交流自己的行动意图。
+实际链路是：
+LLM 返回 {"option_index": 0} 等选择结果
+       ↓
+程序把编号映射成具体技能，例如 seek_food(food_0)
+       ↓
+执行技能
+       ↓
+程序自动生成 intent 消息，发给55米内的同阵营成员
+       ↓
+页面用两种格式记录同一条消息
+
+问：这里能细说一下大模型什么时候被调用，好像还是有点云里雾里，举个例子，一开始就是任务初始化的时候调一下，然后后续的这个任务执行过程中怎么调大模型
+答：大模型在任务执行期间会被反复调用。每次调用只决定“这架无人机接下来选哪个技能、针对哪个目标”，然后程序执行；之后再把新的局部情况交给模型，继续选。
+
+
+# 2026.11.25
+问：AeroWeaver这个架构，他任务组织里面，commander决定谁负责什么，解析任务集群状态与约束，后为每架飞机分配角色局部目标，然后每架飞机的话自己去会按角色的内容去解锁相应的skills。这个具体怎么做的？代码怎么写的？他能能举个例子，流程什么大模型怎么调用的？给我看一下
+
+答：大致流程：
+① 用户输入任务，第一次调用模型：解析场景与角色
+假设在全局输入框中输入：启动世界通信任务。UAV_1当领导者，UAV_2和UAV_3当追捕者，UAV_4和UAV_5当觅食者。
+
+传给模型的内容包括用户要求、当前无人机编号和支持的场景目录，程序随后校验这些编号和角色是否合法，再创建场景。
+
+这里的模型主要负责解析场景和角色绑定。它没有在这一步检索整个技能库，也没有根据各机电量、动力学性能做复杂的最优分工。 如果直接用 API 提供场景和角色，则可以跳过这次模型调用。
+
+
+② 程序为每架机建立身份与目标提示词
+角色确定后，程序保存，随后根据角色，拼接每架机自己的系统提示词。代码里的角色指引包括；
+
+例如 UAV_4 收到的系统提示词，大意是：
+你是 UAV_4，角色是 forager。
+任务目标：领导者通知追捕者；觅食者寻找食物与掩护。
+你的职责：寻找可见食物，适当利用掩护。
+
+只能使用自己的局部观测和可达队友消息。
+只能从提供的 options 中选一项。
+不能控制其他无人机，不能编造技能。
+只返回包含整数 option_index 的 JSON。
+
+因此，当前任务的“局部目标”主要是按角色套用程序中的职责模板，并非 Commander 每次自由生成一份复杂子任务计划。
+
+③ “解锁 Skills”：程序按角色查表，不调用模型
+角色和技能的对应关系直接写在代码里：
+ROLE_SKILLS = {
+    "leader":  ("pursue_target", "signal_target"),
+    "pursuer": ("pursue_target", "follow_peer"),
+    "forager": ("seek_food", "seek_cover", "evade_peer"),
+    # 其他角色省略
+}
+这就是图中“按角色开放技能”的实际含义：预先写好的技能，通过白名单限制谁能用。
+
+
+④ 有这个技能，不代表当前就能用：还要生成具体候选
+比如 UAV_4 有 seek_food，但它必须看到食物，程序才会生成“去找这个食物”的候选。
+候选 = 角色允许的技能 + 当前观测中合法的目标或消息。 这一步也由代码完成，不调用模型。
+
+
+⑤ 第二类模型调用：每架机反复选择当前动作
+现在才把“角色提示词 + 局部观测 + 候选”发给模型：
+raw = get_client(module="planner").chat(
+    [
+        {"role": "system", "content": system_prompt},
+        {"role": "user", "content": json.dumps(model_observation)},
+    ],
+    temperature=0.2,
+    max_tokens=100,
+)
+
+result = _extract_json(raw)
+index = result["option_index"]
+
+# 实际代码还会检查 index 的类型和范围
+choice = observation["options"][index]
+假设模型返回：
+{"option_index": 2}
+程序就从上述候选中取出：
+{
+  "skill": "evade_peer",
+  "parameters": {"target_id": "UAV_2"}
+}
+模型选择的是已经包含技能参数的候选，当前这条路径不需要另一次模型调用来生成参数。
+
+⑥ 本机执行器检查并执行，再进入下一轮
+调度代码把选择交给绑定 UAV_4 的执行器：
+通过后，技能代码生成期望速度，交给 Mock 仿真器更新运动。新的状态再进入后续模型请求。
+
+整个流程对应为：
+用户输入任务
+    ↓
+【模型调用①】识别场景、分配角色
+    ↓
+【程序】校验角色，创建场景，按模板建立各机目标
+    ↓
+【程序】角色 → 技能白名单
+    ↓
+【程序】局部观测 → 当前合法技能与参数候选
+    ↓
+【模型调用②】每架机选一个候选编号
+    ↓
+【程序】权限检查、目标校验、技能执行、运动更新
+    ↓
+新观测 → 下一次模型调用② → 持续循环
+
+###参考AeroWeaver，把当前AEI自主空战任务拓展为集群任务
+问：我现在是参考了AeroWeaver的逻辑，实现集群任务，下面是我的启动命令，你给我一个整体架构图，这里面应该是有AerroWeaver多智能体协同的逻辑，Agent调用行为树的逻辑，行为树调用LLM的逻辑的吧？你给我生成一张整体架构图
+powershell -NoProfile -ExecutionPolicy Bypass -File "E:\pastar\AFSIM\afsim2.9_src\training\developer\core\labs\solution\xio\data\cluster_sead_aw\run_sead_aw.ps1"
+
+问：我现在在开发一个多智能体系统，下面是我的启动命令：
+powershell -NoProfile -ExecutionPolicy Bypass -File "E:\pastar\AFSIM\afsim2.9_src\training\developer\core\labs\solution\xio\data\cluster_sead_aw\run_sead_aw.ps1"
+
+我这里的部署的蓝方一架ISR侦察机，5架自杀式反辐射无人机ARM，2架炸弹开车，
+我需要你帮我列出来，目前这三种角色各自使用的比较细碎的工具，后期我是准备封装成MCP tools的，这些使用到的工具可以理解为各个角色要执行的步骤，你能帮我列出来吗？
+
+问：你能不能把三角色共用的基础工具以及三角色自己独有的工具，以及三角色自己的技能都写清楚，可以用表格，最后给我一个html文件，我要去给领导看的
+
+
+问：在当前的这个任务中，是不是有windows侧的Afsim ，还有wsl侧的AeroWeaver + LLM + 行为树？有用ROS吗？还有你这里的三角色共用基础工具怎么理解？什么桥 flight_command 流 + 租约续期 + 看门狗，什么桥状态流（kinematic 帧），什么桥 script_command.v1 流，桥事件流，Socket.IO 数据链消息，脚本同步查询，适配器看门狗，doctrine 节点字典这些是个什么玩意儿，感觉很抽象啊？能给我解释一下吗？
+
+答：没有WSL、没有ROS。
+三角色共用基础工具怎么理解
+类比操作系统：三个角色是三个应用程序，共用工具就是系统调用。
+ISR、ARM、卡车都是飞机，底层都需要“飞到某点、查自己位置、发消息”——这些能力和机型无关，所以只有一套实现，靠 robot_id 参数区分给谁用。
+
+
+角色差异全部体现在上层：
+ISR 独有“查节点位图”，
+ARM 独有“撞击”，
+卡车独有“开火 + 清场许可”。
+对应到 MCP 封装：一个基础 server（8 个共用工具）+ 三个角色 server（各挂专属工具）​，而不是给每个角色复制一套 fly_to。
+
+
+
