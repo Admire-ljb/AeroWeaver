@@ -1,0 +1,27 @@
+{
+  "id": "taiwan_terrain",
+  "name": "台湾地区 · 暗色地形",
+  "nameEn": "Taiwan Terrain (dark)",
+  "imageUrl": "/basemaps/taiwan_terrain.png",
+  "origin": {
+    "lat": 24.3,
+    "lon": 121.12
+  },
+  "kmPerDegLat": 111.32,
+  "bounds": {
+    "northLat": 25.8,
+    "southLat": 22.5,
+    "westLon": 118.5,
+    "eastLon": 122.5
+  },
+  "extentKm": {
+    "north": 166.98,
+    "south": -200.37600000000006,
+    "west": -265.8184214182518,
+    "east": 140.01122960197927
+  },
+  "mPerPx": 140.0,
+  "widthPx": 2899,
+  "heightPx": 2624,
+  "attribution": "DEM: USGS/NASA SRTM & ETOPO1 via Mapzen Terrain Tiles (AWS Open Data)"
+}

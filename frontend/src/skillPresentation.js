@@ -1,14 +1,17 @@
 import { localizeCommunication } from './communicationDisplay.js'
 
+// Canonical Chinese names aligned by skill ID with the supplied role-tool inventory.
 // Read-only presentation: never use these labels to construct execution requests.
 export const SKILL_NAMES_ZH = {
   create_composite_skill: '创建组合技能',
-  sead_recon_patrol: '侦察巡逻',
-  sead_decoy_strike: '诱饵突防打击',
-  sead_standoff_hold: '防区外待机',
-  sead_await_clearance: '等待清场许可',
-  sead_strike: '对地打击',
-  report: '提交报告',
+  sead_recon_patrol: '前沿侦察巡逻',
+  sead_aru_standby: 'AR-UAV进入待命空域',
+  sead_decoy_strike: '反辐射雷达目标撞击',
+  sead_standoff_hold: '防区外待命',
+  sead_await_clearance: '待机等待清场',
+  sead_strike: '滑翔弹打击',
+  sead_rtb: '返航',
+  report: '战况报告',
   alert: '发送警报',
   ask_user: '请求人工确认',
   update_map: '更新场景地图',
@@ -33,7 +36,7 @@ export function skillNameZh(name) {
   return SKILL_NAMES_ZH[name] || (/^[^A-Za-z]*[\u3400-\u9fff]/.test(String(name || '')) ? name : '自定义技能（中文名称待补充）')
 }
 export function skillReadingText(value, language = 'zh') {
-  if (language !== 'zh') return String(value ?? '')
+  if (language !== 'zh') return localizeCommunication(value)
   let text = localizeCommunication(value, 'zh')
   // Display the output contract in prose; keep the exact schema in the original view.
   text = text.replace(/^\s*4[.．、]\s*只输出一个 JSON 代码块，格式：.*$/gm, '4. 仅输出结构化执行计划，包含步骤序号、技能名称和参数。')
@@ -41,7 +44,7 @@ export function skillReadingText(value, language = 'zh') {
   text = text.replace(/\b[a-z][a-z0-9_]*\b/g, token => SKILL_NAMES_ZH[token] || token)
   return text.replace(/JSON plan/g, '结构化执行计划').replace(/\bJSON\b/g, '结构化数据')
     .replace(/\bLLM\b/g, '大模型').replace(/\bSAM\b/g, '地空导弹')
-    .replace(/\bAFSIM\b/g, '仿真平台').replace(/\bCommander\b|\bCOMMANDER\b|指挥官/g, 'AI 智能参谋')
+    .replace(/\bAFSIM\b/g, '仿真平台').replace(/\bCommander\b|\bCOMMANDER\b/g, 'AI智能参谋')
     .replace(/\bOperator\b|操作员/g, '任务下达者').replace(/Skill/g, '技能')
     .replace(/WORLD_MAP\.md/g, '场景地图文件')
 }

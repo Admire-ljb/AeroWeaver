@@ -63,3 +63,6 @@ backend/memory/vector_cache.json
 
 # Personal operator notes are not part of the public integration release.
 AeroWeaver启动命令.txt
+
+# basemap DEM tile cache (re-downloadable by the generator script)
+frontend/tools/basemap/cache/

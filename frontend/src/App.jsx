@@ -1,12 +1,20 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSocket } from './hooks/useSocket'
 import CockpitView from './components/CockpitView'
-import MotionMarker from './components/MotionMarker'
+import HoverUavMarker from './components/HoverUavMarker'
+import AircraftGlyph from './components/AircraftGlyph'
 import MockTaskControls from './components/MockTaskControls'
 import MockTaskOverlay from './components/MockTaskOverlay'
+import TargetOverlay, { TargetCallout } from './components/TargetOverlay'
 import TrajectoryMemoryWorkspace from './components/TrajectoryMemoryWorkspace'
 import SkillPanel, { skillDescription, skillLabel } from './components/SkillPanel'
 import SeadAgentPanel from './components/SeadAgentPanel'
+import ScrollFeed from './components/ScrollFeed'
+import CommunicationFeed from './components/CommunicationFeed'
+import PeerLinkPanel from './components/PeerLinkPanel'
+import { skillNameZh } from './skillPresentation'
+import { localizeCommunication, communicationNodeLabel } from './communicationDisplay'
+import usePanelResize from './hooks/usePanelResize'
 import {
   createDemoTrajectorySamples,
   downloadTextFile,
@@ -20,10 +28,12 @@ import {
 } from './trajectory'
 import './App.css'
 import './missionPresentation.css'
+import './ui-v2.css'
 import MissionBriefing, { TeamRoster } from './components/MissionBriefing'
 import MapUavLabels from './components/MapUavLabels'
 import RoleCapabilities, { CapabilityRangeOverlay, CapabilityRangeLegend } from './components/RoleCapabilities'
-import { isFleetRole, markerColor, ROLE_TAGS, teamFor, TEAM_COLORS } from './missionPresentation'
+import { isFleetRole, markerColor, roleLabel, teamFor, TEAM_COLORS } from './missionPresentation'
+import { activeBasemap, basemapPlacementStyle } from './basemapConfig'
 
 const API_BASE = window.location.protocol + '//' + window.location.host
 const DEFAULT_LANGUAGE = 'en'
@@ -36,12 +46,6 @@ function textFor(language, zh, en) {
 
 function makeTranslator(language) {
   return (zh, en) => textFor(language, zh, en)
-}
-
-function agentNodeLabel(id, language) {
-  if (id === 'COMMANDER') return textFor(language, 'AI智能参谋', 'AI Staff Assistant')
-  if (id === 'Operator') return textFor(language, '任务下达者', 'Operator')
-  return String(id || '').replace('_', '-')
 }
 
 function statusText(status, language) {
@@ -229,9 +233,16 @@ const SAMPLE_UAVS = [
 ]
 
 const DEFAULT_UAV_COUNT = 4
-const MAP_WORLD_SCALE = 2 // meters per percent point on the 0-100 map canvas
+// AFSIM 部署下 WorldModel 1 个单位 = 1 km（backend/sead/doctrine.py），画面 0-100
+// 百分比每点对应 2 km，即全图约 200 km × 200 km。AirSim/mock 适配器按米发送位置。
+const MAP_WORLD_SCALE = 2 // km per percent point on the 0-100 map canvas (AFSIM scene)
+const MAP_WORLD_UNIT = 'km' // 距离类读数单位；若切回米制 mock 场景需改回 'm'
 const MAP_MIN_VIEW_SCALE = 0.25
 const MAP_MAX_VIEW_SCALE = 4
+
+// 交战连线着色：与机队图例 ROLE_COLORS 同源（isr 绿 / arm 琥珀 / striker 紫），
+// 相位（虚线认领/点线跟进/实线发射/脉冲撞击）由 CSS .engage-line.phase-* 表达。
+const ENGAGE_ROLE_COLORS = { isr: '#4ade80', arm: '#fbbf24', striker: '#c084fc' }
 
 const SENSOR_DEFS = [
   { key: 'front', labelEn: 'Sensor - Visible Light - Front', labelZh: '传感器-可见光-前视', shortEn: 'Front', shortZh: '前视', type: 'camera' },
@@ -272,9 +283,15 @@ function niceScaleDistance(targetMeters) {
   return multiplier * magnitude
 }
 
-function formatScaleDistance(meters) {
-  if (meters >= 1000) return `${Number((meters / 1000).toFixed(1))} km`
-  return `${Number(meters.toFixed(meters < 1 ? 1 : 0))} m`
+// 世界单位距离 → 显示文案。MAP_WORLD_UNIT='km'（AFSIM 场景）时直接按 km 读数，
+// 小于 1 km 仍回退米制；'m' 保留旧米制 mock 场景的行为。
+function formatWorldDistance(value, unit = MAP_WORLD_UNIT) {
+  if (unit === 'km') {
+    if (value >= 1) return `${Number(value.toFixed(value < 10 ? 1 : 0))} km`
+    return `${Number((value * 1000).toFixed(0))} m`
+  }
+  if (value >= 1000) return `${Number((value / 1000).toFixed(1))} km`
+  return `${Number(value.toFixed(value < 1 ? 1 : 0))} m`
 }
 
 function normalizeUavId(id) {
@@ -438,7 +455,20 @@ function formatLogTime(ts) {
   return date.toLocaleTimeString('zh-CN', { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' })
 }
 
-function buildUavMarkers(worldState, missionUavCount = 0, desiredUavCount = DEFAULT_UAV_COUNT) {
+function unwrapHeading(memory, id, rawHeading, speedMps) {
+  if (!Number.isFinite(rawHeading)) return undefined
+  const previous = memory.get(id)
+  // Parked / hovering platforms keep their last course so the symbol does not jitter.
+  if (previous !== undefined && Number.isFinite(speedMps) && speedMps < 0.5) return previous
+  // Accumulate the shortest-arc delta so crossing north (359°→1°) never spins backwards.
+  const heading = previous === undefined
+    ? rawHeading
+    : previous + ((rawHeading - previous + 540) % 360 - 180)
+  memory.set(id, heading)
+  return heading
+}
+
+function buildUavMarkers(worldState, missionUavCount = 0, desiredUavCount = DEFAULT_UAV_COUNT, headingMemory = null) {
   const robots = worldState?.robots || {}
   const liveMarkers = Object.entries(robots)
     .filter(([id]) => /^UAV/i.test(id.replace('_', '-')))
@@ -459,6 +489,8 @@ function buildUavMarkers(worldState, missionUavCount = 0, desiredUavCount = DEFA
         battery: robot?.battery,
         groundClearance: robot?.ground_clearance,
         role: robot?.role || worldState?.mock_task?.roles?.[id],
+        // AFSIM bridge body heading (compass degrees) rotates the map symbol; undefined keeps it north-up.
+        heading: headingMemory ? unwrapHeading(headingMemory, label, robot?.heading_deg, robot?.speed_mps) : undefined,
         // A platform the simulation no longer has (AFSIM SEAD reports it) leaves the map.
         alive: robot?.alive !== false,
       }
@@ -506,7 +538,7 @@ function logPresentation(level = 'info') {
 
 function explainLogMessage(text, language = DEFAULT_LANGUAGE) {
   const t = makeTranslator(language)
-  const raw = String(text || '')
+  const raw = localizeCommunication(text, language)
   const trimmed = raw.trim()
   const normalized = trimmed.replace(/^[^\p{L}\p{N}\x5B]+/u, '').trim()
 
@@ -514,14 +546,14 @@ function explainLogMessage(text, language = DEFAULT_LANGUAGE) {
     let match = normalized.match(/^系统初始化中/)
     if (match) return 'Initializing system...'
 
-    match = normalized.match(/^世界模型初始化\s*\(([^)]+)\)/)
-    if (match) return `World model initialized (${match[1]})`
+    match = normalized.match(/^飞机初始化\s*\(([^)]+)\)/)
+    if (match) return `Aircraft initialized (${match[1]})`
 
     match = normalized.match(/^([A-Za-z]+[_-]?\d*)\s*\(([^)]+)\):\s*注册\s*(\d+)\s*个技能/)
     if (match) return `${match[1]} (${match[2]}): registered ${match[3]} skills`
 
-    match = normalized.match(/^技能注册完成[:：]\s*(\d+)\s*台机器人[，,]\s*共\s*(\d+)\s*个技能实例/)
-    if (match) return `Skill registration complete: ${match[1]} robot(s), ${match[2]} skill instances`
+    match = normalized.match(/^技能注册完成[:：]\s*(\d+)\s*个飞行智能体[，,]\s*共\s*(\d+)\s*个技能实例/)
+    if (match) return `Skill registration complete: ${match[1]} flight agents, ${match[2]} skill instances`
 
     match = normalized.match(/^反思引擎\s*\+\s*技能进化模块已加载/)
     if (match) return 'Reflection engine and skill evolution module loaded'
@@ -607,7 +639,7 @@ function buildTimeline(logs, chatHistory, language = DEFAULT_LANGUAGE) {
     const timestamp = value ? new Date(value).getTime() : Date.now()
     return Number.isFinite(timestamp) ? timestamp : Date.now()
   }
-  const fromChat = (chatHistory || []).slice(-10).map((msg) => {
+  const fromChat = (chatHistory || []).slice(-2000).map((msg) => {
     const isUser = msg.role === 'user'
     const isResult = msg.intent === 'RESULT'
     const isError = msg.intent === 'ERROR'
@@ -621,7 +653,7 @@ function buildTimeline(logs, chatHistory, language = DEFAULT_LANGUAGE) {
     }
   })
 
-  const fromLogs = (logs || []).filter((entry) => !isRobotSelectionLog(entry)).slice(-16).map((entry) => {
+  const fromLogs = (logs || []).filter((entry) => !isRobotSelectionLog(entry)).slice(-2000).map((entry) => {
     const text = logEntryText(entry, language)
     const level = typeof entry === 'object' ? entry.level : 'info'
     const presentation = logPresentation(level)
@@ -638,10 +670,14 @@ function buildTimeline(logs, chatHistory, language = DEFAULT_LANGUAGE) {
   const merged = [...fromChat, ...fromLogs]
     .filter((item) => item.text)
     .sort((left, right) => left.timestamp - right.timestamp || (left.source === 'chat' ? -1 : 1))
-  const unique = merged.filter((item, index, rows) => (
-    rows.findIndex((row) => `${row.time}|${row.text}` === `${item.time}|${item.text}`) === index
-  ))
-  return unique.length ? unique.slice(-16) : (language === 'zh' ? FALLBACK_LOGS_ZH : FALLBACK_LOGS_EN)
+  const seen = new Set()
+  const unique = merged.filter((item) => {
+    const key = [item.time, item.text].join('|')
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  })
+  return unique.length ? unique.slice(-2000) : (language === 'zh' ? FALLBACK_LOGS_ZH : FALLBACK_LOGS_EN)
 }
 
 function LanguageToggle({ language, onChange }) {
@@ -653,19 +689,13 @@ function LanguageToggle({ language, onChange }) {
   )
 }
 
-function MissionHeader({ connected, systemStatus, taskActive, now, language, onLanguageChange, onInit, onStop, onSetMode }) {
+export function MissionHeader({ connected, systemStatus, taskActive, now, language, onLanguageChange, onInit, onStop, onSetMode }) {
   const t = (zh, en) => textFor(language, zh, en)
   return (
     <header className="mission-header">
       <div className="brand-lockup">
-        <div className="brand-mark" aria-hidden="true">
-          <span />
-          <span />
-          <span />
-          <span />
-        </div>
         <div>
-          <h1>{t('多机技能协同交互系统', 'Multi-Aircraft Skill Coordination System')}</h1>
+          <h1>{t('数字孪生综合显控系统', 'Digital Twin Integrated Display & Control System')}</h1>
         </div>
       </div>
 
@@ -784,10 +814,10 @@ function MissionMap({
   sceneImageUrl,
   fpvImage,
   trajectorySeries,
-  trajectoryRecording,
-  trajectorySampleCount,
   tracksWorkspaceOpen,
   mockTask,
+  targets,
+  engagements,
 }) {
   const t = makeTranslator(language)
   const selectedUav = uavs.find((uav) => uav.id === selectedUavId)
@@ -804,16 +834,53 @@ function MissionMap({
     )
     : null
 
+  // 交战投影（黑板 claims/striker_claims/paired/arm_impact 的只读快照）：
+  // 机→目标瞄线 + 目标"打击中"相位。坐标取自同一 world_state 推送的机位与目标位，
+  // 连线随缩放平移与图标天然贴合（同一 world→percent 换算）。
+  const engageLines = useMemo(() => {
+    const list = Array.isArray(engagements) ? engagements : []
+    if (!list.length) return []
+    const robotPos = new Map(uavs.filter((uav) => !uav.isVirtual).map((uav) => [uav.robotId, uav]))
+    const targetPos = new Map((Array.isArray(targets) ? targets : [])
+      .filter((target) => target?.status !== 'destroyed' && Array.isArray(target?.position))
+      .map((target) => [target.target_id, target.position]))
+    return list.flatMap((entry) => {
+      const uav = robotPos.get(String(entry?.robot || ''))
+      // weapon_inflight 只保留目标侧 BDA，不画"返航机仍在参战"的机→目标连线。
+      if (entry?.phase === 'weapon_inflight') return []
+      const position = targetPos.get(String(entry?.target || ''))
+      if (!uav || !position) return []
+      return [{
+        key: `${entry.robot}->${entry.target}`,
+        phase: String(entry.phase || 'claimed'),
+        role: String(entry.role || ''),
+        x1: uav.x, y1: uav.y,
+        x2: 50 + (Number(position[1]) || 0) / 2,
+        y2: 50 - (Number(position[0]) || 0) / 2,
+      }]
+    })
+  }, [engagements, uavs, targets])
+  const strikePhases = useMemo(() => {
+    const map = {}
+    for (const line of engageLines) {
+      if (line.phase === 'striking' || line.phase === 'impacting' || line.phase === 'weapon_inflight') map[line.key.split('->')[1]] = line.phase
+    }
+    return map
+  }, [engageLines])
+
   const mapRef = useRef(null)
   const dragRef = useRef(null)
   const suppressClickRef = useRef(false)
   const [viewport, setViewport] = useState({ scale: 1, x: 0, y: 0 })
   const [mapSize, setMapSize] = useState({ width: 0, height: 0 })
+  const [hoveredUavId, setHoveredUavId] = useState(null)
   const [showCapabilityRanges, setShowCapabilityRanges] = useState(true)
   const [showCommunicationRange, setShowCommunicationRange] = useState(false)
   const rangeUav = selectedUav || uavs.find(uav => uav.role === 'leader' && uav.alive) || activeUavs[0] || uavs[0]
   const [areaDraft, setAreaDraft] = useState(null)
   const [isPanning, setIsPanning] = useState(false)
+  // Hovered red-force node: { target, x, y } with screen-space anchor px (city-map frame).
+  const [hoveredTarget, setHoveredTarget] = useState(null)
 
   const constrainViewport = useCallback((candidate) => ({
     scale: clamp(candidate.scale, MAP_MIN_VIEW_SCALE, MAP_MAX_VIEW_SCALE),
@@ -874,9 +941,9 @@ function MissionMap({
   }, [constrainViewport])
 
   const scaleBar = useMemo(() => {
-    const pixelsPerMeter = mapSize.width * viewport.scale / (100 * MAP_WORLD_SCALE)
-    const meters = niceScaleDistance(96 / Math.max(pixelsPerMeter, 0.001))
-    return { meters, pixels: meters * pixelsPerMeter }
+    const pixelsPerUnit = mapSize.width * viewport.scale / (100 * MAP_WORLD_SCALE)
+    const units = niceScaleDistance(96 / Math.max(pixelsPerUnit, 0.001))
+    return { units, pixels: units * pixelsPerUnit }
   }, [mapSize.width, viewport.scale])
 
   const resetMapViewport = useCallback(() => {
@@ -985,7 +1052,6 @@ function MissionMap({
     <section className="mission-panel map-panel">
       <div className="panel-title-row">
         <h2>{t('多机协同行动实时画面', 'Real-Time Multi-Aircraft Operations')}</h2>
-        <button className="panel-icon" aria-label={t('全屏地图', 'Fullscreen map')}>□</button>
       </div>
 
       <MissionBriefing task={mockTask} language={language} />
@@ -1016,7 +1082,7 @@ function MissionMap({
 
         <div
           ref={mapRef}
-          className={`city-map ${sceneMode ? 'scene-mode' : ''} ${mapPickRequest || mapTools.measure || mapTools.area ? 'picking' : ''} ${!mapPickRequest && !mapTools.measure && !mapTools.area ? 'can-pan' : ''} ${isPanning ? 'is-panning' : ''} ${!layerOptions.grid ? 'no-grid' : ''}`}
+          className={`city-map ${sceneMode ? 'scene-mode' : ''} ${mapPickRequest || mapTools.measure || mapTools.area ? 'picking' : ''} ${!mapPickRequest && !mapTools.measure && !mapTools.area ? 'can-pan' : ''} ${isPanning ? 'is-panning' : ''} ${!layerOptions.grid ? 'no-grid' : ''} ${!sceneMode && layerOptions.basemap && activeBasemap ? 'has-basemap' : ''}`}
           onClick={handleMapClick}
           onWheel={handleWheel}
           onPointerDown={handlePointerDown}
@@ -1025,6 +1091,17 @@ function MissionMap({
           onPointerCancel={(event) => finishPointerInteraction(event, true)}
         >
           <div className="map-world map-world-base" style={worldStyle}>
+            {/* 任务区域地形底图：与符号层共用 worldToMapPercent 映射（km 偏移→画面百分比），
+                随容器平移缩放自动同步；网格线由 has-basemap 状态改为透明底叠加其上。 */}
+            {!sceneMode && layerOptions.basemap && activeBasemap && (
+              <img
+                className="map-basemap"
+                src={activeBasemap.imageUrl}
+                alt=""
+                draggable={false}
+                style={basemapPlacementStyle(activeBasemap)}
+              />
+            )}
             <div className="map-extent-grid" aria-hidden="true" />
             {sceneMode && (
               <AirSimRelayScene
@@ -1045,7 +1122,7 @@ function MissionMap({
 
           {mapTools.measure && !mapPickRequest && (
             <div className="map-pick-hint measure">
-              <span>{measurementPoints.length < 1 ? t('测距：点击起点', 'Measure: click start') : measurementPoints.length < 2 ? t('测距：点击终点', 'Measure: click end') : t(`距离 ${measuredDistance.toFixed(1)} m`, `Distance ${measuredDistance.toFixed(1)} m`)}</span>
+              <span>{measurementPoints.length < 1 ? t('测距：点击起点', 'Measure: click start') : measurementPoints.length < 2 ? t('测距：点击终点', 'Measure: click end') : t(`距离 ${formatWorldDistance(measuredDistance)}`, `Distance ${formatWorldDistance(measuredDistance)}`)}</span>
               <button onClick={onClearMeasurement}>{t('清除', 'Clear')}</button>
             </div>
           )}
@@ -1134,6 +1211,11 @@ function MissionMap({
                 </g>
               )
             })}
+            {layerOptions.redTargets && engageLines.map((line) => (
+              <line key={line.key} className={`engage-line phase-${line.phase}`}
+                x1={line.x1} y1={line.y1} x2={line.x2} y2={line.y2}
+                style={{ '--engage-color': ENGAGE_ROLE_COLORS[line.role] || '#b2d1e4' }} />
+            ))}
             {measurementPoints.length >= 1 && (
               <circle className="measure-point" cx={measurementPoints[0].xPct} cy={measurementPoints[0].yPct} r="1.2" />
             )}
@@ -1152,42 +1234,46 @@ function MissionMap({
                   x={(measurementPoints[0].xPct + measurementPoints[1].xPct) / 2}
                   y={(measurementPoints[0].yPct + measurementPoints[1].yPct) / 2 - 2}
                 >
-                  {measuredDistance.toFixed(1)}m
+                  {formatWorldDistance(measuredDistance)}
                 </text>
               </>
             )}
           </svg>
 
-          {layerOptions.routes && (
-            <div className={`track-map-status ${trajectoryRecording ? 'recording' : ''}`}>
-              <i />
-              <span>{trajectoryRecording ? t('记录中', 'Recording') : t('航迹', 'Tracks')}</span>
-              <strong>{trajectorySampleCount}</strong>
-            </div>
-          )}
-
           {activeUavs.map((uav) => (
-            <MotionMarker
+            <HoverUavMarker
               key={uav.id}
+              uavId={uav.id}
+              onPreview={setHoveredUavId}
+              aria-describedby={layerOptions.labels && hoveredUavId === uav.id ? 'map-uav-tooltip-' + uav.id : undefined}
               x={uav.x}
               y={uav.y}
               type="button"
-              className={`uav-marker team-marker ${teamFor(mockTask, uav.role)} ${isFleetRole(uav.role) ? `role-${uav.role}` : ''} ${uav.id === selectedUavId ? 'selected' : ''} ${activeFpv?.uavId === uav.id && showFpv ? 'has-fpv' : ''} ${uav.canExecute ? '' : 'virtual'}`}
+              className={`uav-marker team-marker ${teamFor(mockTask, uav.role)} ${isFleetRole(uav.role) ? `role-${uav.role} aircraft-marker` : ''} ${uav.id === selectedUavId ? 'selected' : ''} ${activeFpv?.uavId === uav.id && showFpv ? 'has-fpv' : ''} ${uav.canExecute ? '' : 'virtual'}`}
               style={{ '--uav-color': markerColor(mockTask, uav.role) }}
               onClick={() => onSelectUav(uav)}
-              aria-label={t(`选择 ${uav.id}`, `Select ${uav.id}`)}
+              aria-label={[t('选择', 'Select'), uav.id, roleLabel(uav.role, language)].join(' ')}
             >
-              <span className="uav-dot">{ROLE_TAGS[uav.role] && <b className="uav-role-tag">{ROLE_TAGS[uav.role]}</b>}</span>
-            </MotionMarker>
+              {isFleetRole(uav.role) ? <AircraftGlyph role={uav.role} heading={uav.heading} /> : <span className="uav-dot" />}
+            </HoverUavMarker>
           ))}
           </div>
 
-          {layerOptions.labels && <MapUavLabels uavs={activeUavs} task={mockTask} language={language}
-            viewport={viewport} mapSize={mapSize} selectedUavId={selectedUavId} onSelectUav={onSelectUav} />}
+          {/* 红方单元标记与悬停气泡都在屏幕空间层：图标按屏幕分辨率光栅化，
+              滚轮放大后依然清晰（缩放层纹理在非整数倍率下会被拉伸模糊）。 */}
+          {layerOptions.redTargets && <TargetOverlay targets={targets} language={language} viewport={viewport}
+            mapSize={mapSize} strikePhases={strikePhases}
+            onHoverTarget={(target, x, y) => setHoveredTarget(target ? { target, x, y } : null)} />}
 
-          <div className="map-scale-indicator" aria-label={t(`比例尺 ${formatScaleDistance(scaleBar.meters)}`, `Map scale ${formatScaleDistance(scaleBar.meters)}`)}>
+          {layerOptions.labels && hoveredUavId && <MapUavLabels uavs={activeUavs.filter(uav => uav.id === hoveredUavId)} task={mockTask} language={language}
+            viewport={viewport} mapSize={mapSize} selectedUavId={selectedUavId} />}
+
+          {hoveredTarget && <TargetCallout target={hoveredTarget.target} language={language}
+            anchorX={hoveredTarget.x} anchorY={hoveredTarget.y} />}
+
+          <div className="map-scale-indicator" aria-label={t(`比例尺 ${formatWorldDistance(scaleBar.units)}`, `Map scale ${formatWorldDistance(scaleBar.units)}`)}>
             <span className="map-scale-rule" style={{ width: `${scaleBar.pixels}px` }} />
-            <strong>{formatScaleDistance(scaleBar.meters)}</strong>
+            <strong>{formatWorldDistance(scaleBar.units)}</strong>
           </div>
 
           <div className="map-navigation" aria-label={t('地图视图控制', 'Map view controls')}>
@@ -1224,16 +1310,18 @@ function MissionMap({
 function MapLayerPanel({ language, layerOptions, onToggleLayer }) {
   const t = makeTranslator(language)
   const layers = [
+    { key: 'basemap', label: t('任务区域底图', 'Terrain Basemap'), title: activeBasemap?.attribution },
     { key: 'grid', label: t('坐标网格', 'Coordinate Grid') },
     { key: 'routes', label: t('历史航迹', 'Recorded Tracks') },
     { key: 'labels', label: t('无人机标签', 'UAV Labels') },
+    { key: 'redTargets', label: t('红方目标', 'Red Force Targets') },
   ]
 
   return (
     <div className="map-popover layer-popover">
       <div className="map-popover-title">{t('图层', 'Layers')}</div>
       {layers.map((layer) => (
-        <label key={layer.key} className="map-check-row">
+        <label key={layer.key} className="map-check-row" title={layer.title}>
           <input
             type="checkbox"
             checked={layerOptions[layer.key]}
@@ -1523,10 +1611,13 @@ function DialogueLog({ timeline, language }) {
   )
 }
 
-function LogsWorkspace({ timeline, language }) {
+export function LogsWorkspace({ timeline, language }) {
   const t = makeTranslator(language)
   const [serverLogs, setServerLogs] = useState([])
   const [loading, setLoading] = useState(false)
+  // 日志定位工具：级别过滤 + 关键词搜索（指挥通信只保留指挥官视角，技术细节靠这里检索）。
+  const [levelFilter, setLevelFilter] = useState('all')
+  const [search, setSearch] = useState('')
 
   const refreshLogs = () => {
     setLoading(true)
@@ -1543,9 +1634,10 @@ function LogsWorkspace({ timeline, language }) {
 
   const filteredServerLogs = serverLogs.filter((entry) => !isRobotSelectionLog(entry))
   const logRows = filteredServerLogs.length
-    ? filteredServerLogs.slice(-14).map((entry) => {
+    ? filteredServerLogs.slice(-2000).map((entry) => {
       const presentation = logPresentation(entry.level)
       return {
+        timestamp: new Date(entry.ts || entry.time).getTime() || 0,
         time: formatLogTime(entry.ts || entry.time),
         tag: presentation.tag,
         tone: presentation.tone,
@@ -1555,28 +1647,59 @@ function LogsWorkspace({ timeline, language }) {
     : timeline
   const liveRows = (timeline === FALLBACK_LOGS_EN || timeline === FALLBACK_LOGS_ZH) ? [] : timeline
   const mergedRows = filteredServerLogs.length ? [...logRows, ...liveRows] : logRows
-  const displayRows = mergedRows.filter((item, index, rows) => (
-    rows.findIndex((row) => `${row.time}|${row.tag}|${row.text}` === `${item.time}|${item.tag}|${item.text}`) === index
-  )).slice(-14)
+  const seen = new Set()
+  const displayRows = [...mergedRows].sort((a, b) => (a.timestamp || 0) - (b.timestamp || 0)).filter((item) => {
+    const key = [item.time, item.tag, item.text].join('|')
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  }).slice(-2000)
+  const needle = search.trim().toLowerCase()
+  const filteredRows = displayRows.filter((item) => {
+    if (levelFilter === 'notice' && item.tone !== 'notice') return false
+    if (levelFilter === 'alert' && item.tone !== 'alert') return false
+    if (levelFilter === 'info' && (item.tone === 'notice' || item.tone === 'alert')) return false
+    if (needle && !`${item.text}`.toLowerCase().includes(needle) && !`${item.tag}`.toLowerCase().includes(needle)) return false
+    return true
+  })
+  const revision = [filteredRows.length, filteredRows.at(-1)?.time, filteredRows.at(-1)?.text].join('|')
+  const levelOptions = [
+    ['all', '全部', 'All'],
+    ['info', '正常', 'Normal'],
+    ['notice', '告警', 'Warnings'],
+    ['alert', '错误', 'Errors'],
+  ]
 
   return (
-    <div className="workspace-body">
+    <div className="workspace-body logs-workspace">
       <div className="ops-summary">
         <div>
           <strong>{t('对话与执行日志', 'Dialogue & Execution Log')}</strong>
-          <span>{filteredServerLogs.length ? t(`后端缓存：${filteredServerLogs.length} 条`, `Backend buffer: ${filteredServerLogs.length} entries`) : t('实时链路记录', 'Live link records')}</span>
+          <span>{t(`已显示 ${filteredRows.length}/${displayRows.length} 条 · 最多保留 2000 条 · 上滚查看历史`, `${filteredRows.length}/${displayRows.length} entries · Up to 2000 · Scroll up for history`)}</span>
         </div>
         <button onClick={refreshLogs} disabled={loading}>{loading ? t('同步中', 'Syncing') : t('同步日志', 'Sync Logs')}</button>
       </div>
-      <div className="dialogue-list embedded">
-        {displayRows.map((item, index) => (
+      <div className="log-toolbar" role="group" aria-label={t('日志过滤', 'Log filters')}>
+        {levelOptions.map(([value, zhLabel, enLabel]) => (
+          <button key={value} type="button"
+            className={levelFilter === value ? 'active' : ''}
+            onClick={() => setLevelFilter(value)}>
+            {t(zhLabel, enLabel)}
+          </button>
+        ))}
+        <input type="search" value={search} onChange={(event) => setSearch(event.target.value)}
+          placeholder={t('搜索日志内容…', 'Search log text…')}
+          aria-label={t('搜索日志内容', 'Search log text')} />
+      </div>
+      <ScrollFeed className="dialogue-list embedded" language={language} revision={revision}>
+        {filteredRows.map((item, index) => (
           <div className={`dialogue-row ${item.tone}`} key={`${item.time}-${index}`}>
             <span className="log-time">[{item.time}]</span>
             <span className="log-tag">[{logTagText(item.tag, language)}]</span>
             <span className="log-text">{item.text}</span>
           </div>
         ))}
-      </div>
+      </ScrollFeed>
     </div>
   )
 }
@@ -1589,7 +1712,7 @@ function formatTrajectoryDuration(seconds, language) {
   return textFor(language, `${minutes} 分 ${remainder} 秒`, `${minutes}m ${remainder}s`)
 }
 
-function TrajectoryWorkspace({
+export function TrajectoryWorkspace({
   language,
   samples,
   recording,
@@ -1691,32 +1814,39 @@ function TrajectoryWorkspace({
   )
 }
 
-function AgentDialogueWorkspace({ language, uavs, selectedAgentId, messages, commLinks, commanderProgress, onSelectAgent }) {
+export function AgentDialogueWorkspace({ connected, language, uavs, selectedAgentId, messages, commLinks, commanderProgress, commanderStream, onSelectAgent, onPlanConfirm, planConfirmation }) {
   const t = makeTranslator(language)
   const agents = [
-    { robotId: 'COMMANDER', id: agentNodeLabel('COMMANDER', language), color: '#f2ac23' },
+    { robotId: 'COMMANDER', id: t('AI智能参谋', 'AI Staff Assistant'), color: '#f2ac23' },
     ...uavs,
   ]
   const agentIds = agents.map((agent) => agent.robotId)
   const activeAgentId = agentIds.includes(selectedAgentId) ? selectedAgentId : 'COMMANDER'
   const isCommander = activeAgentId === 'COMMANDER'
-  const rows = isCommander ? messages : messages.filter((message) => (
-    message.robot_id === activeAgentId
-    || message.sender === activeAgentId
-    || message.receiver === activeAgentId
-  ))
-  const activeLinks = commLinks.filter((link) => link.status === 'active')
-  const progressAgents = commanderProgress?.agents || []
-  const progressMetrics = commanderProgress?.metrics || []
+  const rows = isCommander
+    // AI 参谋线程只保留 任务下达者 ↔ AI智能参谋 的对话；UAV 发给参谋的航路 ACK
+    // 等链路报文在各自单机视图查看。
+    ? messages.filter((message) => {
+      const nodes = [message.sender, message.receiver]
+      return nodes.includes('COMMANDER') && nodes.includes('Operator')
+    })
+    : messages.filter((message) => {
+      // 机号存在 UAV_1 / UAV-1 两种写法，归一化后比较。
+      const target = String(activeAgentId).replace('-', '_')
+      const sender = String(message.sender || '').replace('-', '_')
+      const receiver = String(message.receiver || '').replace('-', '_')
+      const robot = String(message.robot_id || '').replace('-', '_')
+      return robot === target || sender === target || receiver === target
+    })
 
   return (
     <div className="workspace-body agent-dialogue-workspace">
       <div className="ops-summary agent-dialogue-summary">
         <div>
-          <strong>{isCommander ? t('AI智能参谋', 'AI Staff Assistant') : t('独立运动智能体', 'Independent Motion Agent')}</strong>
-          <span>{agentNodeLabel(activeAgentId, language)} · {isCommander ? t('仅初始化任务与分配目标，无飞行控制权', 'Task initialization and assignment only; no flight authority') : t('独立上下文、自主决策与本机技能控制', 'Isolated context, autonomous decisions, and own-body skill control')}</span>
+          <strong>{isCommander ? t('AI智能参谋', 'AI Staff Assistant') : t('飞行智能体', 'Flight Agent')}</strong>
+          <span>{!isCommander && <>{communicationNodeLabel(activeAgentId, language)} · </>}{isCommander ? t('仅初始化任务与分配目标，无飞行控制权', 'Task initialization and assignment only; no flight authority') : t('独立上下文、自主决策与本机技能控制', 'Isolated context, autonomous decisions, and own-body skill control')}</span>
         </div>
-        <span className="agent-state-indicator"><i />{t('通信在线', 'Comms online')}</span>
+        <span className={'agent-state-indicator' + (connected ? '' : ' offline')}><i />{connected ? t('控制台已连接', 'Console connected') : t('控制台未连接', 'Console disconnected')}</span>
       </div>
 
       <div className="agent-selector" aria-label={t('选择对话节点', 'Select dialogue node')}>
@@ -1731,137 +1861,22 @@ function AgentDialogueWorkspace({ language, uavs, selectedAgentId, messages, com
           </button>
         ))}
       </div>
-      {isCommander && commanderProgress?.mission_id && (
-        <section className="commander-briefing" aria-label={t('\u4efb\u52a1\u8fdb\u5ea6\u7b80\u62a5', 'Mission Progress Briefing')}>
-          <div className="commander-briefing-head">
-            <div>
-              <span>{t('\u5f53\u524d\u5168\u5c40\u4efb\u52a1', 'Current Global Mission')}</span>
-              <strong>{commanderProgress.description || t('\u4efb\u52a1\u51c6\u5907\u4e2d', 'Mission preparing')}</strong>
-            </div>
-            <span className={`mission-phase ${commanderProgress.status || 'idle'}`}>
-              {({
-                initializing: t('\u573a\u666f\u521d\u59cb\u5316', 'Scene reset'),
-                assigned: t('\u4efb\u52a1\u5df2\u5206\u914d', 'Assigned'),
-                planning: t('\u667a\u80fd\u4f53\u51b3\u7b56', 'Agent decisions'),
-                executing: t('\u6267\u884c\u4e2d', 'Executing'),
-                consensus_pending: t('等待终止投票', 'Collecting end votes'),
-                awaiting_consensus: t('等待全体共识', 'Awaiting consensus'),
-                complete: t('\u5df2\u5b8c\u6210', 'Complete'),
-                partial: t('\u90e8\u5206\u5b8c\u6210', 'Partial'),
-                cancelled: t('已终止', 'Stopped'),
-                timeout: t('步数超时', 'Step timeout'),
-              })[commanderProgress.status] || t('\u5f85\u547d', 'Standby')}
-            </span>
-          </div>
+      <PeerLinkPanel links={commLinks} language={language} />
 
-          <div className="commander-kpis">
-            <div><span>{t('\u4e16\u754c\u6b65', 'World step')}</span><strong>{commanderProgress.world_step || 0}{commanderProgress.max_world_steps ? ` / ${commanderProgress.max_world_steps}` : ''}</strong></div>
-            <div><span>{t('\u673a\u7fa4\u89c4\u6a21', 'Fleet')}</span><strong>{commanderProgress.total_agents || progressAgents.length}</strong></div>
-            <div><span>{t('\u79fb\u52a8\u9884\u7b97', 'Move budget')}</span><strong>{Number(commanderProgress.movement_budget_m || 0).toFixed(1)} m</strong></div>
-            <div><span>{t('\u901a\u4fe1\u94fe\u8def', 'Comms')}</span><strong>{commanderProgress.active_links || 0}</strong></div>
-          </div>
-
-          <div className="commander-progress-grid">
-            <div className="commander-distribution">
-              <span className="commander-section-label">{t('\u65e0\u4eba\u673a\u5206\u5e03', 'UAV Distribution')}</span>
-              {progressAgents.map((agent) => (
-                <div className="commander-uav-row" key={agent.robot_id}>
-                  <strong>{String(agent.robot_id).replace('_', '-')}</strong>
-                  <span>[{formatVec(agent.position)}]</span>
-                  <span>{({
-                    initializing: t('\u521d\u59cb\u5316', 'Initializing'),
-                    deciding: t('\u51b3\u7b56\u4e2d', 'Deciding'),
-                    executing: t('\u6267\u884c\u4e2d', 'Executing'),
-                    assessing: t('评估终止条件', 'Assessing end conditions'),
-                    continuing: t('继续任务', 'Continuing'),
-                    ready: t('同意结束', 'Ready to end'),
-                    reporting: t('\u62a5\u544a\u4e2d', 'Reporting'),
-                    complete: t('\u5df2\u5b8c\u6210', 'Complete'),
-                    failed: t('\u5931\u8d25', 'Failed'),
-                    cancelled: t('已终止', 'Stopped'),
-                    timeout: t('步数超时', 'Step timeout'),
-                  })[agent.status] || agent.status || t('\u5f85\u547d', 'Idle')}</span>
-                  <span>{Number(agent.moved_distance_m || 0).toFixed(1)} m</span>
-                </div>
-              ))}
-            </div>
-            <div className="commander-metrics">
-              <span className="commander-section-label">{t('\u4efb\u52a1\u6307\u6807', 'Mission Metrics')}</span>
-              {progressMetrics.map((metric) => {
-                const current = Number(metric.current || 0)
-                const target = Number(metric.target)
-                const hasTarget = metric.target !== null
-                  && metric.target !== undefined
-                  && metric.target !== ''
-                  && Number.isFinite(target)
-                const lowerIsBetter = metric.measurement === 'capture_distance_m'
-                const ratio = hasTarget && target > 0
-                  ? Math.min(100, Math.max(0, lowerIsBetter
-                    ? (current > 0 ? target / current * 100 : 0)
-                    : current / target * 100))
-                  : 0
-                return (
-                  <div className="commander-metric-row" key={metric.key}>
-                    <div>
-                      <span>{metric.label}</span>
-                      <strong>{current.toFixed(1)}{metric.unit || ''}{hasTarget ? ` / ${target}${metric.unit || ''}` : ''}</strong>
-                    </div>
-                    {hasTarget && <i><b style={{ width: `${ratio}%` }} /></i>}
-                  </div>
-                )
-              })}
-            </div>
-          </div>
-
-          <div className="commander-report">
-            <span>{t('AI智能参谋报告', 'AI Staff Report')}</span>
-            <p>{commanderProgress.latest_report || commanderProgress.strategy}</p>
-          </div>
-        </section>
-      )}
-
-      <div className="comm-network-strip">
-        <div>
-          <span>{t('UAV 通信网络', 'UAV Communication Network')}</span>
-          <strong>{activeLinks.length} {t('条链路在线', 'active links')}</strong>
-        </div>
-        <div className="comm-link-list">
-          {activeLinks.map((link) => (
-            <span className="comm-link" key={link.id}>
-              {String(link.source).replace('_', '-')} ↔ {String(link.target).replace('_', '-')}
-            </span>
-          ))}
-          {!activeLinks.length && <span className="comm-link idle">{t('等待 AI智能参谋发布任务', 'Awaiting AI Staff Assistant dispatch')}</span>}
-        </div>
-      </div>
-
-      <div className="agent-message-list">
-        {rows.map((message) => {
-          const fromOperator = message.sender === 'Operator'
-          const fromCommander = message.sender === 'COMMANDER'
-          const tone = fromOperator ? 'operator' : fromCommander ? 'commander' : 'uav'
-          const time = formatLogTime(message.ts)
-          return (
-            <div className={`agent-message ${tone}`} key={message.id}>
-              <div className="agent-message-meta">
-                <strong>{agentNodeLabel(message.sender, language)}</strong>
-                <span>→</span>
-                <strong>{agentNodeLabel(message.receiver, language)}</strong>
-                <time>{time}</time>
-              </div>
-              <p>{message.content}</p>
-            </div>
-          )
-        })}
+      <ScrollFeed className="agent-message-list" revision={rows.length + (commanderStream?.text?.length || 0)} language={language}>
+        {rows.length > 0 && <CommunicationFeed key={activeAgentId} messages={rows}
+          language={language} selectedAgentId={activeAgentId} formatTime={formatLogTime}
+          commanderStream={isCommander ? commanderStream : null} onPlanConfirm={onPlanConfirm}
+          planConfirmation={planConfirmation} />}
         {!rows.length && (
           <div className="agent-dialogue-empty">
-            <strong>{agentNodeLabel(activeAgentId, language)}</strong>
+            <strong>{communicationNodeLabel(activeAgentId, language)}</strong>
             <span>{isCommander
               ? t('输入全局任务后，AI智能参谋将为全部激活 UAV 分配子任务。', 'Enter a global mission; the AI Staff Assistant will assign every active UAV.')
               : t('等待 AI智能参谋发布子任务和其他 UAV 的协同消息。', 'Awaiting an AI Staff Assistant assignment and peer coordination messages.')}</span>
           </div>
         )}
-      </div>
+      </ScrollFeed>
     </div>
   )
 }
@@ -1881,6 +1896,7 @@ function RightWorkspace({
   systemStatus,
   aiThinking,
   aiThoughts,
+  onPlanConfirm,
   aiStream,
   lastAiPlan,
   lastAiReport,
@@ -1888,6 +1904,8 @@ function RightWorkspace({
   trajectoryProps,
   commanderProgress,
   agentMessages,
+  commanderStream,
+  planConfirmation,
   commLinks,
   uavs,
   selectedAgentId,
@@ -1906,11 +1924,11 @@ function RightWorkspace({
   // in SEAD mode its content is dead, so the tab disappears instead of duplicating Skill.
   const seadWorkspace = String(systemStatus?.sim_adapter || '') === 'afsim'
   const tabs = [
-    { key: 'log', label: t('日志', 'Log') },
-    { key: 'agents', label: t('指挥通信', 'Command') },
     { key: 'fleet', label: t('态势', 'Situation') },
+    { key: 'agents', label: t('指挥通信', 'Command') },
+    { key: 'log', label: t('日志', 'Log') },
     { key: 'tracks', label: t('轨迹', 'Tracks') },
-    { key: 'skill', label: t('Skill', 'Skill') },
+    { key: 'skill', label: t('技能', 'Skill') },
     { key: 'sensors', label: t('载荷', 'Payloads') },
     { key: 'reasoning', label: t('推理', 'Reasoning') },
     { key: 'memory', label: t('记忆', 'Memory') },
@@ -1936,7 +1954,7 @@ function RightWorkspace({
           </button>
         ))}
         {skillPanelOpen && activeView === 'skill' && (
-          <button className="workspace-close" onClick={onCloseSkill} aria-label={t('关闭 Skill 可视化', 'Close Skill visualizer')}>×</button>
+          <button className="workspace-close" onClick={onCloseSkill} aria-label={t('关闭技能可视化', 'Close Skill visualizer')}>×</button>
         )}
       </div>
 
@@ -1944,20 +1962,20 @@ function RightWorkspace({
         seadWorkspace ? (
           <div className="right-skill-panel">
             <div className="right-skill-title">
-              <span>{t('飞行智能体', 'Flight agents')} · {t('技能与上下文', 'Skills & context')}</span>
-              <span>{t('8 机切换 · 本机技能 · 本次任务 · 上下文', 'Fleet switch · own skills · mission · context')}</span>
+              <span>{t('飞行智能体', 'Flight agents')} · {t('技能与任务', 'Skills & tasks')}</span>
+              <span>{t('8 机切换 · 本机技能 · 本次任务 · 通用技能', 'Fleet switch · own skills · mission · shared skills')}</span>
             </div>
-            <div className="right-skill-body">
+            <div className="right-skill-body skill-read-panel">
               <SeadAgentPanel language={language} initialRobotId={selectedUav?.id} />
             </div>
           </div>
         ) : (
         <div className="right-skill-panel">
           <div className="right-skill-title">
-            <span>{selectedUav?.id || 'UAV'} · {t('Skill 可视化', 'Skill Visualizer')}</span>
+            <span>{selectedUav?.id || 'UAV'} · {t('技能可视化', 'Skill Visualizer')}</span>
             <span>{t('基础 / 高级技能', 'Basic / Advanced Skills')}</span>
           </div>
-          <div className="right-skill-body">
+          <div className="right-skill-body skill-read-panel">
             <SkillPanel {...skillPanelProps} />
           </div>
         </div>
@@ -1969,14 +1987,19 @@ function RightWorkspace({
           selectedAgentId={selectedAgentId}
           messages={agentMessages}
           commLinks={commLinks}
+          connected={connected}
           commanderProgress={commanderProgress}
+          commanderStream={commanderStream}
           onSelectAgent={onSelectAgent}
+          onPlanConfirm={onPlanConfirm}
+          planConfirmation={planConfirmation}
         />
       ) : activeView === 'fleet' ? (
         <FleetWorkspace
           language={language}
           worldState={worldState}
           systemStatus={systemStatus}
+          commanderProgress={commanderProgress}
         />
       ) : activeView === 'tracks' ? (
         <TrajectoryWorkspace {...trajectoryProps} />
@@ -2029,36 +2052,81 @@ function formatVec(position) {
   return list.map((value) => Number(value || 0).toFixed(1)).join(', ')
 }
 
-function FleetWorkspace({ language, worldState, systemStatus }) {
+export function FleetWorkspace({ language, worldState, systemStatus, commanderProgress }) {
   const t = makeTranslator(language)
+  const zh = language === 'zh'
   const [adapterStatus, setAdapterStatus] = useState(null)
   const [sensorStatus, setSensorStatus] = useState(null)
-  const [landmarks, setLandmarks] = useState([])
+  const [executionRecords, setExecutionRecords] = useState({})
   const robots = Object.entries(worldState?.robots || {})
   const targets = worldState?.targets || []
+  const isAfsim = String(systemStatus?.sim_adapter || '') === 'afsim'
+  const executionLabels = {
+    running: ['执行中', 'Executing'],
+    done: ['已完成', 'Completed'],
+    failed: ['执行失败', 'Failed'],
+    rtb: ['返航中', 'Returning'],
+  }
+  const missionActive = Boolean(commanderProgress?.mission_id)
+    && !['idle', 'complete', 'partial', 'cancelled', 'timeout'].includes(String(commanderProgress.status))
+  const fleetStatus = (id, data) => {
+    if (!isAfsim || data.alive !== false) return statusText(data.status, language)
+    const targetDestroyed = targets.some((target) => target.status === 'destroyed'
+      && (target.destroyed_by || '').replace('-', '_') === id.replace('-', '_'))
+    if (data.role === 'arm' && targetDestroyed && data.platform_present === false) {
+      return t('已消耗（撞击）', 'Expended (impact)')
+    }
+    return t('已损失', 'Lost')
+  }
 
   const refresh = () => {
     fetch(`${API_BASE}/api/adapter/status`).then((r) => r.json()).then(setAdapterStatus).catch(() => {})
     fetch(`${API_BASE}/api/sensor/status`).then((r) => r.json()).then(setSensorStatus).catch(() => {})
-    fetch(`${API_BASE}/api/map/landmarks`).then((r) => r.json()).then((data) => setLandmarks(data.landmarks || [])).catch(() => {})
   }
 
   useEffect(() => {
     refresh()
   }, [])
 
+  // 各机执行记录（原任务概览面板的同款 1s 轮询），合并进编队节点展示。
+  useEffect(() => {
+    let stopped = false
+    let timer
+    let controller
+    const poll = async () => {
+      controller = new AbortController()
+      const timeout = setTimeout(() => controller.abort(), 8000)
+      try {
+        const response = await fetch('/api/agents/context', { signal: controller.signal })
+        if (!response.ok) throw new Error('Execution records unavailable')
+        const data = await response.json()
+        if (!data?.agents || typeof data.agents !== 'object' || Array.isArray(data.agents)) {
+          throw new Error('Invalid execution records')
+        }
+        if (!stopped) setExecutionRecords(data.agents)
+      } catch {
+        /* 保留上次记录 */
+      } finally {
+        clearTimeout(timeout)
+        if (!stopped) timer = setTimeout(poll, 1000)
+      }
+    }
+    poll()
+    return () => { stopped = true; clearTimeout(timer); controller?.abort() }
+  }, [])
+
   return (
-    <div className="workspace-body">
+    <div className="workspace-body fleet-workspace">
       <div className="ops-summary">
         <div>
           <strong>{t('协同态势', 'Collaborative Situation')}</strong>
-          <span>{systemStatus.initialized ? t('世界模型在线', 'World model online') : t('等待初始化', 'Waiting for initialization')} · {robots.length} {t('节点', 'nodes')}</span>
+          <span>{systemStatus.initialized ? t('飞机在线', 'Aircraft online') : t('等待初始化', 'Waiting for initialization')} · {robots.length} {t('节点', 'nodes')}</span>
         </div>
         <button onClick={refresh}>{t('刷新', 'Refresh')}</button>
       </div>
 
       <div className="status-grid">
-        <div className="status-card"><span>{t('执行', 'Execution')}</span><strong>{systemStatus.is_executing ? t('忙碌', 'Busy') : t('待命', 'Standby')}</strong><small>{systemStatus.mode === 'ai' ? t('自主', 'Autonomous') : t('手动', 'Manual')}</small></div>
+        <div className="status-card"><span>{t('执行', 'Execution')}</span><strong>{(missionActive || systemStatus.is_executing) ? t('执行中', 'Executing') : t('待命', 'Standby')}</strong><small>{(systemStatus.mode === 'ai' ? t('自主', 'Autonomous') : t('手动', 'Manual')) + (missionActive && commanderProgress?.status ? ` · ${commanderProgress.status}` : '')}</small></div>
         <div className="status-card"><span>{t('适配器', 'Adapter')}</span><strong>{adapterStatus?.adapter || adapterStatus?.name || '--'}</strong><small>{adapterStatus?.connected ? t('已连接', 'Connected') : t('待命', 'Standby')}</small></div>
         <div className="status-card"><span>{t('感知桥接', 'Perception Bridge')}</span><strong>{sensorStatus?.ok === false || sensorStatus?.running === false ? t('待命', 'Standby') : t('在线', 'Online')}</strong><small>{sensorStatus?.mode || sensorStatus?.source || t('载荷总线', 'Payload Bus')}</small></div>
       </div>
@@ -2066,34 +2134,54 @@ function FleetWorkspace({ language, worldState, systemStatus }) {
       <div className="split-list">
         <div>
           <div className="mini-section-title">{t('编队节点', 'Fleet Nodes')}</div>
+          <p className="empty-copy">{isAfsim
+            ? t('位置：[北向偏移、东向偏移、负高度]，单位 km。前两项相对于场景原点；第三项为仿真高度取负，不代表距地高度。', 'Position: [north offset, east offset, negative altitude] in km. Horizontal offsets use the scene origin; altitude is not terrain clearance.')
+            : t('位置：[北、东、下]，单位 m；负的下向坐标表示向上。', 'Position: [north, east, down] in m; negative down points upward.')}</p>
           <div className="scroll-box">
-            {robots.map(([id, data]) => (
-              <div className="trace-row" key={id}>
-                <strong>{id}</strong>
-                <span>{statusText(data.status, language)} · {t('电量', 'Battery')} {Math.round(data.battery || 0)}% · [{formatVec(data.position)}]</span>
+            {robots.map(([id, data]) => {
+              const normalizeId = String(id).replace('-', '_')
+              const execution = executionRecords[normalizeId]?.execution || {}
+              const lost = isAfsim && data.alive === false
+              const executionStatus = !lost && executionLabels[execution.status] ? execution.status : ''
+              const statusLabel = lost ? fleetStatus(id, data)
+                : executionStatus ? executionLabels[executionStatus][zh ? 0 : 1]
+                  : fleetStatus(id, data)
+              const detail = `${t('电量', 'Battery')} ${Math.round(data.battery || 0)}% · ${t('位置', 'Position')} [${formatVec(data.position)}] ${isAfsim ? 'km' : 'm'}`
+              return <div className={`trace-row fleet-node-row ${lost ? 'fleet-node-terminal' : ''}`} key={id} title={`${id} · ${statusLabel} · ${detail}`}>
+                <div className="fleet-node-main">
+                  <strong>{id}</strong>
+                  {execution.skill && <span className="fleet-node-skill">{zh ? skillNameZh(execution.skill) : execution.skill}</span>}
+                  <span className={'fleet-node-status' + (lost ? ' lost' : executionStatus ? ' execution-record-status ' + executionStatus : '')}>{statusLabel}</span>
+                </div>
+                <div className="fleet-node-sub">{detail}</div>
               </div>
-            ))}
+            })}
             {!robots.length && <p className="empty-copy">{t('暂无节点。', 'No nodes yet.')}</p>}
           </div>
         </div>
         <div>
-          <div className="mini-section-title">{t('地图语义', 'Map Semantics')}</div>
+          <div className="mini-section-title">{t('实时观测目标', 'Live Observed Targets')}</div>
+          {isAfsim && <p className="empty-copy">{t('仅显示真实 ISR 几何航迹标记；未发现的预置节点不会提前展示。', 'Only genuine ISR geometric-track marks are shown; undetected preconfigured nodes stay hidden.')}</p>}
           <div className="scroll-box semantic-list">
-            {targets.map((target) => (
-              <div className="semantic-row target" key={target.target_id || target.label}>
+            {targets.filter((target) => !isAfsim || target.observed !== false).map((target) => {
+              const engagementList = Array.isArray(worldState?.engagements) ? worldState.engagements : []
+              const strikePhase = engagementList
+                .find((entry) => entry?.target === target.target_id
+                  && (entry.phase === 'striking' || entry.phase === 'impacting' || entry.phase === 'weapon_inflight'))?.phase
+              return <div className="semantic-row target" key={target.target_id || target.label}>
                 <strong>{target.label || t('目标', 'Target')}</strong>
-                <span className="semantic-coord">{Math.round((target.confidence || 0) * 100)}%</span>
+                <span className={`target-state ${target.status === 'destroyed' ? 'destroyed' : strikePhase ? 'striking' : ''}`}>{target.status === 'destroyed'
+                  ? t('已摧毁', 'Destroyed') + (target.destroyed_by ? ` · ${String(target.destroyed_by).replace('_', '-')} ${zh ? '战果' : 'kill'}` : '')
+                  : strikePhase === 'impacting' ? t('撞击在飞', 'Impact in flight')
+                    : strikePhase === 'weapon_inflight' ? t('弹药在飞·待评估', 'Weapon in flight — assessing')
+                    : strikePhase ? t('打击中·待评估', 'Engaged — assessing')
+                      : t('存活', 'Active')}</span>
                 <span className="semantic-desc">[{formatVec(target.position)}]</span>
               </div>
-            ))}
-            {landmarks.slice(0, 20).map((landmark) => (
-              <div className="semantic-row" key={landmark.name}>
-                <strong>{landmark.name}</strong>
-                <span className="semantic-coord">N {Number(landmark.n || 0).toFixed(0)} · E {Number(landmark.e || 0).toFixed(0)}</span>
-                <span className="semantic-desc">{landmark.desc}</span>
-              </div>
-            ))}
-            {!targets.length && !landmarks.length && <p className="empty-copy">{t('暂无目标或地标。', 'No targets or landmarks yet.')}</p>}
+            })}
+            {!targets.length && <p className="empty-copy">{isAfsim
+              ? t('等待真实 ISR 航迹；无需先下达全局任务。', 'Waiting for genuine ISR tracks; no global task input is required first.')
+              : t('暂无实时观测目标。', 'No live observed targets yet.')}</p>}
           </div>
         </div>
       </div>
@@ -2460,10 +2548,10 @@ function ModelWorkspace({ language }) {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [providerDraft, setProviderDraft] = useState({
-    name: 'field_reasoner',
+    name: '',
     base_url: 'http://127.0.0.1:11434/v1',
-    default_model: 'qwen2.5:7b',
-    api_key: 'none',
+    default_model: '',
+    api_key: '',
     timeout: 60,
   })
 
@@ -2557,7 +2645,7 @@ function ModelWorkspace({ language }) {
             <div className="module-row" key={moduleName}>
               <strong>{moduleName}</strong>
               <span>{moduleConfig.resolved_provider} · {moduleConfig.resolved_model}</span>
-              <button onClick={() => setModule(moduleName, active || null, null)}>{t('使用全局', 'Use Global')}</button>
+              <button onClick={() => setModule(moduleName, null, null)}>{t('使用全局', 'Use Global')}</button>
               <button onClick={() => setModule(moduleName, active, providers[active]?.default_model || null)} disabled={!active}>{t('绑定当前', 'Bind Current')}</button>
             </div>
           ))}
@@ -2723,15 +2811,19 @@ function DeviceWorkspace({ language, connected }) {
 
 const SEAD_QUICK_ORDERS = ['清场', '暂停', '汇报战况', '返航']
 
-function TaskComposer({ language, disabled, taskActive, onSubmit, onStop, taskArea, onClearTaskArea, targetAgentId, quickCommands }) {
+function TaskComposer({ language, disabled, taskActive, onSubmit, onStop, taskArea, onClearTaskArea, targetAgentId, quickCommands, staffBusy }) {
   const t = makeTranslator(language)
   const [value, setValue] = useState('')
-  const [mode, setMode] = useState('auto')
+  // 发送目标跟随顶部 agent 芯片选择：AI智能参谋=全局命令流，UAV-x=本机指令流。
+  const isCommanderTarget = (targetAgentId || 'COMMANDER') === 'COMMANDER'
+  const targetLabel = isCommanderTarget
+    ? t('AI智能参谋', 'AI Staff Assistant')
+    : communicationNodeLabel(targetAgentId, language)
 
   const submit = () => {
     const text = value.trim()
     if (!text || disabled) return
-    onSubmit(text, mode)
+    onSubmit(text, targetAgentId || 'COMMANDER')
     setValue('')
   }
 
@@ -2739,11 +2831,13 @@ function TaskComposer({ language, disabled, taskActive, onSubmit, onStop, taskAr
     <section className="task-composer">
       <div className="composer-head">
         <div className="composer-title">
-          <h2>{t('全局任务输入', 'Global Mission Input')}</h2>
-          <span className="agent-target-chip">{t('发送至', 'To')} <strong>{agentNodeLabel(targetAgentId || 'COMMANDER', language)}</strong></span>
+          <h2>{isCommanderTarget
+            ? t('指挥官指令输入', 'Commander Order Input')
+            : t('单机指令输入', 'Per-Aircraft Order Input')}</h2>
+          <span className="agent-target-chip">{t('发送至', 'To')} <strong>{targetLabel}</strong></span>
         </div>
         <div className="composer-actions">
-          {taskArea && mode !== 'chat' && (
+          {taskArea && isCommanderTarget && (
             <div className="task-area-chip" title={taskAreaPrompt(taskArea, language)}>
               <span>{taskAreaSummary(taskArea, language)}</span>
               <button type="button" onClick={onClearTaskArea} aria-label={t('清除任务区域', 'Clear task area')}>×</button>
@@ -2760,13 +2854,14 @@ function TaskComposer({ language, disabled, taskActive, onSubmit, onStop, taskAr
               {t('停止任务', 'Stop Mission')}
             </button>
           )}
-          <div className="composer-mode">
-            <button className={mode === 'auto' ? 'active' : ''} onClick={() => setMode('auto')}>{t('智能', 'Auto')}</button>
-            <button className={mode === 'mission' ? 'active' : ''} onClick={() => setMode('mission')}>{t('执行', 'Execute')}</button>
-            <button className={mode === 'chat' ? 'active' : ''} onClick={() => setMode('chat')}>{t('对话', 'Chat')}</button>
-          </div>
         </div>
       </div>
+      {staffBusy && (
+        <div className="staff-busy-strip" role="status">
+          <span className="cursor-blink" aria-hidden="true">▊</span>
+          {t('AI参谋拟制中…（可继续下达快捷指令或追问）', 'AI Staff drafting… (quick orders and questions still accepted)')}
+        </div>
+      )}
       <div className="task-row">
         <textarea
           value={value}
@@ -2778,11 +2873,9 @@ function TaskComposer({ language, disabled, taskActive, onSubmit, onStop, taskAr
             submit()
           }}
           enterKeyHint="send"
-          placeholder={mode === 'chat'
-            ? t('与 AI智能参谋对话...', 'Message the AI Staff Assistant...')
-            : mode === 'mission'
-              ? t('输入需要立即分发给全部 UAV 的任务...', 'Enter a mission for all active UAVs...')
-              : t('输入全局任务或向 AI智能参谋提问...', 'Enter a global mission or ask the AI Staff Assistant...')}
+          placeholder={isCommanderTarget
+            ? t('输入指挥官指令或向 AI智能参谋提问...', 'Enter a commander order or ask the AI Staff Assistant...')
+            : t(`向 ${targetLabel} 下达本机指令或询问...`, `Command ${targetLabel} or ask...`)}
           disabled={disabled}
         />
         <button onClick={submit} disabled={disabled || !value.trim()}>
@@ -2831,8 +2924,10 @@ export default function App() {
     cockpitInitialView,
     chatHistory,
     agentMessages,
+    commanderStream,
     commLinks,
     commanderProgress,
+    planConfirmation,
 
     sendChat,
     stopExecution,
@@ -2862,12 +2957,13 @@ export default function App() {
   const [selectedUavId, setSelectedUavId] = useState(null)
   const [showPayloadMenu, setShowPayloadMenu] = useState(false)
   const [skillPanelOpen, setSkillPanelOpen] = useState(false)
-  const [rightPanelView, setRightPanelView] = useState('log')
+  const [rightPanelView, setRightPanelView] = useState('fleet')
   const [selectedDialogueAgent, setSelectedDialogueAgent] = useState('COMMANDER')
+  const isCommanderAgent = (selectedDialogueAgent || 'COMMANDER') === 'COMMANDER'
   const [desiredUavCount, setDesiredUavCount] = useState(DEFAULT_UAV_COUNT)
   const [fleetSync, setFleetSync] = useState({ status: 'idle', message: '' })
   const [mapTools, setMapTools] = useState({ measure: false, area: false, layers: false, settings: false })
-  const [layerOptions, setLayerOptions] = useState({ grid: true, routes: false, labels: true })
+  const [layerOptions, setLayerOptions] = useState({ basemap: true, grid: true, routes: false, labels: true, redTargets: true })
   const [measurementPoints, setMeasurementPoints] = useState([])
   const [selectedTaskArea, setSelectedTaskArea] = useState(null)
   const [missionPrompt, setMissionPrompt] = useState('')
@@ -2894,6 +2990,10 @@ export default function App() {
   }, [language])
 
   const socket = getSocket()
+  // 人在回路：指挥官在确认操作条上批准/取消待执行的任务分解
+  const handleStaffPlanConfirm = (approved, planId) => {
+    socket?.emit('staff_plan_confirm', { approved: Boolean(approved), plan_id: planId || '' })
+  }
   const sensorOptions = useMemo(() => localizedSensorOptions(language), [language])
   const missionUavCount = useMemo(
     () => inferMissionUavCount(logs, chatHistory, missionPrompt),
@@ -2905,7 +3005,8 @@ export default function App() {
       .length,
     [worldState],
   )
-  const uavs = useMemo(() => buildUavMarkers(worldState, missionUavCount, desiredUavCount), [worldState, missionUavCount, desiredUavCount])
+  const uavHeadingMemory = useRef(new Map())
+  const uavs = useMemo(() => buildUavMarkers(worldState, missionUavCount, desiredUavCount, uavHeadingMemory.current), [worldState, missionUavCount, desiredUavCount])
   const trajectorySeries = useMemo(() => groupTrajectorySamples(trajectorySamples), [trajectorySamples])
   const selectedUav = useMemo(
     () => uavs.find((uav) => uav.id === selectedUavId) || null,
@@ -2992,15 +3093,18 @@ export default function App() {
     }
   }, [selectedUavId, uavs])
 
-  const submitMission = (text, inputMode = 'auto') => {
-    const areaContext = inputMode !== 'chat' ? taskAreaPrompt(selectedTaskArea, language) : ''
+  // 发送目标由顶部 agent 芯片决定：AI智能参谋=全局命令流（携带框选区域上下文），
+  // UAV-x=本机指令流（后端按 AFSIM 单机通路分流：返航/状态/该机 LLM 对话）。
+  const submitMission = (text, targetAgentId = 'COMMANDER') => {
+    const toCommander = (targetAgentId || 'COMMANDER') === 'COMMANDER'
+    const areaContext = toCommander ? taskAreaPrompt(selectedTaskArea, language) : ''
     const preparedText = areaContext ? `${text}
 
 ${areaContext}` : text
 
-    if (inputMode === 'mission') setMissionPrompt(preparedText)
-    if (inputMode !== 'chat' && systemStatus.mode !== 'ai') setMode('ai')
-    const taskArea = inputMode !== 'chat' && selectedTaskArea
+    if (toCommander) setMissionPrompt(preparedText)
+    if (toCommander && systemStatus.mode !== 'ai') setMode('ai')
+    const taskArea = toCommander && selectedTaskArea
       ? {
           north_min: selectedTaskArea.northMin,
           north_max: selectedTaskArea.northMax,
@@ -3008,7 +3112,7 @@ ${areaContext}` : text
           east_max: selectedTaskArea.eastMax,
         }
       : null
-    sendChat(preparedText, inputMode, text, 'COMMANDER', { task_area: taskArea })
+    sendChat(preparedText, 'auto', text, toCommander ? 'COMMANDER' : targetAgentId, { task_area: taskArea })
   }
 
   // SEAD rules of engagement are orders like any other: the buttons send the same words
@@ -3016,37 +3120,7 @@ ${areaContext}` : text
   // back from the operator-visible transcript; a mission starts with the commander's
   // task report or with a new operator order, whichever is later.
   const seadMode = String(systemStatus?.sim_adapter || '') === 'afsim'
-  // Draggable seam between the map and the right workspace. Percentage is the
-  // right column's width inside .mission-main; null = the stylesheet default.
-  const [rightColPct, setRightColPct] = useState(() => {
-    const stored = Number(localStorage.getItem('aw_right_col_pct'))
-    return Number.isFinite(stored) && stored >= 24 && stored <= 62 ? stored : null
-  })
-  const splitterDrag = useRef(null)
-  const onSplitterDown = (event) => {
-    // Measure the whole two-column container: the right column's share is the
-    // distance from the pointer to the container's right padding edge.
-    splitterDrag.current = event.currentTarget.parentElement.getBoundingClientRect()
-    try { event.currentTarget.setPointerCapture(event.pointerId) } catch { /* no active pointer (synthetic events) */ }
-    document.body.classList.add('splitter-dragging')
-  }
-  const onSplitterMove = (event) => {
-    const rect = splitterDrag.current
-    if (!rect) return
-    const inner = rect.width - 32   // 16px container padding on both sides
-    const pct = ((rect.right - 16 - event.clientX) / inner) * 100
-    setRightColPct(Math.min(62, Math.max(24, Math.round(pct * 10) / 10)))
-  }
-  const onSplitterUp = (event) => {
-    if (!splitterDrag.current) return
-    splitterDrag.current = null
-    try { event.currentTarget.releasePointerCapture(event.pointerId) } catch { /* already released */ }
-    document.body.classList.remove('splitter-dragging')
-  }
-  useEffect(() => {
-    if (rightColPct != null) localStorage.setItem('aw_right_col_pct', String(rightColPct))
-    else localStorage.removeItem('aw_right_col_pct')
-  }, [rightColPct])
+  const { rightColPct, splitterProps } = usePanelResize()
   const [seadClearance, setSeadClearance] = useState({ requested: false, granted: false })
   useEffect(() => {
     if (!seadMode) return
@@ -3074,9 +3148,12 @@ ${areaContext}` : text
       ? previous : { granted, requested }))
   }, [seadMode, chatHistory, agentMessages])
 
-  const sendQuickOrder = (label) => {
-    if (label === '返航' && !window.confirm('确认下达返航指令？全体无人机将释放外部航路，恢复场景默认航线。')) return
-    sendChat(label, 'auto', label, 'COMMANDER', { task_area: null })
+  const sendQuickOrder = (label, targetAgentId = 'COMMANDER') => {
+    const perUav = (targetAgentId || 'COMMANDER') !== 'COMMANDER'
+    if (label === '返航' && !window.confirm(perUav
+      ? `确认命令 ${String(targetAgentId).replace('_', '-')} 单机返航？该机将释放外部航路控制。`
+      : '确认下达返航指令？全体无人机将释放外部航路，恢复场景默认航线。')) return
+    sendChat(label, 'auto', label, targetAgentId, { task_area: null })
   }
   const seadQuickCommands = !seadMode ? null : [
     {
@@ -3090,6 +3167,11 @@ ${areaContext}` : text
     { label: '暂停', title: '重型战斗机保持待机、不再发射（等同输入“暂停”）', onSelect: () => sendQuickOrder('暂停') },
     { label: '汇报战况', title: '汇报各节点毁伤与我方状态（等同输入“汇报战况”）', onSelect: () => sendQuickOrder('汇报战况') },
     { label: '返航', title: '中止任务，全体无人机释放外部航路（等同输入“返航”）', onSelect: () => sendQuickOrder('返航') },
+  ]
+  // 单机视图快捷指令：只提供本机返航与本机状态，避免误触全局清场。
+  const uavQuickCommands = !seadMode ? null : [
+    { label: '返航', title: `${String(selectedDialogueAgent).replace('_', '-')} 单机返航：释放该机外部航路控制（等同输入“返航”）`, onSelect: () => sendQuickOrder('返航', selectedDialogueAgent) },
+    { label: '状态', title: `汇报该机当前任务与运动状态（等同输入“状态”）`, onSelect: () => sendQuickOrder('状态', selectedDialogueAgent) },
   ]
 
   const handleSetMode = (nextMode) => {
@@ -3317,10 +3399,12 @@ ${areaContext}` : text
 
       <main
         className="mission-main"
-        style={rightColPct ? { gridTemplateColumns: `minmax(720px, 1fr) 12px minmax(470px, ${rightColPct}%)` } : undefined}
+        style={{ '--left-share': (100 - rightColPct) + 'fr', '--right-share': rightColPct + 'fr' }}
       >
         <MissionMap
           mockTask={worldState?.mock_task}
+          targets={worldState?.targets}
+          engagements={worldState?.engagements}
           uavs={uavs}
           selectedUavId={selectedUavId}
           activeFpv={activeFpv}
@@ -3383,25 +3467,12 @@ ${areaContext}` : text
           sceneImageUrl={sceneImageUrl}
           fpvImage={fpvImage}
           trajectorySeries={trajectorySeries}
-          trajectoryRecording={trajectoryRecording}
-          trajectorySampleCount={trajectorySamples.length}
           tracksWorkspaceOpen={rightPanelView === 'tracks'}
         />
 
-        <div
-          className="panel-splitter"
-          role="separator"
-          aria-orientation="vertical"
-          aria-label="拖动调整右侧面板宽度，双击恢复默认 / Drag to resize the right panel; double-click resets"
-          title="拖动调整宽度 · 双击复位 / Drag to resize · double-click resets"
-          onPointerDown={onSplitterDown}
-          onPointerMove={onSplitterMove}
-          onPointerUp={onSplitterUp}
-          onPointerCancel={onSplitterUp}
-          onDoubleClick={() => setRightColPct(null)}
-        />
+        <div className="panel-splitter" {...splitterProps} />
 
-        <aside className="right-column">
+        <aside className={'right-column' + (rightPanelView === 'agents' ? ' conversation-column' : '')}>
           <RightWorkspace
             activeView={rightPanelView}
             timeline={timeline}
@@ -3416,12 +3487,15 @@ ${areaContext}` : text
             skillCatalog={skillCatalog}
             connected={connected}
             systemStatus={systemStatus}
+            onPlanConfirm={handleStaffPlanConfirm}
             aiThinking={aiThinking}
             aiThoughts={aiThoughts}
             aiStream={aiStream}
             lastAiPlan={lastAiPlan}
             lastAiReport={lastAiReport}
             agentMessages={agentMessages}
+            commanderStream={commanderStream}
+            planConfirmation={planConfirmation}
             commLinks={commLinks}
             commanderProgress={commanderProgress}
             uavs={uavs}
@@ -3491,8 +3565,9 @@ ${areaContext}` : text
             onStop={stopExecution}
             taskArea={selectedTaskArea}
             onClearTaskArea={() => setSelectedTaskArea(null)}
-            targetAgentId="COMMANDER"
-            quickCommands={seadQuickCommands}
+            targetAgentId={selectedDialogueAgent}
+            quickCommands={isCommanderAgent ? seadQuickCommands : uavQuickCommands}
+            staffBusy={commanderStream.active}
           />
         </aside>
       </main>

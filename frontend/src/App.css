@@ -84,7 +84,7 @@
 
 .brand-lockup h1 {
   margin: 0;
-  font-size: clamp(20px, 1.65vw, 26px);
+  font-size: clamp(25px, 2vw, 30px);
   line-height: 1.08;
   letter-spacing: 0;
   font-weight: 800;
@@ -867,6 +867,34 @@ body.splitter-dragging {
   font-weight: 900;
 }
 
+/* 交战连线（黑板交战投影）：机→目标瞄线，相位分样式，颜色按机型角色（--engage-color）。
+   claimed 认领待打（虚线）· paired 跟进共打（点线弱化）· striking 已发射待评估（实线亮）
+   · impacting 撞击在飞（实线呼吸脉冲）。vector-effect 保证缩放平移下线宽稳定。 */
+.route-layer .engage-line {
+  stroke: var(--engage-color, #b2d1e4);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  opacity: 0.85;
+  vector-effect: non-scaling-stroke;
+}
+
+.route-layer .engage-line.phase-claimed { stroke-dasharray: 5 4; }
+
+.route-layer .engage-line.phase-paired { stroke-dasharray: 2 5; stroke-width: 1.2; opacity: 0.5; }
+
+.route-layer .engage-line.phase-striking { stroke-dasharray: none; stroke-width: 1.9; opacity: 0.95; }
+
+.route-layer .engage-line.phase-impacting {
+  stroke-dasharray: none;
+  stroke-width: 2.1;
+  animation: engage-impact-pulse 1.1s ease-in-out infinite;
+}
+
+@keyframes engage-impact-pulse {
+  0%, 100% { opacity: 0.95; }
+  50% { opacity: 0.35; }
+}
+
 .route-layer .measure-line {
   stroke: rgba(255, 205, 82, 0.95);
   stroke-width: 0.28;
@@ -889,46 +917,6 @@ body.splitter-dragging {
   font-size: 4px;
   font-weight: 800;
   text-anchor: middle;
-}
-
-.track-map-status {
-  position: absolute;
-  right: 18px;
-  top: 54px;
-  z-index: 6;
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  height: 26px;
-  padding: 0 9px;
-  border: 1px solid rgba(145, 199, 229, 0.4);
-  border-radius: 4px;
-  color: rgba(235, 248, 255, 0.86);
-  background: rgba(4, 20, 34, 0.78);
-  font-size: 11px;
-  font-weight: 800;
-  pointer-events: none;
-}
-
-.track-map-status i {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: rgba(142, 170, 188, 0.74);
-}
-
-.track-map-status.recording {
-  border-color: rgba(255, 82, 114, 0.62);
-}
-
-.track-map-status.recording i {
-  background: #ff526f;
-  box-shadow: 0 0 10px rgba(255, 82, 111, 0.82);
-  animation: pulse 1.15s ease-in-out infinite;
-}
-
-.track-map-status strong {
-  color: #ffffff;
 }
 
 .uav-marker {
@@ -2894,6 +2882,50 @@ button.status-card {
   margin-top: 12px;
 }
 
+/* 日志页过滤工具条：级别（全部/信息/告警/错误）+ 关键词搜索 */
+.log-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 12px 0;
+  padding: 6px 8px;
+  border: 1px solid rgba(99, 152, 204, 0.32);
+  border-radius: 6px;
+  background: rgba(6, 24, 42, 0.55);
+}
+
+.log-toolbar button {
+  padding: 3px 12px;
+  border: 1px solid rgba(99, 152, 204, 0.45);
+  border-radius: 4px;
+  background: transparent;
+  color: #a8c4da;
+  font-size: 12px;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.log-toolbar button.active {
+  border-color: #35d3e2;
+  background: rgba(23, 90, 112, 0.6);
+  color: #eafaff;
+}
+
+.log-toolbar input {
+  flex: 1;
+  min-width: 120px;
+  padding: 3px 10px;
+  border: 1px solid rgba(99, 152, 204, 0.4);
+  border-radius: 4px;
+  background: rgba(4, 16, 30, 0.7);
+  color: #eaf6ff;
+  font-size: 12px;
+}
+
+.log-toolbar input::placeholder {
+  color: rgba(150, 184, 210, 0.55);
+}
+
 .workspace-body .dialogue-list.embedded {
   margin: 0;
 }
@@ -2990,32 +3022,6 @@ button.status-card {
 
 .composer-head h2 {
   margin: 0;
-}
-
-.composer-mode {
-  display: inline-flex;
-  gap: 5px;
-  padding: 3px;
-  border: 1px solid rgba(142, 194, 229, 0.34);
-  border-radius: 5px;
-  background: rgba(4, 17, 32, 0.62);
-}
-
-.composer-mode button {
-  height: 24px;
-  border: 0;
-  border-radius: 3px;
-  padding: 0 10px;
-  color: rgba(222, 239, 252, 0.76);
-  background: transparent;
-  font-size: 12px;
-  font-weight: 800;
-  cursor: pointer;
-}
-
-.composer-mode button.active {
-  color: #061927;
-  background: #f2ac23;
 }
 
 .task-row {
@@ -3275,12 +3281,40 @@ button.status-card {
   display: none;
 }
 
+/* 屏幕空间红方标记层（.map-target-layer, z1）在本层之下：本层自身必须穿透
+   指针事件，否则悬停/进出事件永远落不到红方标记上；仅 UAV 按钮保持可命中。 */
 .map-world-objects {
   z-index: 2;
+  pointer-events: none;
+}
+.map-world-objects .uav-marker {
+  pointer-events: auto;
 }
 
 .city-map.no-grid .map-extent-grid {
   background: linear-gradient(135deg, rgba(12, 77, 94, 0.3), rgba(2, 17, 31, 0.68)), #061724;
+}
+
+/* 任务区域地形底图：与网格同层级（DOM 序在前），has-basemap 时把网格的不透明
+   底改为透明、只保留网格线叠加在底图上；底图矩形之外仍显示原深色底。 */
+.map-basemap {
+  position: absolute;
+  z-index: 0;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+.city-map.has-basemap .map-extent-grid {
+  background:
+    linear-gradient(rgba(28, 218, 229, 0.06) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(28, 218, 229, 0.06) 1px, transparent 1px);
+  background-size: calc(100% / 180) calc(100% / 180), calc(100% / 180) calc(100% / 180);
+  background-color: transparent;
+}
+
+.city-map.no-grid.has-basemap .map-extent-grid {
+  background: transparent;
 }
 
 .city-map.scene-mode .map-extent-grid {
@@ -3566,3 +3600,60 @@ button.status-card {
 .mock-task-error { color: #ff9999; font-size: 12px; }
 .mock-role-label { display: block; font-size: 10px; font-weight: normal; color: #c5e4ed; }
 .mock-task-overlay text { fill: currentColor; font-size: 1.5px; paint-order: stroke; stroke: #071a25; stroke-width: 0.4px; letter-spacing: 0; }
+
+/* ── AI 参谋线程聊天化：气泡 + 流式草拟（commander_stream） ── */
+.agent-dialogue-workspace .scroll-feed { position:relative; display:flex; flex-direction:column; flex:1 1 auto; min-height:180px; }
+.agent-dialogue-workspace .scroll-feed > .agent-message-list { flex:1 1 auto; min-height:0; overflow-y:auto; overscroll-behavior:contain; padding-right:2px; }
+.chat-thread { display:flex; flex-direction:column; gap:4px; }
+.chat-bubble-row { display:flex; margin:4px 0; }
+.chat-bubble-row.from-right { justify-content:flex-end; }
+.chat-bubble-row.from-agent { justify-content:flex-start; }
+.chat-bubble { max-width:92%; padding:8px 12px; border-radius:10px; background:rgba(8,49,72,.35); border:1px solid #2c4d66; }
+/* 三类气泡定稿（2026-12-04）：AI参谋命令=金色靠左、UAV 回复=蓝色靠左、指挥官命令=绿色靠右 */
+.chat-bubble.operator { background:rgba(15,66,52,.30); border-color:#2f8a6e; }
+.chat-bubble.commander { background:rgba(97,62,7,.14); border-color:#9a7a22; }
+.chat-bubble.uav { border-color:#3d6f96; }
+.chat-bubble.commander .chat-bubble-meta strong { color:#f0cf85; }
+.chat-bubble.operator .chat-bubble-meta strong { color:#8fe3c3; }
+.chat-bubble.uav .chat-bubble-meta strong { color:#a8d8f5; }
+.chat-bubble.streaming { border-color:#f2ac23; box-shadow:0 0 0 1px rgba(242,172,35,.25); }
+.chat-bubble-meta { display:flex; align-items:center; gap:7px; margin-bottom:4px; font-size:12px; color:#9db8ca; }
+.chat-bubble-meta strong { color:#dceefa; font-size:13px; }
+.chat-bubble-meta span[aria-hidden] { color:#5a7d94; }
+.chat-bubble-meta time { margin-left:auto; }
+.chat-badge { padding:1px 8px; border-radius:9px; font-size:10px; font-weight:600; }
+.chat-badge.validated { background:#14351f; color:#4ade80; border:1px solid #2c5a3a; }
+.chat-badge.validating { background:#2a2410; color:#f0c96b; border:1px solid #8a6d1f; }
+.chat-badge.report { background:#0e2f3d; color:#7bd1ef; border:1px solid #2c6a8a; }
+.chat-badge.draft { background:#3a2a14; color:#f2ac23; border:1px solid #5a452c; }
+.chat-badge.pending { background:#2a2410; color:#f0c96b; border:1px solid #8a6d1f; }
+.chat-badge.cancelled { background:#3d1a1a; color:#ef8a8a; border:1px solid #7a3a3a; }
+
+/* 人在回路：任务分解确认操作条（PENDING 气泡下方） */
+.plan-confirm-group { display:flex; flex-direction:column; }
+.plan-confirm-bar {
+  display:flex; align-items:center; gap:10px;
+  margin:-2px 0 6px 4px; padding:6px 12px;
+  border:1px solid #5a452c; border-radius:8px;
+  background:rgba(42,36,16,.55); max-width:92%;
+}
+.plan-confirm-hint { font-size:12px; color:#f0c96b; }
+.plan-confirm-btn, .plan-cancel-btn {
+  padding:4px 14px; border-radius:6px; font-size:12px; font-weight:700; cursor:pointer;
+}
+.plan-confirm-btn { background:#14351f; color:#4ade80; border:1px solid #2c5a3a; }
+.plan-confirm-btn:hover { background:#1a4a28; }
+.plan-cancel-btn { background:transparent; color:#9db8ca; border:1px solid #2c4d66; }
+.plan-cancel-btn:hover { color:#e7f2fa; border-color:#426079; }
+.plan-decision { font-size:12px; font-weight:700; }
+.plan-decision.confirmed { color:#4ade80; }
+.plan-decision.cancelled { color:#ef8a8a; }
+.chat-elapsed { color:#8fb0c4; font-size:11px; }
+.chat-bubble p { margin:0; white-space:pre-wrap; overflow-wrap:anywhere; font-size:14px; line-height:1.6; color:#e7f2fa; }
+.cursor-blink { animation:cursor-blink 1s steps(2) infinite; color:#f2ac23; }
+@keyframes cursor-blink { 50% { opacity:0; } }
+.staff-busy-strip { display:flex; align-items:center; gap:8px; margin:0 0 8px; padding:6px 10px; border:1px solid #5a452c; border-radius:6px; background:#2a2410; color:#f0c96b; font-size:12px; }
+
+/* ── AI 参谋对话：拟制状态行 + 阶段徽标 ── */
+.chat-thread-head { padding: 4px 2px 8px; font-size: var(--reading-size, 16px); font-weight: 700; color: #c7e4f5; }
+.chat-badge.thinking { background: #132c3d; color: #9fc8e1; border: 1px solid #355369; }

@@ -1,3 +1,4 @@
+import AircraftGlyph from './AircraftGlyph'
 import { isFleetRole, isPursuitTask, markerColor, ROLE_COLORS, ROLE_DUTIES, roleLabel, teamFor, teamLabel, TEAM_COLORS } from '../missionPresentation'
 
 export default function MissionBriefing({ task, language }) {
@@ -75,9 +76,9 @@ export function TeamRoster({ uavs, task, language, selectedUavId, onSelectUav, t
  * and the duty of each role. Aircraft no longer in the simulation are not listed. */
 function FleetRoster({ uavs, language, selectedUavId, onSelectUav, total }) {
   const zh = language === 'zh'
-  return <section className="team-roster fleet-roster" aria-label={zh ? '编成与角色' : 'Fleet and roles'}>
+  return <section className="team-roster fleet-roster" aria-label={zh ? '编队组成与角色' : 'Fleet composition and roles'}>
     <div className="team-roster-heading">
-      <strong>{zh ? 'DEAD（摧毁敌方防空） · 编成与角色' : 'DEAD (Destruction of Enemy Air Defenses) · Fleet & roles'}</strong>
+      <strong>{zh ? 'DEAD（摧毁敌方防空） · 编队组成与角色' : 'DEAD (Destruction of Enemy Air Defenses) · Fleet composition & roles'}</strong>
       <small>{zh ? `在场 ${uavs.length} / ${total} · 点击选择无人机` : `${uavs.length} / ${total} on scene · Select a UAV`}</small>
     </div>
     <div className="team-roster-groups"><div className="team-roster-group neutral">
@@ -89,8 +90,8 @@ function FleetRoster({ uavs, language, selectedUavId, onSelectUav, total }) {
         <strong>{uav.id}</strong><small>{roleLabel(uav.role, language)}</small>
       </button>)}</div>
     </div></div>
-    <p className="fleet-duty-legend">{Object.keys(ROLE_COLORS).map(role => <span key={role}>
-      <i style={{ background: ROLE_COLORS[role] }} />
+    <p className="fleet-duty-legend">{Object.keys(ROLE_COLORS).map(role => <span key={role} style={{ '--uav-color': ROLE_COLORS[role] }}>
+      <AircraftGlyph role={role} className="legend-aircraft" />
       {roleLabel(role, language)}：{ROLE_DUTIES[role][zh ? 0 : 1]}
     </span>)}</p>
   </section>
