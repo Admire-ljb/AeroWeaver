@@ -18,13 +18,13 @@
 
 态势页：8 机实时位置与航向、红方节点、任务黑板投影（交战连线、目标"打击中·待战果评估"、战果归属）、编队节点与指挥官指令输入。左侧战术图叠加了任务区域（台湾地区）的离线暗色地形底图——中央山脉晕渲、台湾海峡与主要城市清晰可辨，红方防空节点恰好落在东侧山区、蓝方集群位于海峡上空，指挥官可直接判读平台所在的真实地理区域。
 
-![数字孪生综合显控系统实际运行页面](docs/images/web_ui_tactical_basemap.png)
+![数字孪生综合显控系统实际运行页面](docs/images/sead-aw-ui-v2.png)
 
 ### AFSIM Warlock 仿真窗口
 
 Warlock 加载 DEAD 场景（台湾地区），左下 Interactive Output 实时输出 AEI 集成桥下发的高层指令（`AEI P6DOF high-level command applied`）与红方 SAM 的交战逻辑日志，Console Output 显示 P6DOF 自动驾驶与仿真时钟状态。
 
-![AFSIM Warlock 实际运行窗口](docs/images/warlock_afsim_aei.png)
+![AFSIM Warlock 实际运行窗口](docs/images/sead-aw-warlock.png)
 
 ## 反辐射集群战法（两层架构）
 
@@ -72,7 +72,7 @@ python backend/run_server.py
 
 打开 [http://127.0.0.1:5001](http://127.0.0.1:5001)。完整使用指南见 [docs/USAGE.md](docs/USAGE.md) 与 [docs/USAGE_CN.md](docs/USAGE_CN.md)。
 
-- Web UI v2（`frontend/`）随分支提供生产构建（`frontend/dist`）；如需自行构建，进入 `frontend` 用 Node.js 执行 `npm install && npm run build`，页面由 vite preview 服务在 5002 端口。
+- Web UI v2（`frontend/`）随分支提供生产构建（`frontend/dist`）；如需自行构建，进入 `frontend` 用 Node.js 执行构建脚本（详见 docs/USAGE.md），页面由 vite preview 服务在 5002 端口。
 - 后端测试：仓库根目录运行 `python -m pytest tests/`。
 
 ## 数据流（自然语言如何控制 AFSIM 飞机）
