@@ -297,12 +297,12 @@ def _generate_uav_response(
     max_tokens=None,
 ):
     from brain.chat_mode import unified_chat
-    from llm_client import get_client
+    from llm_client import get_uav_client
 
     robot_id = normalize_robot_id(robot_id)
     with state.agent_contexts.conversation_lock(robot_id):
         history = state.agent_contexts.history(robot_id)
-        client = get_client(module="planner")
+        client = get_uav_client(robot_id)
 
         perception_summary = ""
         try:
@@ -519,7 +519,7 @@ def _schedule_commander_progress_report(mission_id, sid):
 def _evaluate_uav_termination(robot_id, task, mission_id, execution):
     """Collect one private UAV judgment against the predeclared end conditions."""
     from brain.uav_agent_context import assess_termination
-    from llm_client import get_client
+    from llm_client import get_uav_client
 
     snapshot = state.mission_progress.snapshot(
         state.world_model.get_world_state() if state.world_model else {},
@@ -536,7 +536,7 @@ def _evaluate_uav_termination(robot_id, task, mission_id, execution):
                 execution_result=execution,
                 own_state=own_state,
                 history=history,
-                llm_client=get_client(module="planner"),
+                llm_client=get_uav_client(robot_id),
             )
             marker = "READY" if vote.get("ready_to_end") else "CONTINUE"
             state.agent_contexts.append_history(
@@ -602,7 +602,7 @@ def _sync_pursuit_world(adapter, participants) -> tuple[dict, dict]:
 
 def _decide_pursuit_motion(robot_id, observation, scenario, previous_direction, round_index):
     from brain.pursuit_mission import encirclement_motion_decision, motion_decision_prompt, parse_motion_decision
-    from llm_client import get_client
+    from llm_client import get_uav_client
 
     if scenario.get("fast_tactical"):
         decision = encirclement_motion_decision(robot_id, observation, scenario)
@@ -629,7 +629,7 @@ def _decide_pursuit_motion(robot_id, observation, scenario, previous_direction, 
                 if item.get("role") in {"user", "assistant"} and item.get("content")
             )
             messages.append({"role": "user", "content": prompt})
-            raw = get_client(module="planner").chat(
+            raw = get_uav_client(robot_id).chat(
                 messages,
                 temperature=0.35,
                 max_tokens=500,
@@ -654,7 +654,7 @@ async def _adecide_pursuit_motion(robot_id, observation, scenario, previous_dire
     超时走确定性兜底（与异常路径一致）。
     """
     from brain.pursuit_mission import encirclement_motion_decision, motion_decision_prompt, parse_motion_decision
-    from llm_client import get_client
+    from llm_client import get_uav_client
 
     if scenario.get("fast_tactical"):
         decision = encirclement_motion_decision(robot_id, observation, scenario)
@@ -685,7 +685,7 @@ async def _adecide_pursuit_motion(robot_id, observation, scenario, previous_dire
             if item.get("role") in {"user", "assistant"} and item.get("content")
         )
         messages.append({"role": "user", "content": prompt})
-        raw = await get_client(module="planner").achat(
+        raw = await get_uav_client(robot_id).achat(
             messages,
             temperature=0.35,
             max_tokens=500,
@@ -1597,9 +1597,9 @@ def _run_agent_loop(goal, sid):
 
     try:
         from brain.agent_loop import AgentLoop
-        from llm_client import get_client
+        from llm_client import get_uav_client
 
-        client = get_client(module="planner")
+        client = get_uav_client(state.current_robot)
         reg = state.robot_registries.get(state.current_robot)
 
         def on_thinking(iteration, output):
@@ -1701,6 +1701,43 @@ def _run_agent_loop(goal, sid):
     finally:
         state.is_executing = False
         emit("system_status", _get_system_status())
+
+
+def _log_sead_event(kind: str, text: str, **extra) -> None:
+    """Fail-safe sink for SEAD blackboard events from the generic executor.
+
+    指标采集需要每次真实重规划落一条 ``kind="replan"`` 事件；但执行器本身与仿真/
+    适配器解耦（mock/gazebo/airsim 没有黑板，AFSIM 之外也没有 mission）。因此这里
+    本地导入 adapter_manager（避免模块级循环导入），任何取不到黑板/字段异常都静默
+    跳过——仪器化绝不允许把异常抛进无人机执行流程。
+    """
+    try:
+        from adapters.adapter_manager import get_primary_adapter
+
+        adapter = get_primary_adapter()
+        mission = getattr(adapter, "mission", None)
+        if mission is None:
+            return
+        mission._log(kind, text, **extra)
+    except Exception:
+        return
+
+
+def _record_sead_replan_llm(robot_id: str, *, ok: bool) -> None:
+    """Fail-safe sink: record whether a failed-step replan was produced by the LLM.
+
+    Only the AFSIM/SEAD adapter has a blackboard summary; other adapters skip silently.
+    """
+    try:
+        from adapters.adapter_manager import get_primary_adapter
+
+        mission = getattr(get_primary_adapter(), "mission", None)
+        if mission is not None:
+            mission.record_replan_llm(robot_id, ok=ok)
+    except Exception:
+        return
+
+
 def _execute_plan_from_chat(task, steps, sid, robot_id=None, reply_to="Operator"):
     """Execute one UAV agent's physical plan without blocking other UAVs."""
     robot_id = normalize_robot_id(robot_id or state.current_robot)
@@ -1828,10 +1865,18 @@ def _execute_plan_from_chat(task, steps, sid, robot_id=None, reply_to="Operator"
                 replan_count += 1
                 state.push_log("info", f"🔄 重规划 (第{replan_count}次)...")
                 emit("ai_thinking", {"phase": "replanning", "detail": f"{failed_step.get('skill','?')} 失败, 重新规划..."})
+                # 事件流水记一条 replan（指标：每机重规划次数 + 失败步骤归因）。
+                _log_sead_event(
+                    "replan",
+                    f"{robot_id} 第 {replan_count}/{MAX_REPLANS} 次重规划："
+                    f"{failed_step.get('skill', '?')} 失败（{failed_error or '未知原因'}）",
+                    robot=robot_id, attempt=replan_count, reason="step_failed",
+                    failed_step=failed_step.get("skill"), error=failed_error,
+                )
 
                 from brain.chat_mode import unified_chat
-                from llm_client import get_client
-                client = get_client(module="planner")
+                from llm_client import get_uav_client
+                client = get_uav_client(robot_id)
 
                 world_state = state.world_model.get_world_state()
                 history_str = "\n".join(f"  - {sd.get('skill','?')}: {'成功' if r.success else f'失败({r.error_msg})'}" for sd, r in all_step_results)
@@ -1912,10 +1957,16 @@ def _execute_plan_from_chat(task, steps, sid, robot_id=None, reply_to="Operator"
                             ) or []
                             if not steps:
                                 state.push_log("warn", f"重规划步骤未通过计划校验（{robot_id}），按失败处理")
+                                _record_sead_replan_llm(robot_id, ok=False)
                                 break
                     except Exception:
                         state.push_log("warn", f"重规划校验异常（{robot_id}），按失败处理（fail-closed）")
+                        _record_sead_replan_llm(robot_id, ok=False)
                         break
+                    # LLM 成功产出并通过校验；若 unified_chat 返回的是本地单动作兜底，则不算 LLM 成功。
+                    _record_sead_replan_llm(
+                        robot_id, ok=not bool(replan_result.get("fallback"))
+                    )
                     if reply_to == "COMMANDER" and mission_id:
                         current = world_state.get("robots", {}).get(robot_id, {}).get("position", [0, 0, -5])
                         movement_budget = state.mission_progress.movement_budget(mission_id)
@@ -1940,6 +1991,7 @@ def _execute_plan_from_chat(task, steps, sid, robot_id=None, reply_to="Operator"
                 else:
                     logger.info(f"[重规划LLM][输出] {robot_id} 第 {replan_count} 次——未产生计划：{replan_result['text'][:80]}")
                     state.push_log("warn", f"重规划未产生计划: {replan_result['text'][:60]}")
+                    _record_sead_replan_llm(robot_id, ok=False)
                     break
             else:
                 if replan_count >= MAX_REPLANS:
@@ -1970,6 +2022,8 @@ def _execute_plan_from_chat(task, steps, sid, robot_id=None, reply_to="Operator"
         return {
             "success": final_success,
             "moved_distance_m": round(moved_distance, 2),
+            # 每机重规划次数（sead.runtime 汇总进 agent_ctx / uavs.csv）。
+            "replans": replan_count,
             "summary": (
                 f"{robot_id} executed its assigned motion and observation plan; "
                 f"actual travel {moved_distance:.1f} m."
@@ -2202,8 +2256,8 @@ def run_ai_task(task):
     try:
         # ai_task 是明确的任务执行入口，直接启动自主 Agent 循环
         # 对话/查询类请求走 ai_chat 入口；ai_task 始终执行 AgentLoop
-        from llm_client import get_client
-        client = get_client(module="planner")
+        from llm_client import get_uav_client
+        client = get_uav_client(state.current_robot)
 
         # 使用 AgentLoop 自主执行任务
         emit("ai_thinking", {"phase": "planning", "detail": "正在启动自主 Agent..."})

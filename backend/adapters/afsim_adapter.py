@@ -98,6 +98,7 @@ class AfsimSeadAdapter(SimAdapter):
         self._threads: list[threading.Thread] = []
         self._last_positions: dict[str, dict] = {}
         self._sensor_armed = False
+        self._last_seen_sim_time: float | None = None   # 检测仿真实例重启（sim_time 回退）
         # Platforms whose routes stayed ineffective after every recovery attempt.
         self._unresponsive: set[str] = set()
         self._route_errors: dict[str, dict] = {}
@@ -157,7 +158,12 @@ class AfsimSeadAdapter(SimAdapter):
         return {
             "ended": state.sim_ended(5.0),
             "sim_time_s": round(float(state.sim_time_s or 0.0), 1),
+            "sim_rate": round(float(state.sim_rate if state.sim_rate is not None else 1.0), 2),
         }
+
+    def set_recording_mission(self, mission_id: str) -> None:
+        """把 AeroWeaver 的 mission_id 写进本段录制 manifest（指标按 ID 对齐）。"""
+        self._recorder.set_mission(mission_id)
 
     # ═══════════════════════════════ robot binding ═══════════════════════════════
     def set_active_robot(self, robot_id: str) -> None:
@@ -927,6 +933,20 @@ class AfsimSeadAdapter(SimAdapter):
                     self._note_renewal(platform, lease, ack)
                 self._watch_tick(platform)
 
+    def _reset_for_new_simulation(self) -> None:
+        """新 AFSIM 实例：只保留递增序号，重置控制/感知状态（雷达必须重新打开）。"""
+        with self._lock:
+            self._sensor_armed = False
+            self._mission_control = False
+            self._lost.clear()
+            self._unresponsive.clear()
+            self._absent_since.clear()
+            self._last_positions.clear()
+            self._route_errors.clear()
+            self._leases.clear()
+            self._mark_reject_seen.clear()
+        logger.info("AFSIM 仿真实例已重启：重置雷达/租约/丢失/拒收状态，等待重新开雷达")
+
     def _watch_loop(self) -> None:
         """Mirror AFSIM truth into the mission blackboard (BDA evidence, node fixes)."""
         while not self._lease_stop.wait(1.0):
@@ -934,17 +954,38 @@ class AfsimSeadAdapter(SimAdapter):
             if not self.sim_alive():
                 continue
             sim_time = state.sim_time_s
+            # 仿真实例重启检测：sim_time 大幅回退 = 换了一个新的 AFSIM 实例。
+            # 必须重置雷达/租约/丢失状态——否则 _sensor_armed 仍是 True（旧实例开过），
+            # 新实例雷达保持 OFF，ISR 没有航迹，整轮空转（20 轮跑批的第 2 轮就是这样挂的）。
+            if sim_time is not None:
+                current = float(sim_time)
+                if self._last_seen_sim_time is not None and current < self._last_seen_sim_time - 60.0:
+                    self._reset_for_new_simulation()
+                self._last_seen_sim_time = current
+            # 双钟地基（2026-12-11）：每帧把仿真钟回填黑板，事件未显式给 sim_time 时兜底。
+            # 2026-12-14：同时回填该帧的收包墙钟，使"兜底值"也知道自己是何时学到的。
+            frame_wall = state.last_frame_received_wall or None
+            self.mission.observe_sim_time(sim_time, wall=frame_wall)
             for node in doctrine.NODES:
                 entity = state.entity(node)
                 if entity:
                     self.mission.set_node_position(node, entity["lat_deg"], entity["lon_deg"])
                 if self._node_destroyed(node):
-                    self.mission.mark_destroyed(node, by=self._destroyed_by(node), sim_time=sim_time)
+                    # 双钟真值（2026-12-14）：优先用 KILLED 报文自带的仿真时刻 +
+                    # 该报文收包墙钟；报文缺失（AR 撞击靠平台消失判定）时退到
+                    # 本帧的两个钟——仍是同一帧同源，不是循环顶部的旧广播钟。
+                    killed_sim = state.killed_sim.get(node)
+                    killed_wall = state.killed_wall.get(node)
+                    self.mission.mark_destroyed(
+                        node, by=self._destroyed_by(node),
+                        sim_time=killed_sim if killed_sim is not None else sim_time,
+                        wall=killed_wall if killed_wall is not None else frame_wall)
             # Terminal AR-UAV state is driven by AFSIM presence, not outer retries.
             # Once a first-wave aircraft is gone, it cannot block the second wave.
             for robot_id in doctrine.AR_WAVES[1]:
                 if state.was_removed(doctrine.ROSTER[robot_id]["platform"]):
-                    self.mission.finish_arm_assignment(robot_id)
+                    self.mission.finish_arm_assignment(
+                        robot_id, sim_time=sim_time, wall=frame_wall)
             # ISR sensor must read as open at the bridge before its tracks are forwarded.
             if not self._sensor_armed and state.is_present("B_ISR1"):
                 self._bridge.send_sensor("B_ISR1", "geo", "RADAR_ON",
@@ -990,8 +1031,12 @@ class AfsimSeadAdapter(SimAdapter):
                 continue
             if frame_time and float(sim_time) - frame_time > doctrine.ISR_MARK_FRESHNESS_S:
                 continue
+            # 双钟真值（2026-12-14）：仿真钟用航迹自带的 update_time_s（传感器更新那一刻），
+            # 墙钟用该帧到达桥的时刻；不再用轮询循环的广播钟（会晚 ≤1s）。
             first = self.mission.mark_observed(
-                node, float(track["lat_deg"]), float(track["lon_deg"]), float(sim_time),
+                node, float(track["lat_deg"]), float(track["lon_deg"]),
+                update_time or float(sim_time),
+                wall=track.get("received_wall"),
                 source="B_ISR1/geo (geometric track)")
             if first:
                 self.say("UAV_1", f"ISR 几何航迹已标记 {node}（{doctrine.NODES[node]['label']}），"

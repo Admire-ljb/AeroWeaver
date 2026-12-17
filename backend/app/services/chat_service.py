@@ -17,12 +17,12 @@ _BACKEND_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(_
 def uav_agent_reply(message, display_message, robot_id, interaction_mode, sid):
     """后台线程：单机 Agent 的 LLM 回复（旧版 on_ai_chat._reply）。"""
     from brain.chat_mode import unified_chat
-    from llm_client import get_client
+    from llm_client import get_uav_client
 
     logger.info("Agent reply started: robot=%s", robot_id)
     with state.agent_contexts.conversation_lock(robot_id):
         history = state.agent_contexts.history(robot_id)
-        client = get_client(module="planner")
+        client = get_uav_client(robot_id)
 
         perception_summary = ""
         try:

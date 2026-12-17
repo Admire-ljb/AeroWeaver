@@ -68,10 +68,12 @@ def record_dynamic_dispatch(robot_id: str, *, task: str, plan, note: str = "") -
 
 
 def record_execution(robot_id: str, *, skill: str, parameters: dict | None = None,
-                     status: str, summary: str | None = None) -> None:
+                     status: str, summary: str | None = None,
+                     replans: int | None = None) -> None:
     """status: 'running'/'rtb' starts (or refreshes) the entry; 'done'/'failed' closes it.
 
     'rtb' marks a recalled aircraft flying home (fleet card shows 返航中).
+    replans: 本条执行链的累计重规划次数（指标：每机重规划次数）；None 表示不更新。
     """
     with _LOCK:
         ctx = _CTX.setdefault(str(robot_id), {})
@@ -92,6 +94,11 @@ def record_execution(robot_id: str, *, skill: str, parameters: dict | None = Non
                 "ended_at": now,
                 "duration_s": round(now - float(state.get("started_at") or now), 1),
             })
+        if replans is not None:
+            try:
+                state["replans"] = max(0, int(replans))
+            except (TypeError, ValueError):
+                pass
 
 
 def snapshot(robot_id: str) -> dict:

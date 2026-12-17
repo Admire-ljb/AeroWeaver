@@ -129,6 +129,9 @@ class AfsimRecorderTests(unittest.TestCase):
         self.assertEqual(manifest["telemetry_rows"], 2)
         self.assertEqual(manifest["event_records"], 3)
         self.assertEqual(manifest["embedded_control_results"], 1)
+        self.assertEqual(manifest["embedded_control_results_seen"], 1)
+        self.assertEqual(manifest["dedup_dropped_rows"], 0)
+        self.assertEqual(manifest["unique_control_results"], 1)
         self.assertEqual(manifest["dropped_messages"], 0)
         self.assertEqual(manifest["write_errors"], 0)
         self.assertEqual(manifest["finalization_errors"], 0)
@@ -144,6 +147,78 @@ class AfsimRecorderTests(unittest.TestCase):
         recorder.enqueue(_frame())
         recorder.close()
         self.assertFalse((self.root / "disabled").exists())
+
+    def test_repeated_embedded_control_result_is_written_once(self):
+        recorder = AfsimRecorder(self.root, enabled=True)
+        self.assertTrue(recorder.start())
+        result = {
+            "seq": 0, "status": "RECEIVED", "command_id": "cmd-1",
+            "mode": "WAYPOINT", "reason": "command_received_by_plugin",
+            "sim_time_s": 1.0,
+        }
+        for seq in (17, 18):
+            frame = _frame()
+            frame["seq"] = seq
+            frame["control_results"] = [dict(result)]
+            recorder.enqueue(frame)
+        recorder.close()
+
+        run_dir = next(self.root.iterdir())
+        with (run_dir / "events.jsonl").open(encoding="utf-8") as handle:
+            events = [json.loads(line) for line in handle]
+        self.assertEqual(len(events), 1)
+        self.assertEqual(events[0]["schema"], "embedded_control_result")
+        manifest = json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))
+        self.assertEqual(manifest["embedded_control_results"], 1)
+        self.assertEqual(manifest["embedded_control_results_seen"], 2)
+        self.assertEqual(manifest["dedup_dropped_rows"], 1)
+        self.assertEqual(manifest["unique_control_results"], 1)
+
+    def test_standalone_and_embedded_control_result_share_seen_set(self):
+        recorder = AfsimRecorder(self.root, enabled=True)
+        self.assertTrue(recorder.start())
+        result = {
+            "seq": 0, "status": "RECEIVED", "command_id": "cmd-1",
+            "mode": "WAYPOINT", "reason": "command_received_by_plugin",
+            "sim_time_s": 1.0,
+        }
+        recorder.enqueue({"schema": "aei.afsim.control_result.v1", **result})
+        frame = _frame()
+        frame["control_results"] = [dict(result)]
+        recorder.enqueue(frame)
+        recorder.close()
+
+        run_dir = next(self.root.iterdir())
+        with (run_dir / "events.jsonl").open(encoding="utf-8") as handle:
+            events = [json.loads(line) for line in handle]
+        self.assertEqual(len(events), 1)
+        self.assertEqual(events[0]["schema"], "aei.afsim.control_result.v1")
+        manifest = json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))
+        self.assertEqual(manifest["embedded_control_results"], 0)
+        self.assertEqual(manifest["embedded_control_results_seen"], 1)
+        self.assertEqual(manifest["dedup_dropped_rows"], 1)
+        self.assertEqual(manifest["unique_control_results"], 1)
+
+    def test_distinct_control_results_are_kept(self):
+        recorder = AfsimRecorder(self.root, enabled=True)
+        self.assertTrue(recorder.start())
+        frame = _frame()
+        frame["control_results"] = [
+            {"seq": 0, "status": "RECEIVED", "command_id": "cmd-1"},
+            {"seq": 1, "status": "APPLIED", "command_id": "cmd-1"},
+        ]
+        recorder.enqueue(frame)
+        recorder.close()
+
+        run_dir = next(self.root.iterdir())
+        with (run_dir / "events.jsonl").open(encoding="utf-8") as handle:
+            events = [json.loads(line) for line in handle]
+        self.assertEqual(len(events), 2)
+        manifest = json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))
+        self.assertEqual(manifest["embedded_control_results"], 2)
+        self.assertEqual(manifest["embedded_control_results_seen"], 2)
+        self.assertEqual(manifest["dedup_dropped_rows"], 0)
+        self.assertEqual(manifest["unique_control_results"], 2)
 
     def test_malformed_event_does_not_escape_callback_or_stop_later_writes(self):
         recorder = AfsimRecorder(self.root, enabled=True)

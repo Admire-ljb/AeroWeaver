@@ -26,6 +26,7 @@ class ProviderUpsertRequest(BaseModel):
     api_key: str = ""
     default_model: str = ""
     timeout: int = 60
+    reasoning_effort: str | None = None
 
 
 @router.get("/api/llm/config")
@@ -57,12 +58,14 @@ def api_llm_config():
             "api_key_configured": _key_configured(p.get("api_key", "")),
             "default_model": p.get("default_model", ""),
             "timeout": p.get("timeout", 60),
+            "reasoning_effort": p.get("reasoning_effort"),
         }
+
+    from llm_client import resolve_module_route
 
     modules = {}
     for mod, mc in cfg.MODULE_CONFIG.items():
-        resolved_provider = mc.get("provider") or cfg.ACTIVE_PROVIDER
-        resolved_model = mc.get("model") or cfg.PROVIDERS.get(resolved_provider, {}).get("default_model", "")
+        resolved_provider, resolved_model = resolve_module_route(mod)
         modules[mod] = {
             "provider": mc.get("provider"),
             "model": mc.get("model"),
@@ -154,13 +157,20 @@ def api_add_provider(payload: ProviderUpsertRequest = ProviderUpsertRequest()):
         return jsonify({"ok": False, "msg": "default_model 不能为空"}, 400)
 
     is_new = name not in cfg.PROVIDERS
-    existing_key = cfg.PROVIDERS.get(name, {}).get("api_key", "")
+    existing = cfg.PROVIDERS.get(name, {})
+    existing_key = existing.get("api_key", "")
+    reasoning_effort = data.get("reasoning_effort")
+    if isinstance(reasoning_effort, str):
+        reasoning_effort = reasoning_effort.strip() or None
+    if reasoning_effort is None:
+        reasoning_effort = existing.get("reasoning_effort")
     cfg.PROVIDERS[name] = {
         "api_type": "openai_compat",
         "base_url": base_url.rstrip("/"),
         "api_key": api_key or existing_key,
         "default_model": default_model,
         "timeout": int(timeout),
+        "reasoning_effort": reasoning_effort,
     }
     from llm_config_store import save_runtime_config
     save_runtime_config(cfg)

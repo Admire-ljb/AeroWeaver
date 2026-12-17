@@ -493,7 +493,11 @@ class DeadDoctrineTests(unittest.TestCase):
         self.assertAlmostEqual(marked[1], 121.66)
         entry = self.mission.marked_nodes["R_G01"]
         self.assertIn("geometric track", entry["source"])
-        self.assertEqual(entry["last_marked_sim"], 100.0)
+        # 双钟真值（2026-12-14）：标记时刻取航迹自带的 update_time_s（传感器更新那一刻），
+        # 不再取本帧 sim_time(100.0)——后者是"我们发现它"的时刻，比真实标记晚一帧。
+        self.assertEqual(entry["last_marked_sim"], 99.5)
+        self.assertIsInstance(entry.get("first_marked_wall"), float)
+        self.assertIsInstance(entry.get("last_marked_wall"), float)
         self.mission.reset("test-dead")
         targets = _targets_snapshot(adapter)
         self.assertEqual(next(item for item in targets if item["target_id"] == "R_G01")["observed"], True)

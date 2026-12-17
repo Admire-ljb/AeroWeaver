@@ -8,3 +8,5 @@
 import os
 
 os.environ["AEROWEAVER_LOG_LLM_RAW"] = "0"
+# LLM IO 取证（2026-12-14）：单测不写 logs/llm_io_*.txt。
+os.environ["AEROWEAVER_LOG_LLM_IO"] = "0"
