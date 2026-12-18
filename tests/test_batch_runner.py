@@ -552,16 +552,11 @@ class HelperContractTests(unittest.TestCase):
 
         self.assertEqual(batch_runner_mcp.tool_payload(_Result()), {"ok": True, "events": []})
 
-    def test_llm_io_block_timestamp_formats(self):
+    def test_llm_io_block_latest_timestamp_format(self):
         iso_timestamp = "2026-12-18T13:40:00.123+08:00"
         current = f"╔══ {iso_timestamp} ══ chat·qwen ═════════════\nbody"
-        legacy = f"╔══ {iso_timestamp} | module=planner | model=qwen | kind=chat ═══\nbody"
 
-        current_epoch = batch_runner._llm_io_block_epoch(current)
-        legacy_epoch = batch_runner._llm_io_block_epoch(legacy)
-
-        self.assertIsNotNone(current_epoch)
-        self.assertEqual(current_epoch, legacy_epoch)
+        self.assertIsNotNone(batch_runner._llm_io_block_epoch(current))
 
 
 # ── 假后台单轮 demo（给 C 的冒烟入口，不碰 AFSIM / 后端）────────────────────

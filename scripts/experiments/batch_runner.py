@@ -154,10 +154,9 @@ def _split_llm_io_blocks(text: str) -> list[str]:
 
 
 def _llm_io_block_epoch(block: str) -> float | None:
-    """读取新版 _io_trace 块头里的 ISO-8601 时间戳（解析失败返回 None）。
+    """读取最新 _io_trace 块头里的 ISO-8601 时间戳（解析失败返回 None）。
 
-    兼容两种头格式：
-    - ``╔══ <ISO> | module=... | model=... | kind=... ═══``
+    只识别当前格式：
     - ``╔══ <ISO> ══ <kind> ═════...``
     """
     head = block.splitlines()[0] if block else ""
@@ -165,7 +164,7 @@ def _llm_io_block_epoch(block: str) -> float | None:
         return None
     meta = head[len("╔══ "):].strip()
     match = re.match(
-        r"(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2}))",
+        r"^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2}))\s+══\s+",
         meta,
     )
     return _iso_epoch(match.group(1)) if match else None
