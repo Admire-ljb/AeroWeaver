@@ -1,8 +1,15 @@
 ﻿[CmdletBinding()]
 param([switch]$UiOnly, [switch]$NoBrowser, [switch]$FastDebug, [switch]$Record,
       [int]$SimMinutes = 45,
-      [string]$BackendLauncher = 'E:\pastar\AFSIM\afsim2.9_src\training\developer\core\labs\solution\xio\data\cluster_sead_aw\run_sead_aw.ps1')
+      [string]$BackendLauncher = '')
 $ErrorActionPreference = 'Stop'
+if ([string]::IsNullOrWhiteSpace($BackendLauncher)) {
+    if (-not [string]::IsNullOrWhiteSpace($env:AEROWEAVER_BACKEND_LAUNCHER)) {
+        $BackendLauncher = $env:AEROWEAVER_BACKEND_LAUNCHER
+    } else {
+        $BackendLauncher = Join-Path $PSScriptRoot 'run_sead_aw.ps1'
+    }
+}
 $OriginalLauncher = $BackendLauncher
 $Frontend = Join-Path $PSScriptRoot 'frontend'
 $Node = (Get-Command node.exe -ErrorAction Stop).Source

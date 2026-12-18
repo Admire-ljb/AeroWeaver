@@ -26,13 +26,39 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 
-$ScenarioDir   = $PSScriptRoot
-$AfsimBin      = 'E:\pastar\AFSIM\afsim2.9_src\bin'
-$Runtime       = 'E:\pastar\AFSIM\AFSIM_dev\runtime\xio_sead'
+$AeroWeaverDir = if (-not [string]::IsNullOrWhiteSpace($env:AEROWEAVER_DIR)) {
+    $env:AEROWEAVER_DIR
+} else {
+    $PSScriptRoot
+}
+$ScenarioDir = if (-not [string]::IsNullOrWhiteSpace($env:AEROWEAVER_SCENARIO_DIR)) {
+    $env:AEROWEAVER_SCENARIO_DIR
+} elseif (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'bridge_sead_config.txt')) {
+    $PSScriptRoot
+} else {
+    Join-Path $AeroWeaverDir 'afsim\xio\data\cluster_sead_aw'
+}
+$AfsimBin = if (-not [string]::IsNullOrWhiteSpace($env:AFSIM_BIN)) {
+    $env:AFSIM_BIN
+} else {
+    $warlockCmd = Get-Command warlock.exe -ErrorAction SilentlyContinue
+    if ($warlockCmd) { Split-Path -Parent $warlockCmd.Source } else { '' }
+}
+if ([string]::IsNullOrWhiteSpace($AfsimBin)) {
+    throw '未找到 AFSIM 可执行目录：请设置环境变量 AFSIM_BIN（指向包含 warlock.exe / mission.exe 的 bin 目录）或将其加入 PATH。'
+}
+$Runtime = if (-not [string]::IsNullOrWhiteSpace($env:AEROWEAVER_RUNTIME_DIR)) {
+    $env:AEROWEAVER_RUNTIME_DIR
+} else {
+    Join-Path $AeroWeaverDir 'runtime\xio_sead'
+}
 $BridgeExe     = Join-Path $Runtime 'bridge\aei_state_bridge_dead.exe'
 $BridgeConfig  = Join-Path $ScenarioDir 'bridge_sead_config.txt'
-$AeroWeaverDir = 'E:\pastar\AEI_code\AeroWeaver'
-$Python        = 'D:\software\Miniconda\envs\cc\python.exe'
+$Python = if (-not [string]::IsNullOrWhiteSpace($env:AEROWEAVER_PYTHON)) {
+    $env:AEROWEAVER_PYTHON
+} else {
+    (Get-Command python.exe -ErrorAction Stop).Source
+}
 $LogDir        = Join-Path $ScenarioDir 'logs'
 if ([string]::IsNullOrWhiteSpace($env:AEROWEAVER_AFSIM_RECORD_DIR)) {
     $env:AEROWEAVER_AFSIM_RECORD_DIR = Join-Path $AeroWeaverDir 'results\afsim_runs'

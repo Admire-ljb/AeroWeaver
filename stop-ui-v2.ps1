@@ -4,7 +4,11 @@
 param([switch]$Force)
 $ErrorActionPreference = 'Stop'
 $ScenarioName = 'cluster_sead_aw'
-$Runtime = 'E:\pastar\AFSIM\AFSIM_dev\runtime\xio_sead'
+$Runtime = if (-not [string]::IsNullOrWhiteSpace($env:AEROWEAVER_RUNTIME_DIR)) {
+    $env:AEROWEAVER_RUNTIME_DIR
+} else {
+    Join-Path $PSScriptRoot 'runtime\xio_sead'
+}
 $Vite = Join-Path (Join-Path $PSScriptRoot 'frontend') 'node_modules\vite\bin\vite.js'
 $BridgeExes = @(
     (Join-Path $Runtime 'bridge\aei_state_bridge.exe'),

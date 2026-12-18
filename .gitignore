@@ -16,10 +16,9 @@ venv/
 !afsim/xio/data/cluster_sead_aw/
 !afsim/xio/data/p6dof_types/
 
-# Node: both the original and UI v2 production builds ship with this branch.
+# Node: UI production build ships with this branch.
 node_modules/
 !frontend/dist/
-!frontend-v2/dist/
 
 # IDE
 .idea/
