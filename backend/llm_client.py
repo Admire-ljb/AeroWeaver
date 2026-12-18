@@ -41,13 +41,11 @@ _TRANSIENT_HTTP_CODES = {429, 500, 502, 503, 504}
 
 _IO_TRACE_LOCK = threading.Lock()
 
-def _io_trace(kind: str, messages: list, reply: Any, *,
-              module: str = "", model: str = "") -> None:
+def _io_trace(kind: str, messages: list, reply: Any) -> None:
     """LLM 原始输入输出全量落盘（取证开关 AEROWEAVER_LOG_LLM_IO=1 时启用）。
 
     每次 LLM 调用把完整输入 messages 与完整输出 reply 追加写入
     logs/llm_io_YYYY-MM-DD.txt（解析/整形前的事实记录，供上下文工程核对）。
-    记录头带完整时间戳（含时区与毫秒）、module、model、kind。
     默认关闭；写失败静默忽略，绝不影响调用主链路。"""
     import datetime as _dt
     import os as _os
@@ -58,10 +56,7 @@ def _io_trace(kind: str, messages: list, reply: Any, *,
         day = now.date().isoformat()
         path = _os.path.join(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))),
                              "logs", f"llm_io_{day}.txt")
-        lines = [
-            f"╔══ {now.isoformat(timespec='milliseconds')} | module={module} "
-            f"| model={model} | kind={kind} ═══"
-        ]
+        lines = [f"╔══ {now.isoformat(timespec='milliseconds')} ══ {kind} ═════════════════════════════════════════"]
         for i, msg in enumerate(messages or []):
             role = str(msg.get("role", "?"))
             content = str(msg.get("content", ""))
@@ -151,22 +146,18 @@ class LLMClient:
     屏蔽厂商差异，对外只暴露 chat() 方法。
     """
 
-    def __init__(self, provider_cfg: dict, model: str, module: str | None = None):
+    def __init__(self, provider_cfg: dict, model: str):
         """
         Args:
             provider_cfg: PROVIDERS[name] 字典
             model:        具体使用的模型 ID
-            module:       调用模块名（只用于 llm_io 取证日志）
         """
         self._api_type = provider_cfg["api_type"]
-        self._module = str(module or "")
         self._base_url = provider_cfg["base_url"].rstrip("/")
         self._api_key  = provider_cfg["api_key"]
         self._model    = model
         self._timeout  = provider_cfg.get("timeout", 60)
         self._thinking = provider_cfg.get("thinking")
-        # OpenAI 兼容接口的 reasoning 开关（Ollama: none 关闭思考）。
-        self._reasoning_effort = provider_cfg.get("reasoning_effort")
         if (
             self._thinking is None
             and self._base_url.startswith("https://api.deepseek.com")
@@ -245,8 +236,7 @@ class LLMClient:
         """
         if self._api_type == "openai_compat":
             reply = self._chat_openai_compat(messages, temperature, max_tokens, on_chunk=on_chunk, **kwargs)
-            _io_trace(f"chat·{self._model}", messages, reply,
-                      module=self._module, model=self._model)
+            _io_trace(f"chat·{self._model}", messages, reply)
             return reply
         else:
             raise NotImplementedError(f"api_type '{self._api_type}' 暂不支持")
@@ -270,8 +260,7 @@ class LLMClient:
         """
         if self._api_type == "openai_compat":
             reply = await self._achat_openai_compat(messages, temperature, max_tokens, on_chunk=on_chunk, **kwargs)
-            _io_trace(f"achat·{self._model}", messages, reply,
-                      module=self._module, model=self._model)
+            _io_trace(f"achat·{self._model}", messages, reply)
             return reply
         raise NotImplementedError(f"api_type '{self._api_type}' 暂不支持 async chat")
 
@@ -311,8 +300,6 @@ class LLMClient:
             payload["max_tokens"] = max_tokens
         if self._thinking is not None:
             payload["thinking"] = self._thinking
-        if self._reasoning_effort is not None:
-            payload["reasoning_effort"] = self._reasoning_effort
 
         headers = {
             "Content-Type":  "application/json",
@@ -403,8 +390,7 @@ class LLMClient:
             messages, ids, temperature=temperature, max_tokens=max_tokens
         )
         _io_trace(f"rank_candidates·{self._model}·候选{len(ids)}", messages,
-                  str(ranked.get("selected_id")),
-                  module=self._module, model=self._model)
+                  str(ranked.get("selected_id")))
         return ranked
 
     def _rank_candidates_openai_compat(
@@ -430,8 +416,6 @@ class LLMClient:
         }
         if self._thinking is not None:
             payload["thinking"] = self._thinking
-        if self._reasoning_effort is not None:
-            payload["reasoning_effort"] = self._reasoning_effort
         request = urllib.request.Request(
             f"{self._base_url}/chat/completions",
             data=json.dumps(payload).encode("utf-8"),
@@ -514,8 +498,6 @@ class LLMClient:
             payload["max_tokens"] = max_tokens
         if self._thinking is not None:
             payload["thinking"] = self._thinking
-        if self._reasoning_effort is not None:
-            payload["reasoning_effort"] = self._reasoning_effort
 
         data = json.dumps(payload).encode("utf-8")
         req = urllib.request.Request(
@@ -626,8 +608,7 @@ class LLMClient:
                 messages, tools, tool_choice, temperature
             )
             _io_trace(f"chat_with_tools·{self._model}", messages,
-                      json.dumps(result.get("message") or {}, ensure_ascii=False),
-                      module=self._module, model=self._model)
+                      json.dumps(result.get("message") or {}, ensure_ascii=False))
             return result
         else:
             raise NotImplementedError(f"api_type '{self._api_type}' 暂不支持 chat_with_tools")
@@ -658,8 +639,6 @@ class LLMClient:
         }
         if self._thinking is not None:
             payload["thinking"] = self._thinking
-        if self._reasoning_effort is not None:
-            payload["reasoning_effort"] = self._reasoning_effort
 
         data = json.dumps(payload).encode("utf-8")
         req = urllib.request.Request(
@@ -758,39 +737,6 @@ async def close_async_client() -> None:
 
 # ── 工厂函数 ──────────────────────────────────────────────────────────────────
 
-_UAV_MODULE_PREFIX = "uav_"
-
-
-def uav_module_name(robot_id: str) -> str:
-    """把 UAV_3 / UAV-3 / uav_3 统一映射到 MODULE_CONFIG 键 uav_3。"""
-    raw = str(robot_id or "").strip().lower().replace("-", "_")
-    if not raw:
-        raise ValueError("[LLMClient] robot_id 不能为空")
-    if not raw.startswith(_UAV_MODULE_PREFIX):
-        raw = _UAV_MODULE_PREFIX + raw
-    return raw
-
-
-def get_uav_client(robot_id: str) -> LLMClient:
-    """取某架无人机子智能体的客户端。
-
-    uav_N 的 provider/model 都为空时跟随 planner（保持历史行为）；
-    任一字段有值时按自身模块路由，缺省字段回退全局 provider。
-    """
-    return get_client(module=uav_module_name(robot_id))
-
-
-def resolve_module_route(module: str | None) -> tuple[str, str]:
-    """只读解析模块当前生效的 provider/model（配置接口展示用）。"""
-    resolved_provider = _resolve_module_field(module, "provider") or _cfg.ACTIVE_PROVIDER
-    provider_cfg = _cfg.PROVIDERS.get(resolved_provider, {})
-    resolved_model = (
-        _resolve_module_field(module, "model")
-        or provider_cfg.get("default_model", "")
-    )
-    return resolved_provider, resolved_model
-
-
 def get_client(
     module:   str | None = None,
     provider: str | None = None,
@@ -840,23 +786,11 @@ def get_client(
         or provider_cfg["default_model"]
     )
 
-    return LLMClient(provider_cfg, resolved_model, module=module)
-
-
-def _effective_module(module: str | None) -> str | None:
-    """空的 uav_N 模块槽跟随 planner，保持接入前的行为。"""
-    if module and module.startswith(_UAV_MODULE_PREFIX):
-        module_cfg = _cfg.MODULE_CONFIG.get(module) or {}
-        if module_cfg.get("provider") is None and module_cfg.get("model") is None:
-            return "planner"
-    return module
+    return LLMClient(provider_cfg, resolved_model)
 
 
 def _resolve_module_field(module: str | None, field: str) -> str | None:
     """从 MODULE_CONFIG 读取指定模块的某字段值（None 表示未配置）。"""
     if module is None:
         return None
-    effective = _effective_module(module)
-    if effective is None:
-        return None
-    return _cfg.MODULE_CONFIG.get(effective, {}).get(field)
+    return _cfg.MODULE_CONFIG.get(module, {}).get(field)

@@ -192,3 +192,24 @@ def test_real_adapter_registry_keeps_perception_and_document_skills(monkeypatch)
     assert {"observe", "perceive", "detect_object", "get_sensor_data"} <= catalog_names
     assert "area_recon" in catalog_names
     assert registry.allows_soft_skill("area_recon") is True
+
+
+def test_adapter_disconnect_endpoint_closes_adapters_gracefully(monkeypatch):
+    main = _main()
+    from adapters import adapter_manager
+
+    calls = []
+
+    class FakeAdapter:
+        name = "fake-afsim"
+
+        def disconnect(self):
+            calls.append(self.name)
+
+    monkeypatch.setattr(adapter_manager, "get_all_adapters", lambda: [FakeAdapter()])
+
+    response = TestClient(main.fast_app).post("/api/adapter/disconnect")
+
+    assert response.status_code == 200
+    assert response.json() == {"ok": True, "disconnected": 1, "errors": []}
+    assert calls == ["fake-afsim"]

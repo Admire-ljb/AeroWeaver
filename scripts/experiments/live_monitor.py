@@ -1,9 +1,9 @@
 """实时监控窗口：每 N 秒拉一次 MCP 状态，在终端画一张"全项目运行态"看板。
 
 用法（单独开一个 PowerShell 窗口）：
-    python scripts/live_monitor.py
-    python scripts/live_monitor.py --interval 1 --url http://127.0.0.1:5001/mcp/
-    python scripts/live_monitor.py --once                 # 只打印一帧
+    python scripts/experiments/live_monitor.py
+    python scripts/experiments/live_monitor.py --interval 1 --url http://127.0.0.1:5001/mcp/
+    python scripts/experiments/live_monitor.py --once                 # 只打印一帧
 
 也可以直接跑 `watch.ps1`（新开窗口 + UTF-8 代码页）。
 只读：仅调用 get_* 与 sim_get_status，不发任何指令。
@@ -163,7 +163,7 @@ def _render(data: dict, batch: dict, url: str) -> str:
 
 
 async def _run(url: str, interval: float, once: bool) -> int:
-    repo_root = Path(__file__).resolve().parents[1]
+    repo_root = Path(__file__).resolve().parents[2]
     last_error = ""
     while True:
         try:

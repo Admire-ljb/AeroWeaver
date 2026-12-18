@@ -1,5 +1,5 @@
-# ============================================================================
-#  AeroWeaver 仿真启停 + 实时监控（合并在一个脚本里，放在仓库根目录）
+﻿# ============================================================================
+#  AeroWeaver 仿真启停 + 实时监控（实验脚本；放在 scripts/experiments/ 下）
 #
 #  Action:
 #    start        启动后端（若未就绪）+ AFSIM + AEI 桥
@@ -9,11 +9,11 @@
 #    all          start + watch
 #
 #  用法：
-#    powershell -ExecutionPolicy Bypass -File .\sim_ctl.ps1 -Action start -ClockRate 4.0 -SimMinutes 30 -Record
-#    powershell -ExecutionPolicy Bypass -File .\sim_ctl.ps1 -Action restart-sim -ClockRate 4.0 -SimMinutes 30
-#    powershell -ExecutionPolicy Bypass -File .\sim_ctl.ps1 -Action watch
-#    powershell -ExecutionPolicy Bypass -File .\sim_ctl.ps1 -Action all -ClockRate 4.0 -SimMinutes 30
-#    powershell -ExecutionPolicy Bypass -File .\sim_ctl.ps1 -Action stop
+#    powershell -ExecutionPolicy Bypass -File .\scripts\experiments\sim_ctl.ps1 -Action start -ClockRate 4.0 -SimMinutes 30 -Record
+#    powershell -ExecutionPolicy Bypass -File .\scripts\experiments\sim_ctl.ps1 -Action restart-sim -ClockRate 4.0 -SimMinutes 30
+#    powershell -ExecutionPolicy Bypass -File .\scripts\experiments\sim_ctl.ps1 -Action watch
+#    powershell -ExecutionPolicy Bypass -File .\scripts\experiments\sim_ctl.ps1 -Action all -ClockRate 4.0 -SimMinutes 30
+#    powershell -ExecutionPolicy Bypass -File .\scripts\experiments\sim_ctl.ps1 -Action stop
 #
 #  说明：本脚本只在场景目录生成
 #        cluster_sead_aw_run.txt 作为本次运行的场景副本。
@@ -31,18 +31,38 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 
-$Repo         = $PSScriptRoot
-$ScenarioDir  = $PSScriptRoot
-$AfsimBin     = 'E:\pastar\AFSIM\afsim2.9_src\bin'
-$Runtime      = 'E:\pastar\AFSIM\AFSIM_dev\runtime\xio_sead'
+$Repo         = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+$ScenarioDir  = if (-not [string]::IsNullOrWhiteSpace($env:AEROWEAVER_SCENARIO_DIR)) {
+    $env:AEROWEAVER_SCENARIO_DIR
+} else {
+    Join-Path $Repo 'afsim\xio\data\cluster_sead_aw'
+}
+$AfsimBin     = if (-not [string]::IsNullOrWhiteSpace($env:AFSIM_BIN)) {
+    $env:AFSIM_BIN
+} else {
+    $warlockCmd = Get-Command warlock.exe -ErrorAction SilentlyContinue
+    if ($warlockCmd) { Split-Path -Parent $warlockCmd.Source } else { '' }
+}
+if ([string]::IsNullOrWhiteSpace($AfsimBin)) {
+    throw '未找到 AFSIM 可执行目录：请设置环境变量 AFSIM_BIN（指向包含 warlock.exe / mission.exe 的 bin 目录）或将其加入 PATH。'
+}
+$Runtime      = if (-not [string]::IsNullOrWhiteSpace($env:AEROWEAVER_RUNTIME_DIR)) {
+    $env:AEROWEAVER_RUNTIME_DIR
+} else {
+    Join-Path $Repo 'runtime\xio_sead'
+}
 $BridgeExe    = Join-Path $Runtime 'bridge\aei_state_bridge_dead.exe'
 $BridgeConfig = Join-Path $ScenarioDir 'bridge_sead_config.txt'
 $ScenarioFile = Join-Path $ScenarioDir 'cluster_sead_aw_scenario.txt'
 $RunScenario  = 'cluster_sead_aw_run.txt'
 $RunScenarioFile = Join-Path $ScenarioDir $RunScenario
-$Python       = 'D:\software\Miniconda\envs\cc\python.exe'
+$Python       = if (-not [string]::IsNullOrWhiteSpace($env:AEROWEAVER_PYTHON)) {
+    $env:AEROWEAVER_PYTHON
+} else {
+    (Get-Command python.exe -ErrorAction Stop).Source
+}
 $LogDir       = Join-Path $ScenarioDir 'logs'
-$Monitor      = Join-Path $Repo 'scripts\live_monitor.py'
+$Monitor      = Join-Path $PSScriptRoot 'live_monitor.py'
 
 if ($Action -in @('start', 'restart-sim', 'all')) {
     foreach ($path in @($BridgeExe, $BridgeConfig, $ScenarioFile, $Python,
@@ -68,6 +88,13 @@ function Test-BackendReady {
 function Test-AdapterConnected {
     try { return [bool](Invoke-RestMethod "http://127.0.0.1:$Port/api/adapter/status" -TimeoutSec 2).connected }
     catch { return $false }
+}
+function Close-AdaptersGracefully {
+    try {
+        Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:$Port/api/adapter/disconnect" -TimeoutSec 15 | Out-Null
+    } catch {
+        Write-Host "[sim_ctl] 优雅断开适配器失败（继续停链）：$($_.Exception.Message)"
+    }
 }
 
 function Stop-OwnSim {
@@ -173,6 +200,7 @@ function Stop-Backend {
 
 switch ($Action) {
     'stop' {
+        if ($WithBackend) { Close-AdaptersGracefully }
         Stop-OwnSim
         if ($WithBackend) { Stop-Backend }
         Write-Host '[sim_ctl] 已停止'

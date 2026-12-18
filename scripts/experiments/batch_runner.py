@@ -10,7 +10,7 @@
       → 落盘 raw/ + 批次级 rounds.csv / summary.json，进入下一轮
 
 职责边界（2026-12-14 起）：本脚本**只采集，不算指标**——
-指标由 scripts/metrics_extractor.py 读 raw/ 另算（六列中文 metrics.csv）。
+指标由 scripts/experiments/metrics_extractor.py 读 raw/ 另算（六列中文 metrics.csv）。
 事件按 kind 分别取（engagement/plan/replan/order/bda/sensor/request），去重后原样落盘。
 
 每轮目录（每轮 6 个文件：raw/ 5 个 + metrics.csv）：
@@ -31,10 +31,10 @@ batch_runner 按本轮时间窗切进 ``raw/llm_io.txt``。
 “每次打字不一样”的评估干扰。夜里挂机 20 轮，早上看 results/batch_runs/<批次>/。
 
 用法：
-    python scripts/batch_runner.py --rounds 20 --condition script-baseline
-    python scripts/batch_runner.py --rounds 20 --sim-restart-cmd \
+    python scripts/experiments/batch_runner.py --rounds 20 --condition script-baseline
+    python scripts/experiments/batch_runner.py --rounds 20 --sim-restart-cmd \
         "powershell -ExecutionPolicy Bypass -File run_sead_aw.ps1 -SimOnly"
-    python scripts/metrics_extractor.py results/batch_runs/<批次>/round_01
+    python scripts/experiments/metrics_extractor.py results/batch_runs/<批次>/round_01
 """
 
 from __future__ import annotations
@@ -78,15 +78,15 @@ DEFAULT_MISSION_TEXT = (
 #: 一轮跑批的默认轮数（2026-12-10 由 10 轮改为 20 轮）。
 DEFAULT_ROUNDS = 20
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
+REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_OUTPUT_ROOT = REPO_ROOT / "results" / "batch_runs"
 DEFAULT_RECORD_ROOT = REPO_ROOT / "results" / "afsim_runs"
 #: 一条命令全自动（任务书）：起链 / 停链默认命令。
 DEFAULT_STACK_START_CMD = (
-    "powershell -ExecutionPolicy Bypass -File sim_ctl.ps1 "
+    "powershell -ExecutionPolicy Bypass -File scripts/experiments/sim_ctl.ps1 "
     "-Action start -ClockRate 4.0 -SimMinutes 30 -Record")
 DEFAULT_STACK_STOP_CMD = (
-    "powershell -ExecutionPolicy Bypass -File sim_ctl.ps1 -Action stop -WithBackend")
+    "powershell -ExecutionPolicy Bypass -File scripts/experiments/sim_ctl.ps1 -Action stop -WithBackend")
 
 CLEARANCE_REQUEST_MARK = "请求清场"
 
@@ -590,7 +590,7 @@ class BatchRunner:
         """整批结束后，把只被一轮使用的录制原件并入该轮 raw/。
 
         后端仍在运行时录制器还持有文件句柄：复制可以做（读句柄允许），删除往往失败，
-        此时保留源目录，停掉后端后再跑 scripts/consolidate_runs.py 即可。
+        此时保留源目录，停掉后端后再跑 scripts/experiments/consolidate_runs.py 即可。
         多轮共享同一录制目录时不动（共享样本不能拆）。
         """
         groups: dict[str, list[RoundRecord]] = {}
@@ -613,7 +613,7 @@ class BatchRunner:
                     Path(directory).rmdir()
                 except OSError:
                     _log(f"录制源目录被占用，保留：{directory}（停止后端后运行 "
-                         f"scripts/consolidate_runs.py 合并）")
+                         f"scripts/experiments/consolidate_runs.py 合并）")
             except OSError as exc:
                 _log(f"录制原件归并未完成（{directory}）：{exc}")
 

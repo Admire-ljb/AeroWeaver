@@ -3,7 +3,7 @@
 """metrics_extractor.py —— 读一轮实验的 raw/ 原料，产出 metrics.csv（长表）。
 
 用法：
-    python scripts/metrics_extractor.py experiments/<batch>/round_01
+    python scripts/experiments/metrics_extractor.py experiments/<batch>/round_01
 
 产出：<round_dir>/metrics.csv（UTF-8 带 BOM），六列中文表头：
     类别, 指标, 对象, 数值, 单位, 数据来源
@@ -30,7 +30,7 @@ HEADERS = ("类别", "指标", "对象", "数值", "单位", "数据来源")
 
 # 平台/节点名单优先取后端口径；取不到时退回固定场景名单（DEAD 集群）。
 try:
-    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "backend"))
     from sead import doctrine as _doctrine
 
     ROBOTS = tuple(_doctrine.ROBOT_IDS)

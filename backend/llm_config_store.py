@@ -23,7 +23,6 @@ def _public_provider(provider: dict[str, Any]) -> dict[str, Any]:
         "api_key": provider.get("api_key", ""),
         "default_model": str(provider.get("default_model", "")),
         "timeout": int(provider.get("timeout", 60) or 60),
-        "reasoning_effort": provider.get("reasoning_effort"),
     }
 
 

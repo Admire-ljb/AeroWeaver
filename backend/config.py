@@ -52,9 +52,6 @@ PROVIDERS: dict[str, dict] = {
         "api_key":       "ollama-local",
         "default_model": _env("OLLAMA_MODEL", "qwen3-vl:4b"),
         "timeout":       300,
-        # Ollama OpenAI 兼容接口的思考开关：none = 不生成 reasoning token。
-        # 技能选择等调用 max_tokens=200，thinking 会占满预算导致 content 为空。
-        "reasoning_effort": _env("OLLAMA_REASONING_EFFORT", "none"),
     },
 
     # 接入外部 API（GLM / Kimi 等）时，在通道页"保存通道"新增即可，
@@ -98,17 +95,6 @@ MODULE_CONFIG: dict[str, dict] = {
         "provider": None,
         "model":    None,
     },
-
-    # Per-UAV sub-agent LLM (DEAD skill selection / replan / termination / pursuit)
-    # 每架无人机的子智能体 LLM；provider/model 都为空时跟随 planner 模块。
-    "uav_1": {"provider": None, "model": None},
-    "uav_2": {"provider": None, "model": None},
-    "uav_3": {"provider": None, "model": None},
-    "uav_4": {"provider": None, "model": None},
-    "uav_5": {"provider": None, "model": None},
-    "uav_6": {"provider": None, "model": None},
-    "uav_7": {"provider": None, "model": None},
-    "uav_8": {"provider": None, "model": None},
 }
 
 # ── 4. Skill Paths ───────────────────────────────────────────

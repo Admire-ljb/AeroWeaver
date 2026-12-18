@@ -5,7 +5,7 @@
   * 每次调用都带超时，逐个工具的异常不吞掉（由调用方决定是重试还是记失败）；
   * 返回值统一成 dict：FastMCP 的 structuredContent 优先，否则解析 text 内容里的 JSON。
 
-独立运行（脚本自己跑）：``python scripts/batch_runner_mcp.py --url http://127.0.0.1:5001/mcp/``
+独立运行（脚本自己跑）：``python scripts/experiments/batch_runner_mcp.py --url http://127.0.0.1:5001/mcp/``
 """
 
 from __future__ import annotations

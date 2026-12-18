@@ -7,8 +7,8 @@ batch_runner 在每轮结束时已经复制过一份，但录制器在整批跑�
 源目录从批次级 rounds.csv 的 recording_dir 列读取（不再写额外的记录文件）。
 
 用法：
-    python scripts/consolidate_runs.py results/batch_runs/<batch_id>
-    python scripts/consolidate_runs.py results/batch_runs/<batch_id>/round_01
+    python scripts/experiments/consolidate_runs.py results/batch_runs/<batch_id>
+    python scripts/experiments/consolidate_runs.py results/batch_runs/<batch_id>/round_01
 """
 from __future__ import annotations
 

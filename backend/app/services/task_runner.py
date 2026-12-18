@@ -297,12 +297,12 @@ def _generate_uav_response(
     max_tokens=None,
 ):
     from brain.chat_mode import unified_chat
-    from llm_client import get_uav_client
+    from llm_client import get_client
 
     robot_id = normalize_robot_id(robot_id)
     with state.agent_contexts.conversation_lock(robot_id):
         history = state.agent_contexts.history(robot_id)
-        client = get_uav_client(robot_id)
+        client = get_client(module="planner")
 
         perception_summary = ""
         try:
@@ -519,7 +519,7 @@ def _schedule_commander_progress_report(mission_id, sid):
 def _evaluate_uav_termination(robot_id, task, mission_id, execution):
     """Collect one private UAV judgment against the predeclared end conditions."""
     from brain.uav_agent_context import assess_termination
-    from llm_client import get_uav_client
+    from llm_client import get_client
 
     snapshot = state.mission_progress.snapshot(
         state.world_model.get_world_state() if state.world_model else {},
@@ -536,7 +536,7 @@ def _evaluate_uav_termination(robot_id, task, mission_id, execution):
                 execution_result=execution,
                 own_state=own_state,
                 history=history,
-                llm_client=get_uav_client(robot_id),
+                llm_client=get_client(module="planner"),
             )
             marker = "READY" if vote.get("ready_to_end") else "CONTINUE"
             state.agent_contexts.append_history(
@@ -602,7 +602,7 @@ def _sync_pursuit_world(adapter, participants) -> tuple[dict, dict]:
 
 def _decide_pursuit_motion(robot_id, observation, scenario, previous_direction, round_index):
     from brain.pursuit_mission import encirclement_motion_decision, motion_decision_prompt, parse_motion_decision
-    from llm_client import get_uav_client
+    from llm_client import get_client
 
     if scenario.get("fast_tactical"):
         decision = encirclement_motion_decision(robot_id, observation, scenario)
@@ -629,7 +629,7 @@ def _decide_pursuit_motion(robot_id, observation, scenario, previous_direction, 
                 if item.get("role") in {"user", "assistant"} and item.get("content")
             )
             messages.append({"role": "user", "content": prompt})
-            raw = get_uav_client(robot_id).chat(
+            raw = get_client(module="planner").chat(
                 messages,
                 temperature=0.35,
                 max_tokens=500,
@@ -654,7 +654,7 @@ async def _adecide_pursuit_motion(robot_id, observation, scenario, previous_dire
     超时走确定性兜底（与异常路径一致）。
     """
     from brain.pursuit_mission import encirclement_motion_decision, motion_decision_prompt, parse_motion_decision
-    from llm_client import get_uav_client
+    from llm_client import get_client
 
     if scenario.get("fast_tactical"):
         decision = encirclement_motion_decision(robot_id, observation, scenario)
@@ -685,7 +685,7 @@ async def _adecide_pursuit_motion(robot_id, observation, scenario, previous_dire
             if item.get("role") in {"user", "assistant"} and item.get("content")
         )
         messages.append({"role": "user", "content": prompt})
-        raw = await get_uav_client(robot_id).achat(
+        raw = await get_client(module="planner").achat(
             messages,
             temperature=0.35,
             max_tokens=500,
@@ -1597,9 +1597,9 @@ def _run_agent_loop(goal, sid):
 
     try:
         from brain.agent_loop import AgentLoop
-        from llm_client import get_uav_client
+        from llm_client import get_client
 
-        client = get_uav_client(state.current_robot)
+        client = get_client(module="planner")
         reg = state.robot_registries.get(state.current_robot)
 
         def on_thinking(iteration, output):
@@ -1875,8 +1875,8 @@ def _execute_plan_from_chat(task, steps, sid, robot_id=None, reply_to="Operator"
                 )
 
                 from brain.chat_mode import unified_chat
-                from llm_client import get_uav_client
-                client = get_uav_client(robot_id)
+                from llm_client import get_client
+                client = get_client(module="planner")
 
                 world_state = state.world_model.get_world_state()
                 history_str = "\n".join(f"  - {sd.get('skill','?')}: {'成功' if r.success else f'失败({r.error_msg})'}" for sd, r in all_step_results)
@@ -2256,8 +2256,8 @@ def run_ai_task(task):
     try:
         # ai_task 是明确的任务执行入口，直接启动自主 Agent 循环
         # 对话/查询类请求走 ai_chat 入口；ai_task 始终执行 AgentLoop
-        from llm_client import get_uav_client
-        client = get_uav_client(state.current_robot)
+        from llm_client import get_client
+        client = get_client(module="planner")
 
         # 使用 AgentLoop 自主执行任务
         emit("ai_thinking", {"phase": "planning", "detail": "正在启动自主 Agent..."})
