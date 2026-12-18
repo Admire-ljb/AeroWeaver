@@ -1,0 +1,659 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AeroWeaver (afsim_aei) · 项目架构思维导图与 PR 演进看板</title>
+<style>
+  :root {
+    --bg: #07111f;
+    --panel: #0d1b2e;
+    --panel-alt: #11233b;
+    --border: #1e3758;
+    --text: #e2e8f0;
+    --muted: #8fa6c2;
+    --cyan: #38bdf8;
+    --green: #22c55e;
+    --amber: #f59e0b;
+    --purple: #a78bfa;
+    --pink: #f472b6;
+    --teal: #2dd4bf;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: "Microsoft YaHei", "PingFang SC", "Segoe UI", sans-serif;
+    background: radial-gradient(circle at 18% 15%, #0f2542 0%, #07111f 55%, #040a14 100%);
+    color: var(--text);
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  /* Top Bar */
+  header {
+    height: 58px;
+    padding: 0 20px;
+    background: rgba(7, 17, 31, 0.92);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    flex-shrink: 0;
+  }
+  .brand { display: flex; align-items: center; gap: 12px; }
+  .logo {
+    width: 30px; height: 30px; border-radius: 7px;
+    background: linear-gradient(135deg, #0284c7, #2dd4bf);
+    display: grid; place-items: center;
+    font-weight: 800; font-size: 13px; color: #04101f;
+  }
+  .brand h1 { font-size: 15.5px; font-weight: 700; color: #f8fafc; }
+  .brand small { font-size: 11px; color: var(--cyan); display: block; font-family: Consolas, monospace; }
+
+  .filters {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    background: #060e1a;
+    padding: 4px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+  }
+  .f-btn {
+    background: transparent;
+    border: 1px solid transparent;
+    color: var(--muted);
+    font-size: 11.5px;
+    padding: 5px 11px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-family: inherit;
+    transition: all 0.15s;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .f-btn:hover { color: #fff; background: rgba(255,255,255,0.05); }
+  .f-btn.active {
+    background: rgba(56, 189, 248, 0.16);
+    border-color: rgba(56, 189, 248, 0.5);
+    color: #e0f2fe;
+    font-weight: 700;
+  }
+  .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+
+  .meta-right {
+    font-size: 11.5px;
+    color: var(--muted);
+    font-family: Consolas, monospace;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .pill {
+    padding: 3px 9px;
+    border-radius: 999px;
+    border: 1px solid rgba(34, 197, 94, 0.45);
+    background: rgba(34, 197, 94, 0.12);
+    color: #86efac;
+    font-weight: 700;
+  }
+
+  /* Main Split */
+  .main {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+  }
+  .canvas-wrap {
+    flex: 1;
+    min-width: 0;
+    position: relative;
+    overflow: auto;
+    padding: 18px 24px;
+  }
+  .canvas-inner {
+    min-width: 1120px;
+    min-height: 760px;
+    position: relative;
+  }
+
+  /* Right Inspector Drawer */
+  .inspector {
+    width: 340px;
+    flex-shrink: 0;
+    background: rgba(13, 27, 46, 0.94);
+    border-left: 1px solid var(--border);
+    padding: 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    overflow-y: auto;
+  }
+  .ins-hdr {
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 12px;
+  }
+  .ins-tag {
+    display: inline-block;
+    font-size: 10.5px;
+    font-weight: 700;
+    padding: 2px 8px;
+    border-radius: 999px;
+    margin-bottom: 6px;
+  }
+  .ins-title { font-size: 16.5px; font-weight: 700; color: #f8fafc; }
+  .ins-sub { font-size: 12px; color: var(--muted); margin-top: 3px; }
+  .ins-block {
+    background: #081324;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 11px 13px;
+  }
+  .ins-block h4 {
+    font-size: 11.5px;
+    color: var(--cyan);
+    margin-bottom: 6px;
+    letter-spacing: 0.5px;
+  }
+  .ins-block p, .ins-block li {
+    font-size: 12.3px;
+    color: #cbd5e1;
+    line-height: 1.6;
+  }
+  .ins-block ul { padding-left: 16px; }
+  .ins-block code {
+    font-family: Consolas, monospace;
+    font-size: 11.5px;
+    background: #132844;
+    color: #7dd3fc;
+    padding: 1px 5px;
+    border-radius: 3px;
+  }
+
+  /* Mindmap Nodes */
+  .mm-svg {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+  }
+  .mm-node {
+    position: absolute;
+    border-radius: 9px;
+    padding: 8px 12px;
+    cursor: pointer;
+    transition: transform 0.14s, box-shadow 0.14s, opacity 0.18s;
+    border: 1.5px solid var(--border);
+    background: var(--panel);
+  }
+  .mm-node:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.4);
+    border-color: var(--cyan);
+  }
+  .mm-node.selected {
+    border-color: var(--cyan);
+    box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.32), 0 8px 22px rgba(0,0,0,0.45);
+  }
+  .mm-node.dim { opacity: 0.22; }
+  .mm-node.root {
+    background: linear-gradient(135deg, #0c3b66, #0e6073);
+    border: 2px solid #38bdf8;
+    color: #fff;
+    padding: 13px 16px;
+    box-shadow: 0 0 26px rgba(56, 189, 248, 0.24);
+  }
+  .mm-node.branch {
+    background: #10233d;
+    border-width: 2px;
+    padding: 9px 13px;
+  }
+  .mm-node .nt { font-size: 12.8px; font-weight: 700; color: #f8fafc; display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  .mm-node.root .nt { font-size: 14.5px; }
+  .mm-node .ns { font-size: 10.8px; color: var(--muted); margin-top: 2px; font-family: Consolas, "Microsoft YaHei", monospace; }
+  .mm-badge {
+    font-size: 9.5px;
+    font-weight: 700;
+    padding: 1px 6px;
+    border-radius: 999px;
+    white-space: nowrap;
+  }
+  .st-base   { background: rgba(34, 197, 94, 0.18); color: #86efac; border: 1px solid rgba(34, 197, 94, 0.45); }
+  .st-clean  { background: rgba(245, 158, 11, 0.2); color: #fcd34d; border: 1px solid rgba(245, 158, 11, 0.5); }
+  .st-pr2    { background: rgba(167, 139, 250, 0.2); color: #ddd6fe; border: 1px solid rgba(167, 139, 250, 0.5); }
+  .st-plan   { background: rgba(56, 189, 248, 0.16); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.45); }
+
+  /* Footer Legend */
+  footer {
+    height: 34px;
+    background: #060d18;
+    border-top: 1px solid var(--border);
+    padding: 0 20px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 11px;
+    color: var(--muted);
+    flex-shrink: 0;
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand">
+    <div class="logo">AW</div>
+    <div>
+      <h1>AeroWeaver (`afsim_aei`) 项目架构思维导图与 PR 演进看板</h1>
+      <small>点击任意模块查看源码路径、职责与 PR 变更记录 · 顶部可按演进状态高亮筛选</small>
+    </div>
+  </div>
+
+  <div class="filters" id="filterBar">
+    <button class="f-btn active" data-filter="all">全部模块</button>
+    <button class="f-btn" data-filter="base"><span class="dot" style="background:#22c55e;"></span>基线稳态</button>
+    <button class="f-btn" data-filter="clean"><span class="dot" style="background:#f59e0b;"></span>刚瘦身 (3793ffb)</button>
+    <button class="f-btn" data-filter="pr2"><span class="dot" style="background:#a78bfa;"></span>PR #2 待合入</button>
+    <button class="f-btn" data-filter="plan"><span class="dot" style="background:#38bdf8;"></span>后续规划 (A09/A03/A04)</button>
+  </div>
+
+  <div class="meta-right">
+    <span class="pill">pytest 381/381 全绿</span>
+    <span>548 files · afsim_aei</span>
+  </div>
+</header>
+
+<div class="main">
+  <div class="canvas-wrap">
+    <div class="canvas-inner" id="mindmapCanvas">
+      <svg class="mm-svg" id="mmSvg" width="1180" height="820"></svg>
+    </div>
+  </div>
+
+  <aside class="inspector" id="inspector">
+    <!-- Populated dynamically on click -->
+  </aside>
+</div>
+
+<footer>
+  <span>💡 后续每次 PR 合并后，只需更新本文件顶部的 <code>ARCH_DATA</code> JSON 中对应节点的 <code>status</code> 与 <code>changelog</code>，即可在 GitHub PR Diff 和本图上同步高亮最新演进！</span>
+  <span>更新日期：2026-12-18 · 基线：origin/afsim_aei (3793ffb)</span>
+</footer>
+
+<script>
+// ══════════════════════════════════════════════════════════════════════════════
+// 架构思维导图数据源（后续每次 PR 审核通过后，只需增量更新此 JSON！）
+// status: "base" (基线稳态) | "clean" (本次瘦身3793ffb) | "pr2" (PR#2待合入) | "plan" (后续规划)
+// ══════════════════════════════════════════════════════════════════════════════
+const ARCH_DATA = {
+  id: "root",
+  title: "AeroWeaver · afsim_aei",
+  sub: "548 文件 · 干净里程碑基线",
+  status: "clean",
+  badge: "3793ffb",
+  paths: ["E:\\pastar\\AEI_code\\AeroWeaver", "origin/afsim_aei"],
+  summary: "新质无人装备数字孪生 DEAD 多机协同主干分支。已完成方案 B 彻底瘦身（-26,535 行，净减 73 个冗余/遗留文件，消除全部硬编码路径，pytest 381 全绿）。",
+  changelog: [
+    "2026-12-18 (3793ffb)：移出 AeroWeaver启动命令.txt、删 frontend-v2 / backend/legacy / start-local.*，消除 3 个 .ps1 硬编码。",
+    "2026-12-17 (acf2b93 / 65448b2)：上线台湾离线地形底图 + 修复 CI README 契约。",
+    "2026-12-14 (9a4c4b8)：接入 Kimi (kimi-3.1p) 通道并修复温度/token 适配。"
+  ],
+  branches: [
+    {
+      id: "b-ui",
+      title: "1. 交互与综合显控层",
+      sub: "frontend/ · 端口 :5002",
+      color: "#38bdf8",
+      status: "clean",
+      badge: "已去重",
+      paths: ["frontend/src/", "frontend/dist/", "frontend/public/basemaps/"],
+      summary: "面向战场指挥官与操作员的浏览器综合显控端。已清理冗余的 frontend-v2/（63 文件），统一只维护 frontend/。",
+      changelog: ["3793ffb：删除重复的 frontend-v2/ 备份目录，消除双份维护成本。"],
+      children: [
+        {
+          id: "n-ui-map",
+          title: "战区全局态势图（台湾地形）",
+          sub: "App.jsx · basemaps/taiwan_terrain.png",
+          status: "base",
+          badge: "基线",
+          paths: ["frontend/src/App.jsx", "frontend/src/basemapConfig.js", "frontend/public/basemaps/taiwan_terrain.png"],
+          summary: "实时展示蓝方 8 机、红方 5 节点、SAM 射界、黑板认领连线及离线台湾二维地形底图。",
+          changelog: ["65448b2：合入离线台湾地形底图与 UI v2 前端同步。"]
+        },
+        {
+          id: "n-ui-cmd",
+          title: "三步指挥交互与确认门",
+          sub: "CommunicationFeed · MissionBriefing",
+          status: "base",
+          badge: "基线",
+          paths: ["frontend/src/components/CommunicationFeed.jsx", "frontend/src/components/MissionBriefing.jsx"],
+          summary: "承载「启动 DEAD 任务 → 批准执行确认卡 → 清场 → 返航」核心人机协同闭环与通道切换（ollama / kimi）。",
+          changelog: ["63bdc48：确认卡状态跨视图持久化；修复「使用全局」按钮路由。"]
+        },
+        {
+          id: "n-ui-hdd",
+          title: "按需 11 页 HDD 抽屉 + A03 联动",
+          sub: "原型已定稿 · 待 Step 3 回写",
+          status: "plan",
+          badge: "规划 A03",
+          paths: ["综合显控系统开发/数字孪生综合显控系统-原型-1920x1080.html"],
+          summary: "主界面保持指挥官视角，按需从右侧滑出飞行智能体 11 页 HDD 下视显示器；并接入历史回放时间轴、外部智能体回执与容器管理入口。",
+          changelog: ["2026-12-15：1920×1080 指挥官主控 + 按需 HDD 抽屉原型定稿。"]
+        }
+      ]
+    },
+    {
+      id: "b-app",
+      title: "2. 应用服务与对外门面",
+      sub: "backend/app/ · 端口 :5001",
+      color: "#2dd4bf",
+      status: "base",
+      badge: "FastAPI",
+      paths: ["backend/app/main.py", "backend/app/state.py", "backend/app/services/task_runner.py"],
+      summary: "承接试验应用层 M04 核心服务端：Socket.IO 实时推送、REST API、多 LLM 路由、以及对外 MCP Server。",
+      changelog: ["3793ffb：彻底删除旧版 backend/legacy/server_flask.py（270 KB）。"],
+      children: [
+        {
+          id: "n-app-llm",
+          title: "多 LLM 路由与 IO 取证",
+          sub: "llm_client.py · ollama / kimi-3.1p",
+          status: "base",
+          badge: "基线",
+          paths: ["backend/llm_client.py", "backend/app/routers/llm_config.py", "backend/llm_config_store.py"],
+          summary: "支持 Ollama 本地模型与 Kimi 等 OpenAI 兼容网关热切换，内置 AEROWEAVER_LOG_LLM_IO 全量取证开关。",
+          changelog: ["9a4c4b8：为 kimi* 模型自动强制 temperature=1 且 max_tokens>=1024。"]
+        },
+        {
+          id: "n-app-mcp",
+          title: "MCP Server 对外门面 (/mcp)",
+          sub: "8 commander_* + sim_get_status (PR#2)",
+          status: "pr2",
+          badge: "PR #2 + A04",
+          paths: ["backend/app/mcp_server.py", "tests/test_mcp_server.py"],
+          summary: "FastMCP streamable-HTTP 单端点。已有 8 个 commander_* 工具；PR #2 拟新增 sim_get_status()；后续 Stage 1 对齐 A04 补齐实体版本查询、请求回执查询与 Token 鉴权。",
+          changelog: ["PR #2 (待修重合入)：新增只读工具 sim_get_status()。"]
+        },
+        {
+          id: "n-app-a09",
+          title: "A09 应用层数据汇总底座",
+          sub: "RunSummary v1 · 6 路来源追溯",
+          status: "plan",
+          badge: "规划 A09",
+          paths: ["(拟新建) backend/app/services/run_summary.py"],
+          summary: "按 run_id 汇总配置/状态/图像/回执/回放/评测 6 路来源，支持幂等去重、缺项显式标记（READY/MISSING/PENDING）与迟到补齐。",
+          changelog: ["P0 规划：先冻结 RunSummary v1 契约并用离线样包跑通自测。"]
+        }
+      ]
+    },
+    {
+      id: "b-sead",
+      title: "3. 智能体决策与执行引擎",
+      sub: "backend/sead/ · 行为树 + 黑板",
+      color: "#a78bfa",
+      status: "base",
+      badge: "核心稳态",
+      paths: ["backend/sead/runtime.py", "backend/sead/mission.py", "backend/sead/behavior_tree.py"],
+      summary: "「自然语言 → 单机 LLM 选技 → 行为树（4Hz）→ 黑板动态派活 → 6DOF 航迹参考指令」的四层执行中枢。",
+      changelog: ["b3c1070：ScenarioPack 多想定解耦 + 上下文工程精简，单机选技一次采纳率 100%。"],
+      children: [
+        {
+          id: "n-sead-plan",
+          title: "参谋分解 + 多想定规则包",
+          sub: "ScenarioPack · seed_preplan",
+          status: "base",
+          badge: "基线",
+          paths: ["backend/sead/runtime.py", "backend/sead/doctrine.py"],
+          summary: "不同想定（DEAD / 后续 SEAD）独立挂载交战规则与技能包；确认后经 seed_preplan 落初始目标预案。",
+          changelog: ["b3c1070：规则+技能包解耦；确认卡透出 target_plan 预案。"]
+        },
+        {
+          id: "n-sead-bb",
+          title: "任务黑板动态派活",
+          sub: "mission.py · 原子抢单 + 跟进配对",
+          status: "pr2",
+          badge: "PR #2 双钟",
+          paths: ["backend/sead/mission.py"],
+          summary: "线程锁保护的共享白板：claim_next 原子抢单、pair_follow_target 5机打4雷达跟进补刀、AR/重型机分表互补，全程零 LLM。",
+          changelog: ["PR #2：补充清场就绪/请求与武器开火双钟事件锚点。"]
+        },
+        {
+          id: "n-sead-bt",
+          title: "行为树执行引擎 (py_trees)",
+          sub: "behavior_tree.py · 5 技能 1:1 绑定",
+          status: "base",
+          badge: "基线",
+          paths: ["backend/sead/behavior_tree.py"],
+          summary: "每技能 1:1 绑定一棵树，ROE 硬门（ClearanceGranted）写死在树内；叶子节点调用 fly_to 下发航点/高度/速度参考指令。",
+          changelog: ["85c2125 / 73fdc13：到位续租保护 + 单机 RTB 脱离战斗释放认领。"]
+        }
+      ]
+    },
+    {
+      id: "b-sim",
+      title: "4. 仿真接入与物理推演层",
+      sub: "adapters/ + runtime/ + afsim/",
+      color: "#22c55e",
+      status: "pr2",
+      badge: "去重升级",
+      paths: ["backend/adapters/", "runtime/xio_sead/", "afsim/xio/data/cluster_sead_aw/"],
+      summary: "连接 AeroWeaver 与 AFSIM 2.9 的 UDP/XIO 实时桥、6DOF 动力学飞控、以及原始遥测/事件录制器。",
+      changelog: ["保护资产：完整保留 runtime/xio_sead/ (56MB) 与 afsim/ (8.5MB) 免编译依赖。"],
+      children: [
+        {
+          id: "n-sim-bridge",
+          title: "AFSIM 适配器与 AEI 桥",
+          sub: "afsim_adapter.py · 19001/19002",
+          status: "base",
+          badge: "基线",
+          paths: ["backend/adapters/afsim_adapter.py", "backend/adapters/aei_bridge.py", "runtime/xio_sead/bridge/"],
+          summary: "负责下发 WAYPOINT / ROUTE_PLAN / 武器发射指令，后台每 2s 维护 8s TTL 租约续期，接收 10Hz 权威状态与武器裁决。",
+          changelog: ["85c2125：到位 ≤1km 跳过冗余续租。"]
+        },
+        {
+          id: "n-sim-rec",
+          title: "原始数据录制器 (主键判重)",
+          sub: "afsim_recorder.py · events/telemetry",
+          status: "pr2",
+          badge: "PR #2 亮点",
+          paths: ["backend/adapters/afsim_recorder.py", "tests/test_afsim_recorder.py"],
+          summary: "落盘 telemetry.csv / events.jsonl / manifest.json；PR #2 已实现按 (command_id, seq, status) 判重并补齐 3 个审计计数（仍需确认停链优雅关闭）。",
+          changelog: ["PR #2：打掉 3,772 行快照重复，record_seq 连续零缺号。"]
+        },
+        {
+          id: "n-sim-p6dof",
+          title: "AFSIM 2.9 场景与 P6DOF 飞控",
+          sub: "cluster_sead_aw · WSF_P6DOF_MOVER",
+          status: "base",
+          badge: "保护基线",
+          paths: ["afsim/xio/data/cluster_sead_aw/", "afsim/xio/data/p6dof_types/"],
+          summary: "蓝方 8 机（ISR/AR×5/重型机×2）× 红方 5 节点（SAM×2/火控/监视/指挥所），内环飞控自动解算气动舵面与油门。",
+          changelog: ["支持 FastDebug 4× 加速，默认 45 分钟仿真上限。"]
+        }
+      ]
+    },
+    {
+      id: "b-ops",
+      title: "5. 工程基建、测试与跑批治理",
+      sub: "tests/ · scripts/ · 启停脚本",
+      color: "#f59e0b",
+      status: "clean",
+      badge: "已去硬编码",
+      paths: ["start-ui-v2.ps1", "stop-ui-v2.ps1", "run_sead_aw.ps1", "tests/", ".github/workflows/ci.yml"],
+      summary: "保障多人协作（你 + 实习生 + 仓库作者）高效无摩擦的启停脚本、CI 测试护栏与外围自动化实验流水线。",
+      changelog: ["3793ffb：3 个官方 .ps1 全部改为相对路径+环境变量，删 start/stop-local.* 与个人笔记。"],
+      children: [
+        {
+          id: "n-ops-ctl",
+          title: "无硬编码官方启停套件",
+          sub: "start-ui-v2 / stop-ui-v2 / run_sead_aw",
+          status: "clean",
+          badge: "刚修复",
+          paths: ["start-ui-v2.ps1", "stop-ui-v2.ps1", "run_sead_aw.ps1"],
+          summary: "统一优先读 $PSScriptRoot 与环境变量（AFSIM_BIN / AEROWEAVER_RUNTIME_DIR / AEROWEAVER_PYTHON），换机拉代码开箱即用。",
+          changelog: ["3793ffb：彻底移除 E:\\pastar\\ 与 D:\\software\\ 硬编码，实测 FastDebug 全链就绪。"]
+        },
+        {
+          id: "n-ops-ci",
+          title: "单元测试与 GitHub CI",
+          sub: "tests/ (381 passed) · ci.yml",
+          status: "base",
+          badge: "381 全绿",
+          paths: ["tests/", ".github/workflows/ci.yml"],
+          summary: "每次 push 和 PR 自动运行全量 pytest（含 MCP 契约 14 例、行为树、Doctrine、API 路由测试）。",
+          changelog: ["3793ffb 验收：381 passed，0 failed。"]
+        },
+        {
+          id: "n-ops-batch",
+          title: "自动化跑批与指标采集流水线",
+          sub: "scripts/experiments/ (PR #2 归位)",
+          status: "pr2",
+          badge: "PR #2 整理",
+          paths: ["scripts/experiments/batch_runner.py", "scripts/experiments/metrics_extractor.py"],
+          summary: "桑晨晰开发的无人干预跑批 + 4 大类行为指标提取脚本；PR #2 审核意见要求归位至 scripts/experiments/ 并移除带硬编码的 sim_ctl.ps1。",
+          changelog: ["PR #2 Review：Request changes 要求目录归位与拆分 uav_1~8 路由。"]
+        }
+      ]
+    }
+  ]
+};
+
+const STATUS_META = {
+  base:  { label: "基线稳态", cls: "st-base", color: "#22c55e" },
+  clean: { label: "刚瘦身 (3793ffb)", cls: "st-clean", color: "#f59e0b" },
+  pr2:   { label: "PR #2 待合入", cls: "st-pr2", color: "#a78bfa" },
+  plan:  { label: "后续规划", cls: "st-plan", color: "#38bdf8" }
+};
+
+let currentFilter = "all";
+let selectedId = "root";
+const nodeMap = {};
+
+function renderMindmap() {
+  const canvas = document.getElementById("mindmapCanvas");
+  const svg = document.getElementById("mmSvg");
+  // Clear old nodes
+  canvas.querySelectorAll(".mm-node").forEach(el => el.remove());
+
+  const rootX = 24, rootY = 345, rootW = 228, rootH = 74;
+  const branchX = 330, branchW = 248, branchH = 56;
+  const childX = 675, childW = 460, childH = 44;
+
+  let svgPaths = "";
+  const totalHeight = 820;
+  svg.setAttribute("height", totalHeight);
+
+  // Build Root Node
+  nodeMap[ARCH_DATA.id] = ARCH_DATA;
+  createNodeEl(ARCH_DATA, rootX, rootY, rootW, "root");
+
+  // Layout 5 branches evenly
+  let curY = 18;
+  ARCH_DATA.branches.forEach((b) => {
+    nodeMap[b.id] = b;
+    const childCount = b.children.length;
+    const groupH = childCount * (childH + 8) - 8;
+    const bY = curY + (groupH - branchH) / 2;
+
+    createNodeEl(b, branchX, bY, branchW, "branch", b.color);
+
+    // Cubic bezier from Root -> Branch
+    const rOutX = rootX + rootW, rOutY = rootY + rootH / 2;
+    const bInX = branchX, bInY = bY + branchH / 2;
+    const mid1 = (rOutX + bInX) / 2;
+    const bDim = !matchesFilter(b) && !b.children.some(matchesFilter);
+    svgPaths += `<path d="M ${rOutX} ${rOutY} C ${mid1} ${rOutY}, ${mid1} ${bInY}, ${bInX} ${bInY}" fill="none" stroke="${b.color}" stroke-width="2.2" stroke-opacity="${bDim ? 0.14 : 0.72}"/>`;
+
+    // Children
+    b.children.forEach((c, idx) => {
+      nodeMap[c.id] = c;
+      const cY = curY + idx * (childH + 8);
+      createNodeEl(c, childX, cY, childW, "leaf", b.color);
+
+      const bOutX = branchX + branchW, bOutY = bY + branchH / 2;
+      const cInX = childX, cInY = cY + childH / 2;
+      const mid2 = (bOutX + cInX) / 2;
+      const cDim = !matchesFilter(c);
+      svgPaths += `<path d="M ${bOutX} ${bOutY} C ${mid2} ${bOutY}, ${mid2} ${cInY}, ${cInX} ${cInY}" fill="none" stroke="${b.color}" stroke-width="1.6" stroke-opacity="${cDim ? 0.12 : 0.58}"/>`;
+    });
+
+    curY += groupH + 22;
+  });
+
+  svg.setAttribute("height", Math.max(820, curY + 10));
+  canvas.style.minHeight = Math.max(820, curY + 10) + "px";
+  svg.innerHTML = svgPaths;
+  renderInspector(nodeMap[selectedId] || ARCH_DATA);
+}
+
+function matchesFilter(node) {
+  if (currentFilter === "all") return true;
+  return node.status === currentFilter;
+}
+
+function createNodeEl(node, x, y, w, kind, accentColor) {
+  const el = document.createElement("div");
+  const isDim = kind !== "root" && !matchesFilter(node) && !(node.children && node.children.some(matchesFilter));
+  el.className = `mm-node ${kind} ${node.id === selectedId ? "selected" : ""} ${isDim ? "dim" : ""}`;
+  el.style.left = x + "px";
+  el.style.top = y + "px";
+  el.style.width = w + "px";
+  if (kind === "branch" && accentColor) el.style.borderLeftColor = accentColor;
+  if (kind === "leaf" && accentColor) el.style.borderLeft = `3px solid ${accentColor}`;
+
+  const st = STATUS_META[node.status] || STATUS_META.base;
+  el.innerHTML = `
+    <div class="nt">
+      <span>${node.title}</span>
+      <span class="mm-badge ${st.cls}">${node.badge || st.label}</span>
+    </div>
+    <div class="ns">${node.sub}</div>
+  `;
+  el.onclick = () => {
+    selectedId = node.id;
+    renderMindmap();
+  };
+  document.getElementById("mindmapCanvas").appendChild(el);
+}
+
+function renderInspector(node) {
+  const st = STATUS_META[node.status] || STATUS_META.base;
+  const el = document.getElementById("inspector");
+  el.innerHTML = `
+    <div class="ins-hdr">
+      <span class="ins-tag ${st.cls}">${st.label} · ${node.badge || ""}</span>
+      <div class="ins-title">${node.title}</div>
+      <div class="ins-sub">${node.sub}</div>
+    </div>
+    <div class="ins-block">
+      <h4>模块核心职责</h4>
+      <p>${node.summary}</p>
+    </div>
+    <div class="ins-block">
+      <h4>对应仓库路径</h4>
+      <ul>${(node.paths || []).map(p => `<li><code>${p}</code></li>`).join("")}</ul>
+    </div>
+    <div class="ins-block">
+      <h4>PR / 版本演进记录</h4>
+      <ul>${(node.changelog || []).map(c => `<li>${c}</li>`).join("")}</ul>
+    </div>
+    <div class="ins-block" style="border-color:rgba(56,189,248,0.35);">
+      <h4>如何用本图追踪后续 PR？</h4>
+      <p>每次审过一个 PR 并合入 <code>afsim_aei</code> 后，只需在 <code>ARCH_DATA</code> 中对应节点的 <code>changelog</code> 追加一行 commit/PR 记录，并把 <code>status</code> 改为最新标签即可，团队成员双击打开或按顶部筛选按钮就能秒看全局变化。</p>
+    </div>
+  `;
+}
+
+document.querySelectorAll("#filterBar .f-btn").forEach(btn => {
+  btn.onclick = () => {
+    currentFilter = btn.dataset.filter;
+    document.querySelectorAll("#filterBar .f-btn").forEach(b => b.classList.toggle("active", b === btn));
+    renderMindmap();
+  };
+});
+
+renderMindmap();
+</script>
+</body>
+</html>
