@@ -24,7 +24,7 @@
 批次级：``rounds.csv``（一行一轮，运行状态）、``summary.json``。
 
 LLM IO 取证：后端进程需设置环境变量 ``AEROWEAVER_LOG_LLM_IO=1``（写
-``logs/llm_io_YYYY-MM-DD.txt``，每次调用记录完整时间/module/model/输入/输出），
+``logs/llm_io_YYYY-MM-DD.txt``，每次调用记录完整时间戳/输入/输出），
 batch_runner 按本轮时间窗切进 ``raw/llm_io.txt``。
 
 可重复性：每轮输入一字不差（固定指令文本），清场/返航由枚举策略决定，消除
@@ -154,15 +154,21 @@ def _split_llm_io_blocks(text: str) -> list[str]:
 
 
 def _llm_io_block_epoch(block: str) -> float | None:
-    """读取新版 _io_trace 块头里的 ISO-8601 时间戳（解析失败返回 None）。"""
+    """读取新版 _io_trace 块头里的 ISO-8601 时间戳（解析失败返回 None）。
+
+    兼容两种头格式：
+    - ``╔══ <ISO> | module=... | model=... | kind=... ═══``
+    - ``╔══ <ISO> ══ <kind> ═════...``
+    """
     head = block.splitlines()[0] if block else ""
     if not head.startswith("╔══ "):
         return None
     meta = head[len("╔══ "):].strip()
-    if meta.endswith(" ═══"):
-        meta = meta[:-len(" ═══")].rstrip()
-    fields = meta.split(" | ")
-    return _iso_epoch(fields[0]) if fields else None
+    match = re.match(
+        r"(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2}))",
+        meta,
+    )
+    return _iso_epoch(match.group(1)) if match else None
 
 
 def _num(value: Any) -> float | None:
@@ -1124,7 +1130,7 @@ class BatchRunner:
         """把本轮时间窗内的 LLM 调用取证（AEROWEAVER_LOG_LLM_IO）切进 raw/llm_io.txt。
 
         后端按 ``AEROWEAVER_LOG_LLM_IO=1`` 写 ``logs/llm_io_YYYY-MM-DD.txt``：每次调用
-        一个 ``╔══ ... ═══`` 文本块，块内含完整时间戳/module/model/输入/输出。这里按本轮
+        一个 ``╔══ ... ═══`` 文本块，块内含完整时间戳/输入/输出。这里按本轮
         时间窗筛选后原样拼接；开关未开或文件不存在时写空文件，不中断本轮。
         """
         blocks: list[str] = []
