@@ -31,11 +31,20 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 
-$Repo         = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+$AeroWeaverDir = if (-not [string]::IsNullOrWhiteSpace($env:AEROWEAVER_DIR)) {
+    $env:AEROWEAVER_DIR
+} else {
+    Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+}
+$Repo         = $AeroWeaverDir
 $ScenarioDir  = if (-not [string]::IsNullOrWhiteSpace($env:AEROWEAVER_SCENARIO_DIR)) {
     $env:AEROWEAVER_SCENARIO_DIR
+} elseif (Test-Path -LiteralPath (Join-Path $AeroWeaverDir 'bridge_sead_config.txt')) {
+    $AeroWeaverDir
+} elseif (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'bridge_sead_config.txt')) {
+    $PSScriptRoot
 } else {
-    Join-Path $Repo 'afsim\xio\data\cluster_sead_aw'
+    Join-Path $AeroWeaverDir 'afsim\xio\data\cluster_sead_aw'
 }
 $AfsimBin     = if (-not [string]::IsNullOrWhiteSpace($env:AFSIM_BIN)) {
     $env:AFSIM_BIN
