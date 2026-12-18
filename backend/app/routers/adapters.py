@@ -69,6 +69,30 @@ def api_adapter_status():
         return jsonify({"ok": False, "connected": False, "error": str(e)}, 500)
 
 
+@router.post("/api/adapter/disconnect")
+def api_adapter_disconnect():
+    """Gracefully disconnect adapters before stopping the simulation stack.
+
+    This closes the AFSIM recorder so manifest.json is finalized with
+    status="closed" and files_closed=true before the backend process exits.
+    """
+    from adapters.adapter_manager import get_all_adapters
+
+    disconnected = 0
+    errors: list[str] = []
+    for adapter in get_all_adapters():
+        try:
+            adapter.disconnect()
+            disconnected += 1
+        except Exception as exc:                              # noqa: BLE001
+            errors.append(f"{getattr(adapter, 'name', adapter.__class__.__name__)}: {exc}")
+    return jsonify({
+        "ok": not errors,
+        "disconnected": disconnected,
+        "errors": errors,
+    }, 200 if not errors else 500)
+
+
 @router.post("/api/adapter/connect")
 def api_adapter_connect(payload: AdapterConnectRequest = AdapterConnectRequest()):
     """Explicitly switch between the default mock runtime and a UE4 AirSim backend."""

@@ -273,7 +273,7 @@ class ClaimArTarget(SeadNode):
     def update(self) -> Status:
         if self.aborted():
             return Status.FAILURE
-        claimed = self.ctx.mission.claim_next(self.ctx.robot_id)
+        claimed = self.ctx.mission.claim_next(self.ctx.robot_id, sim_time=self.ctx.sim_time())
         if claimed == self.target:
             return Status.SUCCESS
         return self.ctx.fail(self, f"{self.target} 已被摧毁/被友机认领，或目标类型不匹配")
@@ -494,6 +494,16 @@ class HoldForClearance(SeadNode):
 
     def on_enter(self) -> None:
         self.cycler = LegCycler(self.ctx, self.points, label="防区外待机")
+        ctx = self.ctx
+        # 到达防区外待机位且尚未清场：记录独立的“就绪”时间锚点。指标用它量
+        # “到达待机位→请求清场”，不能拿“雷达网清空”当起点（两者无先后规则）。
+        if not ctx.mission.strike_permitted() and not ctx.mission.all_destroyed():
+            if ctx.mission.should_request(f"clearance_ready:{ctx.robot_id}"):
+                ctx.mission.log(
+                    f"{ctx.robot_id}（{ctx.platform}）到达防区外待机位，弹药就绪",
+                    sim_time=ctx.sim_time(), kind="request",
+                    action="clearance_ready", robot=ctx.robot_id,
+                )
 
     def update(self) -> Status:
         ctx = self.ctx
@@ -507,6 +517,14 @@ class HoldForClearance(SeadNode):
             self.requested = True
             if ctx.mission.should_request("clearance"):
                 alive = ctx.mission.alive_nodes()
+                # 请求落黑板事件流水（kind=request，双钟）：MCP 消费方（批处理/指标采集）
+                # 据此自动下达清场并量测"请求→清场→首打"时延，此前只走聊天通道。
+                ctx.mission.log(
+                    f"{ctx.robot_id}（{ctx.platform}）请求清场许可：弹药就绪，"
+                    f"等待指挥官下达“清场”指令（存活红方节点 {len(alive)} 个）",
+                    sim_time=ctx.sim_time(), kind="request", action="clearance_request",
+                    robot=ctx.robot_id,
+                )
                 ctx.say(
                     f"{ctx.robot_id}（{ctx.platform}）已到达防区外待机位，弹药就绪。"
                     f"当前存活红方节点 {len(alive)} 个：{', '.join(alive) or '无'}。"
@@ -626,7 +644,13 @@ class Fire(SeadNode):
                     and event.get("firing_platform_name") == ctx.platform
                     and event.get("target_platform_name") == self.target):
                 # 开火登记进黑板：BDA 待判窗口以仿真时间为基准，态势页据此显示"打击中"。
-                ctx.mission.record_shot(self.target, ctx.robot_id, ctx.sim_time())
+                # 双钟真值（2026-12-14）：sim 取 FIRED 报文自带时刻，wall 取该报文到达时刻，
+                # 不再用"看到它的这一刻"的广播钟（会晚一帧）。
+                payload_sim = event.get("sim_time_s")
+                ctx.mission.record_shot(
+                    self.target, ctx.robot_id,
+                    float(payload_sim) if payload_sim is not None else ctx.sim_time(),
+                    wall=event.get("_received_wall"))
                 ctx.say(f"{ctx.robot_id}（{ctx.platform}）已对 {self.target} 发射滑翔弹。")
                 return ctx.done(self, f"对 {self.target} 发射 1 枚滑翔弹")
         if time.time() - self.sent_wall > 5.0:
@@ -701,11 +725,12 @@ class Impact(SeadNode):
                 if owner is None or not ctx.adapter.alive(owner):
                     if ctx.mission.promote_follow_claim(self.target, ctx.robot_id):
                         ctx.say(f"{ctx.robot_id} 认领友机已不在位，跟进晋升接管 {self.target} 撞击。")
-            if not ctx.mission.try_begin_arm_impact(self.target, ctx.robot_id):
+            if not ctx.mission.try_begin_arm_impact(self.target, ctx.robot_id,
+                                                    sim_time=ctx.sim_time()):
                 return ctx.fail(self, f"{self.target} 未通过雷达类型、ISR 标记或撞击所有权复核")
             ack = ctx.adapter.call_script(ctx.robot_id, "AwImpact", self.target)
             if ack.get("status") != "OK":
-                ctx.mission.cancel_arm_impact(self.target, ctx.robot_id)
+                ctx.mission.cancel_arm_impact(self.target, ctx.robot_id, sim_time=ctx.sim_time())
                 return ctx.fail(self, f"撞击指令未被仿真接受：{ack.get('status')} {ack.get('reason')}")
             ctx.say(f"{ctx.robot_id}（AR-UAV/{ctx.platform}）抵近 {self.target}，执行反辐射撞击。")
             # The terminal action ends the first-wave occupancy immediately; the
@@ -716,7 +741,7 @@ class Impact(SeadNode):
         if not ctx.adapter.alive(ctx.robot_id):
             return ctx.done(self, f"已对 {self.target} 完成撞击")
         if time.time() - self.sent_wall > 8.0:
-            ctx.mission.cancel_arm_impact(self.target, ctx.robot_id)
+            ctx.mission.cancel_arm_impact(self.target, ctx.robot_id, sim_time=ctx.sim_time())
             return ctx.fail(self, f"撞击未生效（{self.target} 可能已毁）")
         return Status.RUNNING
 
@@ -777,14 +802,15 @@ class WaveStationKeep(SeadNode):
                 return "ISR 已标记存活雷达目标，集群脱离编队进入打击段"
             return None
         if ctx.mission.target_destroyed(seed):
-            ctx.mission.seed_fallback(ctx.robot_id)
+            ctx.mission.seed_fallback(ctx.robot_id, sim_time=ctx.sim_time(),
+                                      reason="seed_target_destroyed")
             return f"预案目标 {seed} 已被友机摧毁，转动态认领其余存活雷达目标"
         if ctx.mission.is_marked(seed):
             return f"预案目标 {seed} 已被 ISR 标记，本机脱离编队进入打击段"
         if (ctx.mission.any_other_marked_radar(seed)
                 and self.entered_wall is not None
                 and time.time() - self.entered_wall > self.seed_timeout_s):
-            ctx.mission.seed_fallback(ctx.robot_id)
+            ctx.mission.seed_fallback(ctx.robot_id, sim_time=ctx.sim_time())
             return f"预案目标 {seed} 超时未标记（其他雷达已有标记），转动态认领/跟进"
         return None
 
