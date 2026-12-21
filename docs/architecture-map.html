@@ -450,9 +450,12 @@ const ARCH_DATA = {
           sub: "afsim_adapter.py · 19001/19002",
           status: "base",
           badge: "基线",
-          paths: ["backend/adapters/afsim_adapter.py", "backend/adapters/aei_bridge.py", "runtime/xio_sead/bridge/"],
-          summary: "负责下发 WAYPOINT / ROUTE_PLAN / 武器发射指令，后台每 2s 维护 8s TTL 租约续期，接收 10Hz 权威状态与武器裁决。",
-          changelog: ["85c2125：到位 ≤1km 跳过冗余续租。"]
+          paths: ["backend/adapters/afsim_adapter.py", "backend/adapters/aei_bridge.py", "backend/app/routers/adapters.py", "runtime/xio_sead/bridge/"],
+          summary: "负责下发 WAYPOINT / ROUTE_PLAN / 武器发射指令，后台每 2s 维护 8s TTL 租约续期，接收 10Hz 权威状态与武器裁决；每轮重启仿真后可在后端进程内重建 AFSIM 适配器。",
+          changelog: [
+            "85c2125：到位 ≤1km 跳过冗余续租。",
+            "2026-12-21：多轮第 2 轮 P6DOF 崩溃修复：新增 POST /api/adapter/reconnect；sim_ctl.ps1 restart-sim 在重启 AFSIM/桥后重建 AfsimSeadAdapter、桥客户端与录制器，不重启 AeroWeaver 后端进程。"
+          ]
         },
         {
           id: "n-sim-rec",
@@ -506,9 +509,9 @@ const ARCH_DATA = {
           status: "base",
           badge: "381 全绿",
           paths: ["tests/", ".github/workflows/ci.yml"],
-          summary: "每次 push 和 PR 自动运行全量 pytest（含 MCP 契约 14 例、行为树、Doctrine、API 路由测试）；PR #2 本地验收 429 passed。",
+          summary: "每次 push 和 PR 自动运行全量 pytest（含 MCP 契约 14 例、行为树、Doctrine、API 路由测试）；PR #2 本地验收 427 passed + 2 subtests。",
           changelog: [
-            "PR #2 验收：pytest -q 429 passed，0 failed。",
+            "PR #2 验收：pytest 427 passed，2 subtests passed，0 failed。",
             "3793ffb 验收：381 passed，0 failed。"
           ]
         },
@@ -519,9 +522,10 @@ const ARCH_DATA = {
           status: "pr2",
           badge: "PR #2 整理",
           paths: ["scripts/experiments/batch_runner.py", "scripts/experiments/metrics_extractor.py", "scripts/experiments/sim_ctl.ps1"],
-          summary: "桑晨晰开发的无人干预跑批 + 4 大类行为指标提取脚本；已归位 scripts/experiments/，sim_ctl.ps1 移入该目录并改用 AFSIM_BIN / AEROWEAVER_PYTHON / AEROWEAVER_RUNTIME_DIR 等环境变量。",
+          summary: "桑晨晰开发的无人干预跑批 + 4 大类行为指标提取脚本；已归位 scripts/experiments/，sim_ctl.ps1 移入该目录并改用 AFSIM_BIN / AEROWEAVER_PYTHON / AEROWEAVER_RUNTIME_DIR 等环境变量；每轮 restart-sim 后重建 AFSIM 适配器，后端进程保持运行。",
           changelog: [
-            "PR #2 Review 更新：6 个跑批/指标脚本与 sim_ctl.ps1 统一归位 scripts/experiments/，去掉本机硬编码；uav_1~8 路由拆分到单独 PR。"
+            "PR #2 Review 更新：6 个跑批/指标脚本与 sim_ctl.ps1 统一归位 scripts/experiments/，去掉本机硬编码；uav_1~8 路由拆分到单独 PR。",
+            "2026-12-21：第二轮 P6DOF 崩溃修复：sim_ctl restart-sim 重启 AFSIM/桥后调用 POST /api/adapter/reconnect，重建 AFSIM 适配器与录制器，避免上一轮租约/桥状态残留；不重启 AeroWeaver 后端。"
           ]
         }
       ]

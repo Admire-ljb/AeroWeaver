@@ -93,6 +93,29 @@ def api_adapter_disconnect():
     }, 200 if not errors else 500)
 
 
+@router.post("/api/adapter/reconnect")
+def api_adapter_reconnect():
+    """Recreate the active adapter without restarting the backend process."""
+    from adapters.adapter_manager import get_primary_adapter, switch_adapter
+
+    adapter = get_primary_adapter()
+    adapter_type = getattr(adapter, "name", "") or os.environ.get("SIM_ADAPTER", "")
+    if not adapter_type:
+        return jsonify({"ok": False, "error": "no active adapter"}, 409)
+    try:
+        ok = switch_adapter(adapter_type, connection_str="", timeout=30.0)
+    except Exception as exc:                                  # noqa: BLE001
+        logger.exception("Failed to reconnect adapter")
+        return jsonify({"ok": False, "error": str(exc)}, 500)
+    refreshed = get_primary_adapter()
+    connected = _adapter_connected(refreshed)
+    return jsonify({
+        "ok": bool(ok and connected),
+        "adapter": adapter_type,
+        "connected": connected,
+    }, 200 if (ok and connected) else 502)
+
+
 @router.post("/api/adapter/connect")
 def api_adapter_connect(payload: AdapterConnectRequest = AdapterConnectRequest()):
     """Explicitly switch between the default mock runtime and a UE4 AirSim backend."""

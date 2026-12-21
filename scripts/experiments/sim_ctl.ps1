@@ -222,7 +222,9 @@ switch ($Action) {
     'restart-sim' {
         if (-not (Test-BackendReady)) { throw "restart-sim 需要后端已就绪（端口 $Port）；请先 -Action start" }
         Start-Sim
-        Write-Host "[sim_ctl] 仿真已重启（保留后端），倍速 $ClockRate，仿真上限 $SimMinutes min"
+        $reconnect = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:$Port/api/adapter/reconnect" -TimeoutSec 30
+        if (-not $reconnect.ok) { throw "[sim_ctl] 重启仿真后 AFSIM 适配器重连失败" }
+        Write-Host "[sim_ctl] 仿真已重启并重建 AFSIM 适配器（保留后端），倍速 $ClockRate，仿真上限 $SimMinutes min"
     }
     'watch' {
         if (-not (Test-BackendReady)) { throw "watch 需要后端已就绪（端口 $Port）；请先 -Action start" }
