@@ -364,7 +364,7 @@ const ARCH_DATA = {
           paths: ["backend/llm_client.py", "backend/app/routers/llm_config.py", "backend/llm_config_store.py"],
           summary: "支持 Ollama 本地模型与 Kimi 等 OpenAI 兼容网关热切换，内置 AEROWEAVER_LOG_LLM_IO 全量取证开关。",
           changelog: [
-            "PR #2：逐机 LLM 路由（uav_1~8 / reasoning_effort）拆分到单独 PR；本 PR 仅保留 llm_io 日志头时间戳增强。",
+            "PR #2（2026-12-18）：逐机 LLM 路由（uav_1~8 / reasoning_effort）拆分到单独 PR；本 PR 仅保留 llm_io 日志头时间戳增强。",
             "9a4c4b8：为 kimi* 模型自动强制 temperature=1 且 max_tokens>=1024。"
           ]
         },
@@ -376,7 +376,7 @@ const ARCH_DATA = {
           badge: "PR #2 + A04",
           paths: ["backend/app/mcp_server.py", "tests/test_mcp_server.py"],
           summary: "FastMCP streamable-HTTP 单端点。已有 8 个 commander_* 工具；PR #2 拟新增 sim_get_status()；后续 Stage 1 对齐 A04 补齐实体版本查询、请求回执查询与 Token 鉴权。",
-          changelog: ["PR #2 (待修重合入)：新增只读工具 sim_get_status()。"]
+          changelog: ["PR #2（2026-12-17）：新增只读工具 sim_get_status()。"]
         },
         {
           id: "n-app-a09",
@@ -419,7 +419,7 @@ const ARCH_DATA = {
           badge: "PR #2 双钟",
           paths: ["backend/sead/mission.py"],
           summary: "线程锁保护的共享白板：claim_next 原子抢单、pair_follow_target 5机打4雷达跟进补刀、AR/重型机分表互补，全程零 LLM。",
-          changelog: ["PR #2：补充清场就绪/请求与武器开火双钟事件锚点。"]
+          changelog: ["PR #2（2026-12-17）：补充清场就绪/请求与武器开火双钟事件锚点。"]
         },
         {
           id: "n-sead-bt",
@@ -454,7 +454,7 @@ const ARCH_DATA = {
           summary: "负责下发 WAYPOINT / ROUTE_PLAN / 武器发射指令，后台每 2s 维护 8s TTL 租约续期，接收 10Hz 权威状态与武器裁决；每轮重启仿真后可在后端进程内重建 AFSIM 适配器。",
           changelog: [
             "85c2125：到位 ≤1km 跳过冗余续租。",
-            "2026-12-21：多轮第 2 轮 P6DOF 崩溃修复：新增 POST /api/adapter/reconnect；sim_ctl.ps1 restart-sim 在重启 AFSIM/桥后重建 AfsimSeadAdapter、桥客户端与录制器，不重启 AeroWeaver 后端进程。"
+            "PR #2（2026-12-21）：多轮第 2 轮 P6DOF 崩溃修复：新增 POST /api/adapter/reconnect；sim_ctl.ps1 restart-sim 在重启 AFSIM/桥后重建 AfsimSeadAdapter、桥客户端与录制器，不重启 AeroWeaver 后端进程。"
           ]
         },
         {
@@ -466,7 +466,7 @@ const ARCH_DATA = {
           paths: ["backend/adapters/afsim_recorder.py", "tests/test_afsim_recorder.py"],
           summary: "落盘 telemetry.csv / events.jsonl / manifest.json；PR #2 已实现按 (command_id, seq, status) 判重并补齐 3 个审计计数；停链前通过 /api/adapter/disconnect 优雅关闭录制器，确保 manifest 为 closed / files_closed=true。",
           changelog: [
-            "PR #2：打掉 3,772 行快照重复，record_seq 连续零缺号；新增优雅断链关闭，manifest 落盘 status=closed、files_closed=true。"
+            "PR #2（2026-12-17）：打掉 3,772 行快照重复，record_seq 连续零缺号；新增优雅断链关闭，manifest 落盘 status=closed、files_closed=true。"
           ]
         },
         {
@@ -511,7 +511,7 @@ const ARCH_DATA = {
           paths: ["tests/", ".github/workflows/ci.yml"],
           summary: "每次 push 和 PR 自动运行全量 pytest（含 MCP 契约 14 例、行为树、Doctrine、API 路由测试）；PR #2 本地验收 427 passed + 2 subtests。",
           changelog: [
-            "PR #2 验收：pytest 427 passed，2 subtests passed，0 failed。",
+            "PR #2（2026-12-21）：验收 pytest 427 passed，2 subtests passed，0 failed。",
             "3793ffb 验收：381 passed，0 failed。"
           ]
         },
@@ -524,8 +524,8 @@ const ARCH_DATA = {
           paths: ["scripts/experiments/batch_runner.py", "scripts/experiments/metrics_extractor.py", "scripts/experiments/sim_ctl.ps1"],
           summary: "桑晨晰开发的无人干预跑批 + 4 大类行为指标提取脚本；已归位 scripts/experiments/，sim_ctl.ps1 移入该目录并改用 AFSIM_BIN / AEROWEAVER_PYTHON / AEROWEAVER_RUNTIME_DIR 等环境变量；每轮 restart-sim 后重建 AFSIM 适配器，后端进程保持运行。",
           changelog: [
-            "PR #2 Review 更新：6 个跑批/指标脚本与 sim_ctl.ps1 统一归位 scripts/experiments/，去掉本机硬编码；uav_1~8 路由拆分到单独 PR。",
-            "2026-12-21：第二轮 P6DOF 崩溃修复：sim_ctl restart-sim 重启 AFSIM/桥后调用 POST /api/adapter/reconnect，重建 AFSIM 适配器与录制器，避免上一轮租约/桥状态残留；不重启 AeroWeaver 后端。"
+            "PR #2（2026-12-18）：Review 更新：6 个跑批/指标脚本与 sim_ctl.ps1 统一归位 scripts/experiments/，去掉本机硬编码；uav_1~8 路由拆分到单独 PR。",
+            "PR #2（2026-12-21）：第二轮 P6DOF 崩溃修复：sim_ctl restart-sim 重启 AFSIM/桥后调用 POST /api/adapter/reconnect，重建 AFSIM 适配器与录制器，避免上一轮租约/桥状态残留；不重启 AeroWeaver 后端。"
           ]
         }
       ]
