@@ -163,9 +163,47 @@ def commander_recall_robot(robot_id: str) -> dict:
             "note": "返航航路已下发，态势页任务卡同步显示返航状态。"}
 
 
+# ══ sim_*：仿真侧（第三批，先落地状态查询）══════════════════════════════════
+
+
+@mcp.tool()
+def sim_get_status() -> dict:
+    """仿真时钟与任务状态：sim_time_s / sim_rate / ended / alive / mission_id /
+    mission_phase / mission_active。只读；批处理与指标采集靠它判断"仿真结束/任务在跑"。"""
+    _source_log("sim_get_status")
+    from app.state import state
+    snapshot = state.get_world_snapshot() or {}
+    sim = snapshot.get("sim") or {}
+    adapter = None
+    try:
+        from adapters.adapter_manager import get_primary_adapter
+        adapter = get_primary_adapter()
+    except Exception:
+        adapter = None
+    alive = False
+    if adapter is not None:
+        try:
+            alive = bool(adapter.sim_alive())
+        except Exception:
+            alive = False
+    mission = getattr(adapter, "mission", None) if adapter is not None else None
+    phase = str(getattr(mission, "phase", "") or "")
+    mission_id = str(getattr(mission, "mission_id", "") or "")
+    return {
+        "ok": True,
+        "sim_time_s": sim.get("sim_time_s"),
+        "sim_rate": sim.get("sim_rate"),
+        "ended": bool(sim.get("ended")),
+        "alive": alive,
+        "mission_id": mission_id,
+        "mission_phase": phase,
+        "mission_active": bool(mission_id) and phase not in ("", "idle", "complete", "timeout", "cancelled"),
+    }
+
+
 # ══ 后续批次占位（骨架，不注册工具）═════════════════════════════════════════
 # platform_*：单机详情+租约 / 传感器态势图 / 只读几何换算（全部只读，第二批）。
-# sim_*：sim_get_status（sim_time/ended/rate）；回放=新能力，待录制链路成熟（第三批）。
+# sim_*：回放为待建新能力，录制链路成熟后再入组（第四批）。
 # ue_*：相机通道列表 / 机视角 JPEG / 场景图（包装 sensors.py 中继，第四批）。
 # 通道层与步骤层工具（fly_to / release / call_script / 终端加速 / 抵近 / 撞击）
 # 永不对外注册——几何与时序归黑板与行为树，适配器无逐机授权。

@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import math
 import threading
 import time
 
@@ -54,6 +55,16 @@ class SeadMission:
         self._lock = threading.RLock()
         self._node_positions: dict[str, tuple[float, float]] = {}
         self._observation_evidence: dict[str, dict] = {}
+        # 双钟地基（2026-12-11）：适配器每帧回填仿真钟，事件未显式给 sim_time 时兜底。
+        # 任务期间跨 reset() 保留（预案/确认事件发生在 reset 之后、首帧之前）。
+        self._last_sim_time: float | None = None
+        # 这个仿真钟是"什么时候"学到的（epoch 墙钟，来自该帧的收包时刻）。
+        # 事件走兜底时会一并记下来，供下游判断这个值有多旧。
+        self._last_sim_wall: float | None = None
+        # 指挥侧时延锚点（参谋分解耗时 = pending_ready_wall - issued_wall）。
+        # 与 snapshot 快照一致：reset() 不清，否则开局 summary 丢掉本轮下达/就绪时刻。
+        self.issued_wall: float | None = None
+        self.pending_ready_wall: float | None = None
         self.reset()
 
     # ---- lifecycle -----------------------------------------------------------------
@@ -82,6 +93,7 @@ class SeadMission:
             self.node_alive: dict[str, bool] = {node: True for node in doctrine.NODES}
             self.node_destroyed_by: dict[str, str] = {}
             self.node_destroyed_sim: dict[str, float] = {}
+            self.node_destroyed_wall: dict[str, float] = {}
             self.marked_nodes: dict[str, dict] = {}
             if mission_id is None:
                 # Only an explicitly reset/new scenario drops prior observations.
@@ -90,7 +102,14 @@ class SeadMission:
             self.requests_sent: set[str] = set()
             self.started_wall: float | None = None
             self.commander_source = ""
+            # 参谋第二段“命令渲染”LLM 的来源：llm / deterministic_fallback / not_attempted
+            self.commander_render_source = ""
             self.plan_source: dict[str, str] = {}
+            # 开局首次技能选择的来源：只在首次 _select_skills 落一次，后续动态认领/清剿不覆盖。
+            # 用于区分“开局 LLM 失败回退”和“开局 LLM 成功、后续由黑板动态派单”。
+            self.initial_plan_source: dict[str, str] = {}
+            # 每机每次失败重规划的 LLM 结果（按发生顺序）：llm_ok / llm_failed
+            self.replan_llm_results: dict[str, list[str]] = {}
             self.arm_impact: dict[str, str] = {}
             self.shots: dict[str, dict] = {}   # 战斗机开火登记（node→最近一发，供 BDA 待判投影）
             self.recalled: set[str] = set()   # 指挥官单机返航（巡逻循环据此停发航路）
@@ -123,7 +142,7 @@ class SeadMission:
         return self.cancel.is_set()
 
     # ---- rules of engagement -------------------------------------------------------
-    def grant_clearance(self, text: str = "") -> bool:
+    def grant_clearance(self, text: str = "", sim_time: float | None = None) -> bool:
         with self._lock:
             # A repeated clearance after HOLD is a real resume order, not a no-op.
             changed = not self.clearance or self.hold
@@ -133,10 +152,11 @@ class SeadMission:
             self.clearance_text = str(text or "")
             self.hold = False
             if changed:
-                self._log("order", f"指挥官下达清场指令：{self.clearance_text}")
+                self._log("order", f"指挥官下达清场指令：{self.clearance_text}",
+                          sim_time=sim_time, action="clearance")
             return changed
 
-    def order_rtb(self) -> bool:
+    def order_rtb(self, sim_time: float | None = None) -> bool:
         """返航（正式指令）：全体存活飞机返回出生空域待命。
 
         记录全局返航标志、召回全体（各机驻留循环据此停发航路）、撤销全部打击
@@ -152,26 +172,29 @@ class SeadMission:
             self.seeded.clear()
             self.seed_fallbacks.clear()
             if changed:
-                self._log("order", "指挥官下达返航指令：全体存活飞机返回出生空域待命")
+                self._log("order", "指挥官下达返航指令：全体存活飞机返回出生空域待命",
+                          sim_time=sim_time, action="rtb")
             return changed
 
-    def order_hold(self) -> bool:
+    def order_hold(self, sim_time: float | None = None) -> bool:
         with self._lock:
             if self.hold:
                 return False
             self.hold = True
-            self._log("order", "指挥官下达暂停指令：重型战斗机保持待机")
+            self._log("order", "指挥官下达暂停指令：重型战斗机保持待机",
+                      sim_time=sim_time, action="hold")
             return True
 
-    def order_abort(self) -> None:
+    def order_abort(self, sim_time: float | None = None) -> None:
         with self._lock:
             self.abort = True
             self.cancel.set()
             self.hold_stop.set()
-            self._log("order", "指挥官下达中止指令：全体返航（恢复默认待机航线）")
+            self._log("order", "指挥官下达中止指令：全体返航（恢复默认待机航线）",
+                      sim_time=sim_time, action="abort")
 
     # ---- per-UAV recall -------------------------------------------------------------
-    def recall(self, robot_id: str) -> bool:
+    def recall(self, robot_id: str, sim_time: float | None = None) -> bool:
         """单机返航＝退出当前作战关系并返回出生空域，不只是停发巡逻航路。
 
         认领、跟进、预案与战斗机偏好全部撤销，目标可供其他存活飞机接棒。
@@ -199,7 +222,8 @@ class SeadMission:
             if fresh:
                 detail = ("，退出 " + "、".join(sorted(released)) + " 作战任务并释放认领；目标可由友机接棒"
                           if released else "，退出当前作战任务")
-                self._log("order", f"指挥官单机返航指令：{robot_id}{detail}，返回出生空域待命")
+                self._log("order", f"指挥官单机返航指令：{robot_id}{detail}，返回出生空域待命",
+                          sim_time=sim_time, action="recall", robot=robot_id)
             return fresh
 
     def is_recalled(self, robot_id: str) -> bool:
@@ -232,17 +256,24 @@ class SeadMission:
         spec = doctrine.NODES[node]
         return spec["lat"], spec["lon"]
 
-    def mark_destroyed(self, node: str, by: str = "", sim_time: float | None = None) -> bool:
-        """Record battle damage; returns True only on the first report for that node."""
+    def mark_destroyed(self, node: str, by: str = "", sim_time: float | None = None,
+                       wall: float | None = None) -> bool:
+        """Record battle damage; returns True only on the first report for that node.
+
+        sim_time / wall 应传 KILLED 报文的仿真时刻与桥收包墙钟（真值），
+        而不是调用方所在轮询周期的广播钟。
+        """
         with self._lock:
             if node not in self.node_alive or not self.node_alive[node]:
                 return False
             self.node_alive[node] = False
             self.node_destroyed_by[node] = by
             self.node_destroyed_sim[node] = float(sim_time) if sim_time is not None else -1.0
+            if wall is not None:
+                self.node_destroyed_wall[node] = float(wall)
             label = doctrine.NODES[node]["label"]
             self._log("bda", f"{node}（{label}）确认摧毁" + (f"，打击者 {by}" if by else ""),
-                      sim_time=sim_time)
+                      sim_time=sim_time, wall=wall, action="destroy", node=node, robot=by)
             return True
 
     def target_destroyed(self, node: str) -> bool:
@@ -250,8 +281,13 @@ class SeadMission:
             return node in self.node_alive and not self.node_alive[node]
 
     def mark_observed(self, node: str, lat: float, lon: float, sim_time: float,
-                      *, source: str = "B_ISR1/geo") -> bool:
-        """Latch a genuine ISR track; return True only for the first valid mark."""
+                      *, wall: float | None = None,
+                      source: str = "B_ISR1/geo") -> bool:
+        """Latch a genuine ISR track; return True only for the first valid mark.
+
+        sim_time 应传航迹自带的 update_time_s（传感器更新时刻），wall 应传该帧
+        到达桥的墙钟——两者都是真值，不要用轮询循环的广播钟。
+        """
         with self._lock:
             if node not in doctrine.NODES or not self.node_alive.get(node, False):
                 return False
@@ -263,10 +299,13 @@ class SeadMission:
                 "lat": float(lat), "lon": float(lon),
                 "last_marked_sim": float(sim_time), "source": source,
             })
+            if wall is not None:
+                entry["first_marked_wall"] = entry.get("first_marked_wall", float(wall))
+                entry["last_marked_wall"] = float(wall)
             self._observation_evidence[node] = dict(entry)
             if first:
                 self._log("sensor", f"ISR 几何航迹标记 {node}（{doctrine.NODES[node]['label']}）",
-                          sim_time=sim_time)
+                          sim_time=sim_time, wall=wall, action="isr_mark", node=node)
             return first
 
     def is_marked(self, node: str) -> bool:
@@ -336,14 +375,17 @@ class SeadMission:
             candidates.sort(key=lambda node: 0 if self.is_marked(node) else 1)
             return candidates[0] if candidates else None
 
-    def claim_next(self, robot: str) -> str | None:
-        """Atomically claim the preferred or next role-valid target."""
+    def claim_next(self, robot: str, sim_time: float | None = None) -> str | None:
+        """Atomically claim the preferred or next role-valid target.
+
+        事件只在 claim() 内落一次（action=claim）；跟进配对不占独占认领位，不落 claim。
+        """
         with self._lock:
             if robot in self.recalled:
                 return None
             target = self.claimable(robot)
             if target is not None:
-                if self.claim(target, robot):
+                if self.claim(target, robot, sim_time=sim_time):
                     if doctrine.ROSTER.get(robot, {}).get("kind") == "arm":
                         self.arm_targets[robot] = target
                     return target
@@ -382,7 +424,7 @@ class SeadMission:
             self.arm_targets[robot] = best
             return best
 
-    def claim(self, node: str, robot: str) -> bool:
+    def claim(self, node: str, robot: str, sim_time: float | None = None) -> bool:
         with self._lock:
             if robot in self.recalled:
                 return False
@@ -394,15 +436,27 @@ class SeadMission:
             if owner is not None and owner != robot:
                 return False
             claim_map[node] = robot
+            # 认领簿真实变动才落事件（重复认领同目标不重复记账）。
+            if owner != robot:
+                self._log("engagement", f"{robot} 认领 {node}",
+                          sim_time=sim_time, action="claim", node=node, robot=robot)
             return True
 
-    def release_claim(self, node: str, robot: str) -> None:
+    def release_claim(self, node: str, robot: str, sim_time: float | None = None,
+                      wall: float | None = None) -> None:
         with self._lock:
+            released = False
             for claim_map in (self.claims, self.striker_claims):
                 if claim_map.get(node) == robot:
                     del claim_map[node]
+                    released = True
+            if released:
+                self._log("engagement", f"{robot} 释放 {node} 认领",
+                          sim_time=sim_time, wall=wall,
+                          action="release", node=node, robot=robot)
 
-    def assign_arm_target(self, robot: str, node: str | None) -> bool:
+    def assign_arm_target(self, robot: str, node: str | None,
+                          sim_time: float | None = None) -> bool:
         with self._lock:
             if doctrine.ROSTER.get(robot, {}).get("kind") != "arm":
                 return False
@@ -411,7 +465,12 @@ class SeadMission:
                 return True
             if not doctrine.target_allowed("arm", node):
                 return False
+            previous = self.arm_targets.get(robot)
             self.arm_targets[robot] = node
+            # 只有"改派"（有旧目标且不同）才是变更轨迹上的 reassign。
+            if previous and previous != node:
+                self._log("engagement", f"{robot} 改派 {previous} → {node}",
+                          sim_time=sim_time, action="reassign", node=node, robot=robot)
             return True
 
     def arm_target(self, robot: str) -> str:
@@ -440,8 +499,9 @@ class SeadMission:
                     self.preferred[robot] = node
                 self.seeded[robot] = node
                 applied[robot] = node
-                self._log("order", f"〔目标预案〕{robot} 初始认领 {node}"
-                                   f"（{doctrine.NODES[node]['label']}）")
+                self._log("plan", f"〔目标预案〕{robot} 初始认领 {node}"
+                                  f"（{doctrine.NODES[node]['label']}）",
+                          action="seed_applied", node=node, robot=robot)
         return applied
 
     def seed_target(self, robot: str) -> str | None:
@@ -450,9 +510,12 @@ class SeadMission:
                 return None
             return self.seeded.get(robot)
 
-    def seed_fallback(self, robot: str) -> None:
-        """预案目标迟迟未被 ISR 标记（WaveStationKeep 超时）：撤销本机预案认领，转入
-        动态认领/跟进；未标记前本机不再重复领回该目标（被标记后重新可领）。"""
+    def seed_fallback(self, robot: str, sim_time: float | None = None, *,
+                      reason: str = "unmarked_timeout") -> None:
+        """预案目标无法按计划生效时撤销本机预案认领，转入动态认领/跟进。
+
+        reason 供指标区分两种回退：unmarked_timeout（超时未被 ISR 标记，默认）与
+        seed_target_destroyed（预案目标先被友机摧毁）。被标记后该目标重新可领。"""
         with self._lock:
             node = self.seeded.pop(robot, None)
             if node is None:
@@ -462,7 +525,12 @@ class SeadMission:
             if self.arm_targets.get(robot) == node:
                 del self.arm_targets[robot]
             self.seed_fallbacks[robot] = node
-            self._log("info", f"{robot} 预案目标 {node} 超时未标记，撤销预案认领转入动态认领/跟进")
+            if reason == "seed_target_destroyed":
+                text = f"{robot} 预案目标 {node} 已被友机摧毁，撤销预案认领转动态认领"
+            else:
+                text = f"{robot} 预案目标 {node} 超时未标记，撤销预案认领转入动态认领/跟进"
+            self._log("plan", text, sim_time=sim_time, action="seed_fallback",
+                      reason=reason, node=node, robot=robot)
 
     def any_other_marked_radar(self, node: str) -> bool:
         """除 node 外是否还有已标记的存活雷达（预案超时回退的条件门）。"""
@@ -476,12 +544,13 @@ class SeadMission:
         with self._lock:
             return any(self.is_marked(node) for node in doctrine.RADAR_TARGET_PRIORITY)
 
-    def finish_arm_assignment(self, robot: str) -> None:
+    def finish_arm_assignment(self, robot: str, sim_time: float | None = None,
+                              wall: float | None = None) -> None:
         """Mark the arm member terminal and release only claims with no impact in flight."""
         with self._lock:
             target = self.arm_targets.get(robot)
             if target and target not in self.arm_impact and self.node_alive.get(target, False):
-                self.release_claim(target, robot)
+                self.release_claim(target, robot, sim_time=sim_time, wall=wall)
             self.paired.pop(robot, None)
 
     def promote_follow_claim(self, node: str, robot: str) -> bool:
@@ -505,7 +574,8 @@ class SeadMission:
             self._log("info", f"{robot} 晋升为 {node} 独占认领者（原认领 {owner or '无'} 已不在位）")
             return True
 
-    def try_begin_arm_impact(self, node: str, robot: str) -> bool:
+    def try_begin_arm_impact(self, node: str, robot: str,
+                             sim_time: float | None = None) -> bool:
         with self._lock:
             if (robot in self.recalled or not doctrine.target_allowed("arm", node)
                     or not self.node_alive.get(node, False)
@@ -514,22 +584,35 @@ class SeadMission:
             owner = self.arm_impact.get(node)
             if owner not in (None, robot):
                 return False
+            fresh = owner != robot
             self.arm_impact[node] = robot
+            if fresh:
+                self._log("engagement", f"{robot} 对 {node} 开始撞击",
+                          sim_time=sim_time, action="impact", node=node, robot=robot)
             return True
 
-    def cancel_arm_impact(self, node: str, robot: str) -> None:
+    def cancel_arm_impact(self, node: str, robot: str, sim_time: float | None = None) -> None:
         with self._lock:
             if self.arm_impact.get(node) == robot:
                 del self.arm_impact[node]
+                self._log("engagement", f"{robot} 取消对 {node} 的撞击",
+                          sim_time=sim_time, action="cancel_impact", node=node, robot=robot)
 
     # ---- strike-in-progress projection (态势页"打击中·待战果评估"的数据源) -----------
-    def record_shot(self, node: str, robot: str, sim_time: float) -> None:
+    def record_shot(self, node: str, robot: str, sim_time: float,
+                    wall: float | None = None) -> None:
         """Register a fighter glide-bomb launch: keeps only the latest shot per node.
 
         补射覆盖旧登记——BDA 待判窗口永远以最新一发为基准（与 Assess 节点语义一致）。
+        sim_time 应传 FIRED 报文自带时刻，wall 应传该报文到达时刻（真值）。
         """
         with self._lock:
-            self.shots[node] = {"robot": str(robot), "sim_time": float(sim_time)}
+            self.shots[node] = {
+                "robot": str(robot), "sim_time": float(sim_time),
+                **({"wall": float(wall)} if wall is not None else {}),
+            }
+            self._log("engagement", f"{robot} 对 {node} 发射滑翔弹",
+                      sim_time=sim_time, wall=wall, action="shot", node=node, robot=robot)
 
     def engagement_snapshot(self) -> dict:
         """Locked copies of the engagement tables for read-only projections."""
@@ -545,19 +628,64 @@ class SeadMission:
             }
 
     # ---- operator-facing bookkeeping ------------------------------------------------
-    def log(self, text: str, sim_time: float | None = None, kind: str = "info") -> None:
-        with self._lock:
-            self._log(kind, text, sim_time=sim_time)
+    def observe_sim_time(self, sim_time: float | None,
+                         wall: float | None = None) -> None:
+        """每帧回填仿真钟（适配器 _watch_loop 调用）。
 
-    def _log(self, kind: str, text: str, sim_time: float | None = None) -> None:
-        self.events.append({
-            "kind": kind,
-            "text": text,
-            "wall": round(time.time(), 3),
-            "sim_time_s": None if sim_time is None else round(float(sim_time), 1),
-        })
-        if len(self.events) > 600:
-            del self.events[:200]
+        事件未显式携带 sim_time 时回退到这里最近一次观测值——这样改派/规则指令等
+        "调用点拿不到 ctx.sim_time()" 的事件也能带上仿真钟，wall 仍按各自发生时刻。
+
+        wall 传该帧的收包墙钟：它与 sim_time 同源（同一帧），下游据此可知这个
+        仿真钟值是"什么时候"学到的。
+        """
+        if sim_time is None:
+            return
+        try:
+            value = float(sim_time)
+        except (TypeError, ValueError):
+            return
+        if not math.isfinite(value):
+            return
+        with self._lock:
+            self._last_sim_time = value
+            if wall is not None:
+                try:
+                    wall_value = float(wall)
+                except (TypeError, ValueError):
+                    wall_value = None
+                self._last_sim_wall = wall_value if wall_value and math.isfinite(wall_value) else None
+
+    def log(self, text: str, sim_time: float | None = None, kind: str = "info",
+            **extra) -> None:
+        with self._lock:
+            self._log(kind, text, sim_time=sim_time, **extra)
+
+    def _log(self, kind: str, text: str, sim_time: float | None = None,
+             wall: float | None = None, **extra) -> None:
+        """Append one event with the double clock (wall + sim_time_s).
+
+        sim_time 缺省回退最近一次 observe_sim_time()；**extra 原样并入事件字典
+        （action/node/robot/reason…），供指标采集按结构化字段消费。
+
+        wall 缺省取"写入这一刻"；由轮询线程补写的事件必须显式传入**事件真正到达
+        的那一刻**（桥收包时记下的墙钟），否则时间戳会比真实发生晚一个轮询周期。
+
+        sim_time 不再圆整（2026-12-14）：报文自带的时刻是仿真步长级的真值，
+        保留一位小数会把 981.03 砍成 981.0，白丢 0.03 仿真秒。显示精度由消费方决定。
+        """
+        with self._lock:
+            if sim_time is None:
+                sim_time = self._last_sim_time
+            event = {
+                "kind": kind,
+                "text": text,
+                "wall": round(time.time() if wall is None else float(wall), 3),
+                "sim_time_s": None if sim_time is None else float(sim_time),
+            }
+            event.update(extra)
+            self.events.append(event)
+            if len(self.events) > 600:
+                del self.events[:200]
 
     def should_request(self, key: str) -> bool:
         """True once per key, so a waiting agent asks the operator a single time."""
@@ -578,6 +706,31 @@ class SeadMission:
             items = self.events if kind is None else [e for e in self.events if e.get("kind") == kind]
             return [dict(e) for e in items[-max(1, min(int(limit), 200)):]]
 
+    def set_plan_source(self, robot_id: str, source: str, *, initial: bool = False) -> None:
+        """Record the latest plan source; initial=True freezes the first-selection source.
+
+        source 取值（新增语义，旧值仍兼容）：
+            llm                   LLM 选出的计划通过校验
+            llm_invalid_fallback  LLM 计划不可用，使用默认计划
+            dynamic_claim         AR 集群由黑板动态认领生成的确定性计划
+            mopup                 战斗机清场后由黑板清剿认领生成的确定性计划
+            fallback              旧数据/旧路径的通用确定性来源
+        """
+        robot = str(robot_id or "")
+        value = str(source or "")
+        with self._lock:
+            self.plan_source[robot] = value
+            if initial:
+                self.initial_plan_source.setdefault(robot, value)
+
+    def record_replan_llm(self, robot_id: str, *, ok: bool) -> None:
+        """Append one failed-step replan outcome: llm_ok (valid plan) or llm_failed."""
+        robot = str(robot_id or "")
+        with self._lock:
+            self.replan_llm_results.setdefault(robot, []).append(
+                "llm_ok" if ok else "llm_failed"
+            )
+
     def summary(self) -> dict:
         with self._lock:
             destroyed = [node for node in doctrine.NODE_PRIORITY if not self.node_alive.get(node, True)]
@@ -595,9 +748,23 @@ class SeadMission:
                 "nodes_destroyed": destroyed,
                 "nodes_alive": [n for n in doctrine.NODE_PRIORITY if n not in destroyed],
                 "node_destroyed_by": dict(self.node_destroyed_by),
+                # 双钟（2026-12-14）：毁伤时刻的仿真钟与墙钟并排给出，供指标直接取用。
+                "node_destroyed_sim": dict(self.node_destroyed_sim),
+                "node_destroyed_wall": dict(self.node_destroyed_wall),
                 "commander_source": self.commander_source,
+                "commander_render_source": self.commander_render_source,
                 "plan_source": dict(self.plan_source),
+                "initial_plan_source": dict(self.initial_plan_source),
+                "replan_llm_results": {
+                    robot: list(outcomes)
+                    for robot, outcomes in self.replan_llm_results.items()
+                },
                 "preplan": dict(self.seeded),
                 "preplan_fallback": dict(self.seed_fallbacks),
                 "recalled": sorted(self.recalled),
+                # 指挥侧时延口径（指标采集/批处理消费）：下达 → 方案就绪 → 任务开跑。
+                # 字段缺失（None）时下游不得自行编造，宁可留空。
+                "mission_issued_wall": getattr(self, "issued_wall", None),
+                "pending_ready_wall": getattr(self, "pending_ready_wall", None),
+                "mission_started_wall": getattr(self, "started_wall", None),
             }

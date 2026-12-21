@@ -69,6 +69,53 @@ def api_adapter_status():
         return jsonify({"ok": False, "connected": False, "error": str(e)}, 500)
 
 
+@router.post("/api/adapter/disconnect")
+def api_adapter_disconnect():
+    """Gracefully disconnect adapters before stopping the simulation stack.
+
+    This closes the AFSIM recorder so manifest.json is finalized with
+    status="closed" and files_closed=true before the backend process exits.
+    """
+    from adapters.adapter_manager import get_all_adapters
+
+    disconnected = 0
+    errors: list[str] = []
+    for adapter in get_all_adapters():
+        try:
+            adapter.disconnect()
+            disconnected += 1
+        except Exception as exc:                              # noqa: BLE001
+            errors.append(f"{getattr(adapter, 'name', adapter.__class__.__name__)}: {exc}")
+    return jsonify({
+        "ok": not errors,
+        "disconnected": disconnected,
+        "errors": errors,
+    }, 200 if not errors else 500)
+
+
+@router.post("/api/adapter/reconnect")
+def api_adapter_reconnect():
+    """Recreate the active adapter without restarting the backend process."""
+    from adapters.adapter_manager import get_primary_adapter, switch_adapter
+
+    adapter = get_primary_adapter()
+    adapter_type = getattr(adapter, "name", "") or os.environ.get("SIM_ADAPTER", "")
+    if not adapter_type:
+        return jsonify({"ok": False, "error": "no active adapter"}, 409)
+    try:
+        ok = switch_adapter(adapter_type, connection_str="", timeout=30.0)
+    except Exception as exc:                                  # noqa: BLE001
+        logger.exception("Failed to reconnect adapter")
+        return jsonify({"ok": False, "error": str(exc)}, 500)
+    refreshed = get_primary_adapter()
+    connected = _adapter_connected(refreshed)
+    return jsonify({
+        "ok": bool(ok and connected),
+        "adapter": adapter_type,
+        "connected": connected,
+    }, 200 if (ok and connected) else 502)
+
+
 @router.post("/api/adapter/connect")
 def api_adapter_connect(payload: AdapterConnectRequest = AdapterConnectRequest()):
     """Explicitly switch between the default mock runtime and a UE4 AirSim backend."""

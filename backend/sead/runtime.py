@@ -37,6 +37,14 @@ SEAD_SKILLS = {
     "striker": {"sead_standoff_hold", "sead_await_clearance", "sead_strike"},
 }
 COGNITIVE_PASSTHROUGH = {"report"}
+# 展示用：plan_source 的取值 → 简短中文标签
+PLAN_SOURCE_LABELS = {
+    "llm": "LLM",
+    "llm_invalid_fallback": "默认",
+    "dynamic_claim": "动态认领",
+    "mopup": "清剿认领",
+    "fallback": "默认",
+}
 # One-word orders the console offers as buttons; alone they never start a mission.
 QUICK_ORDERS = ("清场", "暂停", "汇报战况", "返航")
 _QUESTION_WORDS = ("什么", "为什么", "怎么", "如何", "是否", "能不能", "哪", "解释", "介绍", "吗",
@@ -368,11 +376,14 @@ def run_commander_input(hooks: dict, *, message: str, display_message: str, mode
     sead = hooks["adapter"]().mission
     # After a finished mission the survivors still fly their holding patterns, so a
     # recall (or a status request) stays an order instead of becoming a new mission.
+    # 只有"短命令"才当跟进指令：完整任务书里常含"清场"等词，按关键词路由会把
+    # 新一轮任务误判成 CLEARANCE（第 2 轮起 plan-timeout 的根因）。
+    stripped = str(message or "").strip()
     holding = sead.phase in ("complete", "timeout") and not sead.hold_stop.is_set()
-    if hooks["mission_active"]() or (holding and classify_followup(message)):
+    followup = classify_followup(message)
+    if hooks["mission_active"]() or (holding and followup and len(stripped) <= 20):
         _followup(hooks, message=message, display_message=display_message, sid=sid)
         return
-    stripped = str(message or "").strip()
     if stripped in QUICK_ORDERS:
         hooks["commander_reply"]("COMMANDER", sid, f"当前没有进行中的 DEAD 任务，“{stripped}”未执行。",
                                  intent="CHAT", message=display_message)
@@ -382,6 +393,8 @@ def run_commander_input(hooks: dict, *, message: str, display_message: str, mode
         hooks["commander_reply"]("COMMANDER", sid, inventory_reply, intent="CHAT", message=display_message)
         return
     conversational = mode == "chat" or (mode == "auto" and looks_like_question(message))
+    # 时延口径起点：参谋分解耗时 = pending_ready_wall − mission_issued_wall（指标采集用）。
+    sead.issued_wall = time.time()
     result = _commander_plan(hooks, message, conversational, sid=sid)
     if result.get("type") == "chat":
         state.agent_contexts.append_history("COMMANDER", "user", message)
@@ -399,6 +412,7 @@ def run_commander_input(hooks: dict, *, message: str, display_message: str, mode
             "display_message": display_message,
             "sid": sid,
         }
+        sead.pending_ready_wall = time.time()
     if hooks.get("emit"):
         hooks["emit"]("plan_confirmation_state", plan_confirmation_snapshot(hooks))
     state.push_log("info", "任务分解已生成，等待指挥官确认执行", {"intent": "sead_pending"})
@@ -489,6 +503,11 @@ def _commander_plan(hooks: dict, message: str, conversational: bool, sid: str = 
             if missing:
                 logger.warning("参谋回复渲染缺少 %s，回退确定性文本", missing)
                 rendered = None
+    # 第二段命令渲染的实际来源：大模型成功 / 大模型失败后回退 / 分解未用 LLM 因而未尝试。
+    render_source = (
+        ("llm" if rendered else "deterministic_fallback")
+        if source == "llm" else "not_attempted"
+    )
     if not rendered:
         _stream_mark({"stage": "reply", "delta": fallback_reply, "done": False})
         rendered = fallback_reply
@@ -505,6 +524,7 @@ def _commander_plan(hooks: dict, message: str, conversational: bool, sid: str = 
                                      + (f"\n\n{plan_text}" if plan_text else "")
                                      + f"\n\n〔任务分解来源：{'参谋LLM' if source == 'llm' else '确定性回退（LLM 输出不可用）'}；想定：{pack.short_name}〕")
     normalized["source"] = source
+    normalized["commander_render_source"] = render_source
     state.push_log("info",
                    f"{pack.short_name} 任务分解完成（来源：{source}）——参谋规划耗时：任务分配 {plan_seconds:.1f}s、"
                    f"命令渲染 {render_seconds:.1f}s、合计 {plan_seconds + render_seconds:.1f}s",
@@ -515,8 +535,26 @@ def _commander_plan(hooks: dict, message: str, conversational: bool, sid: str = 
 
 
 # ═══════════════════════════════ mission start ═══════════════════════════════
+def _seed_preplan_with_events(sead, plan: dict[str, str | None], is_alive) -> dict[str, str]:
+    """落 plan 事件后把预案交给黑板。
+
+    存活配对走 seed_preplan（逐条主黑板落 action="seed_applied"）；
+    被存活过滤掉的配对在此落 action="seed_skipped", reason="platform_dead"
+    （指标：预案生效/跳过计数）。返回实际生效的 {robot: node}。
+    """
+    seedable: dict[str, str] = {}
+    for robot_id, node in (plan or {}).items():
+        if is_alive(robot_id):
+            seedable[robot_id] = node
+            continue
+        sead._log("plan", f"预案配对跳过：{robot_id}→{node}（平台已阵亡或不可用）",
+                  action="seed_skipped", reason="platform_dead",
+                  node=node, robot=robot_id)
+    return sead.seed_preplan(seedable)
+
+
 def _start_mission(hooks: dict, result: dict, *, message: str, display_message: str, sid: str,
-                   order_reply: bool = True) -> None:
+                   order_reply: bool = True, confirm_text: str | None = None) -> None:
     state = hooks["state"]
     adapter = hooks["adapter"]()
     mission_id = f"mission-{int(time.time() * 1000)}-{secrets.token_hex(3)}"
@@ -540,7 +578,15 @@ def _start_mission(hooks: dict, result: dict, *, message: str, display_message: 
         # 否则续租泵会持续把待命航点重发进任务航路（UAV_6 偏航事故根因）。
         adapter.begin_mission_control()
         sead.commander_source = str(result.get("source") or "")
+        sead.commander_render_source = str(result.get("commander_render_source") or "")
         sead.started_wall = time.time()
+        # 录制对齐：把 mission_id 写进本段 AFSIM 录制 manifest（best-effort，不阻断任务）。
+        tag_recording = getattr(adapter, "set_recording_mission", None)
+        if callable(tag_recording):
+            try:
+                tag_recording(mission_id)
+            except Exception:
+                logger.warning("recording manifest mission tag failed: %s", mission_id)
         for item in assignments:
             robot_id = item["robot_id"]
             kind = doctrine.ROSTER[robot_id]["kind"]
@@ -552,13 +598,16 @@ def _start_mission(hooks: dict, result: dict, *, message: str, display_message: 
         # 独占认领预案目标、战斗机登记首打偏好；开机即死（无法到场）的飞机跳过，
         # 其预案目标保持无主可动态认领。执行期动态认领/改派机制原样保留为修正层。
         plan = result.get("target_plan") or doctrine.preplan_pairing()
-        applied = sead.seed_preplan({
-            robot_id: node for robot_id, node in plan.items() if adapter.alive(robot_id)
-        })
+        applied = _seed_preplan_with_events(sead, plan, adapter.alive)
         if applied:
             sead.log("目标预案生效（开局初始认领）：" + "、".join(
                 f"{robot}→{node}" for robot, node in sorted(applied.items())), kind="order")
         sead.log("任务开始：" + str(result.get("description") or display_message), kind="mission")
+        # 确认事件（指标：人在回路确认时延）：必须落在上面的 sead.reset(mission_id) 之后，
+        # 否则会被新任务的空事件表清掉；也在各机执行线程启动之前，事件顺序稳定。
+        if confirm_text is not None:
+            sead.log(f"指挥官确认任务分解并开始执行：{confirm_text}",
+                     kind="order", action="confirm")
     except Exception as exc:
         logger.exception("SEAD blackboard preparation failed")
         hooks["commander_reply"]("COMMANDER", sid, f"任务启动失败（DEAD 状态初始化）：{exc}",
@@ -758,9 +807,13 @@ def confirm_pending_plan(hooks: dict, *, approved: bool, sid: str = "", plan_id:
     if approved:
         hooks["commander_reply"]("COMMANDER", target_sid, "已确认，任务开始执行。", intent="ORDER",
                                  message=pending.get("display_message") or "")
+        # 确认事件由 _start_mission 在黑板 reset 之后落盘（见 confirm_text 参数）——
+        # 在这里落会被 sead.reset() 清掉，导致指标缺确认锚点。
+        description = str((pending.get("result") or {}).get("description")
+                          or pending.get("display_message") or "")
         _start_mission(hooks, pending["result"], message=pending.get("message") or "",
                        display_message=pending.get("display_message") or "",
-                       sid=target_sid, order_reply=False)
+                       sid=target_sid, order_reply=False, confirm_text=description)
     else:
         state.push_log("info", "指挥官取消任务分解，未执行", {"intent": "sead_pending"})
         hooks["commander_reply"]("COMMANDER", target_sid, "已取消该任务分解，未执行。",
@@ -812,17 +865,23 @@ def _run_assignment(hooks: dict, assignment: dict, sid: str, mission_id: str) ->
     hooks["agent_message"](robot_id, "COMMANDER",
                            f"已建立数据链（与其余 {len(peers)} 机互通），受领任务：{task.splitlines()[0]}",
                            sid, mission_id=mission_id, kind="agent", inject=True)
+    # 每机重规划次数（指标）：聚合本机每次 execute_plan 返回的 execution["replans"]
+    # （AR 集群接续段与战斗机清剿段会多次执行计划，计数应为累计值）。
+    executions_run = 0
+    replan_total = 0
     try:
         state.mission_progress.record_decision(mission_id, robot_id)
         hooks["emit_progress"](sid)
         steps, source = _select_skills(hooks, robot_id, task, peers=peers)
-        sead.plan_source[robot_id] = source
+        sead.set_plan_source(robot_id, source, initial=True)
         hooks["agent_message"](robot_id, "COMMANDER",
                                plan_text(robot_id, steps) + f"（技能选择来源：{'LLM' if source == 'llm' else '默认计划'}）",
                                sid, mission_id=mission_id, kind="agent", inject=True)
         state.mission_progress.record_plan(mission_id, robot_id, 0.0)
         state.agent_contexts.update_task(robot_id, task, "executing")
         execution = hooks["execute_plan"](task, steps, sid, robot_id, reply_to="COMMANDER") or {}
+        executions_run += 1
+        replan_total += _execution_replans(execution)
         success = bool(execution.get("success"))
         summary = str(execution.get("summary") or "")
 
@@ -842,7 +901,7 @@ def _run_assignment(hooks: dict, assignment: dict, sid: str, mission_id: str) ->
                     success = True
                     summary = (summary + "；" if summary else "") + "全部存活雷达目标已摧毁，本机转编队掩护位"
                     break
-                target = sead.claim_next(robot_id)
+                target = sead.claim_next(robot_id, sim_time=_sim_now(adapter))
                 if not target:
                     # 5 机对 4 雷达：全部雷达被友机独占认领时编入跟进组随队打击，
                     # 不再滞留编队掩护位干等队友战损（UAV_6 "慢半拍" 的直接来源）。
@@ -855,7 +914,7 @@ def _run_assignment(hooks: dict, assignment: dict, sid: str, mission_id: str) ->
                 task = task + f"\n〔集群动态认领：{target}（{doctrine.NODES[target]['label']}）〕"
                 steps = [{"step": 1, "skill": "sead_decoy_strike", "robot": robot_id,
                           "parameters": {"target": target}}]
-                # 仅更新动态认领计划视图，不覆盖初始技能选择的 plan_source（保留 llm 来源）。
+                sead.set_plan_source(robot_id, "dynamic_claim")
                 agent_ctx.record_dynamic_dispatch(
                     robot_id, task=task, plan=steps,
                     note="集群动态认领由任务黑板确定性分配，无需再次调用 LLM。")
@@ -869,6 +928,8 @@ def _run_assignment(hooks: dict, assignment: dict, sid: str, mission_id: str) ->
                                            f"{robot_id} 集群动态认领存活雷达目标 {target}，目标类型与认领校验通过。",
                                            sid, mission_id=mission_id, kind="agent", inject=True)
                 execution = hooks["execute_plan"](task, steps, sid, robot_id, reply_to="COMMANDER") or {}
+                executions_run += 1
+                replan_total += _execution_replans(execution)
                 success = bool(execution.get("success"))
                 summary = str(execution.get("summary") or "")
                 if sead.arm_impact.get(target) == robot_id:
@@ -887,7 +948,9 @@ def _run_assignment(hooks: dict, assignment: dict, sid: str, mission_id: str) ->
                     fail_streak = 0
 
         if kind == "striker":
-            success, summary = _truck_mopup(hooks, robot_id, task, sid, mission_id, success, summary)
+            success, summary, mopup_replans = _truck_mopup(
+                hooks, robot_id, task, sid, mission_id, success, summary)
+            replan_total += mopup_replans
         elif kind == "arm":
             target = sead.arm_target(robot_id)
             if target and sead.target_destroyed(target):
@@ -913,6 +976,15 @@ def _run_assignment(hooks: dict, assignment: dict, sid: str, mission_id: str) ->
     finally:
         if kind == "arm":
             sead.finish_arm_assignment(robot_id)
+        # 每机重规划计数落 agent_ctx（指标：uavs.csv 的 replans；面板只读展示）。
+        # 合成 skill 名不会命中正在运行的技能，故只更新 replans 字段，不改执行状态。
+        if executions_run:
+            try:
+                from sead import agent_ctx
+                agent_ctx.record_execution(robot_id, skill="sead_assignment",
+                                           status="done", replans=replan_total)
+            except Exception:
+                logger.exception("record replans failed for %s", robot_id)
         hooks["emit_progress"](sid)
 
 
@@ -933,6 +1005,14 @@ def _peer_summary(peers: list[str] | None, robot_id: str) -> str:
         span = f"{members[0]}~{members[-1]}" if len(members) > 2 else "、".join(members)
         parts.append(f"{span}({label})")
     return "，".join(parts)
+
+
+def _execution_replans(execution: dict | None) -> int:
+    """executor 返回的 execution["replans"] → 非负整数（缺字段/脏值按 0）。"""
+    try:
+        return max(0, int((execution or {}).get("replans") or 0))
+    except (TypeError, ValueError):
+        return 0
 
 
 def _select_skills(hooks: dict, robot_id: str, task: str, *, peers: list[str] | None = None) -> tuple[list[dict], str]:
@@ -991,7 +1071,7 @@ def _select_skills(hooks: dict, robot_id: str, task: str, *, peers: list[str] | 
                 {"intent": "sead_plan_fallback", "robot_id": robot_id})
         except Exception:
             pass
-        validated, source = default_plan(robot_id, mission), "fallback"
+        validated, source = default_plan(robot_id, mission), "llm_invalid_fallback"
     else:
         source = "llm"
     # Console Skill panel: keep what this agent was told, asked, answered and plans to do.
@@ -1037,14 +1117,18 @@ def _planning_directive(
 
 
 def _truck_mopup(hooks: dict, robot_id: str, task: str, sid: str, mission_id: str,
-                 success: bool, summary: str) -> tuple[bool, str]:
-    """Engage residual role-valid targets; pause and resume without losing the mission."""
+                 success: bool, summary: str) -> tuple[bool, str, int]:
+    """Engage residual role-valid targets; pause and resume without losing the mission.
+
+    返回 (success, summary, replans)：replans 是本段各次 execute_plan 的重规划次数之和，
+    由 _run_assignment 汇总进 agent_ctx（指标：每机重规划次数）。"""
     state = hooks["state"]
     adapter = hooks["adapter"]()
     sead = adapter.mission
     notes = [summary] if summary else []
     idle_announced = False
     waiting_announced = False
+    replans = 0
     while (not sead.cancelled() and hooks["mission_active"]() and adapter.alive(robot_id)
            and not sead.is_recalled(robot_id) and not sead.all_destroyed()):
         if not sead.strike_permitted():
@@ -1056,12 +1140,13 @@ def _truck_mopup(hooks: dict, robot_id: str, task: str, sid: str, mission_id: st
             held = hooks["execute_plan"](
                 task, [{"step": 1, "skill": "sead_await_clearance", "robot": robot_id, "parameters": {}}],
                 sid, robot_id, reply_to="COMMANDER") or {}
+            replans += _execution_replans(held)
             notes.append(str(held.get("summary") or "防区外等待清场"))
             if not held.get("success"):
                 break
             waiting_announced = False
             continue
-        target = sead.claim_next(robot_id)
+        target = sead.claim_next(robot_id, sim_time=_sim_now(adapter))
         if not target:
             if not idle_announced:
                 idle_announced = True
@@ -1076,6 +1161,7 @@ def _truck_mopup(hooks: dict, robot_id: str, task: str, sid: str, mission_id: st
             held = hooks["execute_plan"](
                 task, [{"step": 1, "skill": "sead_standoff_hold", "robot": robot_id, "parameters": {}}],
                 sid, robot_id, reply_to="COMMANDER") or {}
+            replans += _execution_replans(held)
             if not held.get("success"):
                 notes.append(str(held.get("summary") or "防区外待机中断"))
                 break
@@ -1089,6 +1175,7 @@ def _truck_mopup(hooks: dict, robot_id: str, task: str, sid: str, mission_id: st
         kind = doctrine.ROSTER[robot_id]["kind"]
         task = task + f"\n〔清剿动态认领：{target}（{doctrine.NODES[target]['label']}）〕"
         steps = [{"step": 1, "skill": "sead_strike", "robot": robot_id, "parameters": {"target": target}}]
+        sead.set_plan_source(robot_id, "mopup")
         from sead import agent_ctx
         agent_ctx.record_dynamic_dispatch(
             robot_id, task=task, plan=steps,
@@ -1099,6 +1186,7 @@ def _truck_mopup(hooks: dict, robot_id: str, task: str, sid: str, mission_id: st
                                sid, mission_id=mission_id, kind="agent", inject=True)
         execution = hooks["execute_plan"](
             task, steps, sid, robot_id, reply_to="COMMANDER") or {}
+        replans += _execution_replans(execution)
         if execution.get("success") or sead.target_destroyed(target):
             sead.release_claim(target, robot_id)
         notes.append(str(execution.get("summary") or f"{target} 打击结束"))
@@ -1106,7 +1194,7 @@ def _truck_mopup(hooks: dict, robot_id: str, task: str, sid: str, mission_id: st
             sead.release_claim(target, robot_id)
             if not adapter.sleep_unless_cancelled(15.0):
                 break
-    return success, "；".join(notes)
+    return success, "；".join(notes), replans
 
 
 # ═══════════════════════════════ follow-up orders ═══════════════════════════════
@@ -1158,6 +1246,20 @@ def _status_text(hooks: dict) -> str:
     )
 
 
+def _sim_now(adapter) -> float | None:
+    """读适配器当前仿真钟（桥 10Hz 更新），供指挥指令打时间戳，避免黑板 1 秒缓存误差。"""
+    try:
+        value = adapter.world().sim_time_s
+    except Exception:
+        return None
+    if value is None:
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
 def _followup(hooks: dict, *, message: str, display_message: str, sid: str) -> None:
     state = hooks["state"]
     adapter = hooks["adapter"]()
@@ -1173,7 +1275,7 @@ def _followup(hooks: dict, *, message: str, display_message: str, sid: str) -> N
     if order == "CLEARANCE":
         # 清场回复必须如实反映当前可打击目标集：反辐射集群可能已把 SAM 阵地打完，
         # 只剩指挥所甚至什么都不剩——这时"获准开火"式回复会误导指挥官。
-        fresh = sead.grant_clearance(message)
+        fresh = sead.grant_clearance(message, sim_time=_sim_now(adapter))
         destroyed_by = sead.summary().get("node_destroyed_by") or {}
         ground_targets = [node for node in doctrine.STRIKER_TARGET_PRIORITY
                           if not sead.target_destroyed(node)]
@@ -1195,13 +1297,13 @@ def _followup(hooks: dict, *, message: str, display_message: str, sid: str) -> N
                      f"清场许可此前已生效；红方节点已全部摧毁（{attribution}），本次无新增打击任务。")
             reply += "\n重型战斗机保持防区外待命，可下令返航。"
     elif order == "HOLD":
-        fresh = sead.order_hold()
+        fresh = sead.order_hold(sim_time=_sim_now(adapter))
         reply = "暂停指令已下达：重型战斗机保持待机，不再发射。" if fresh else "重型战斗机已处于待机状态。"
     elif order == "RTB":
         # 返航（正式指令，2026-12-07）：全体存活飞机真飞回出生空域，并在执行记录
         # /任务卡同步"返航中"状态——此前"返航"混在 ABORT 里只释放航路，界面停留
         # 在旧战果状态（指挥官看到打完返航后卡片仍显示"滑翔弹打击·已完成"）。
-        sead.order_rtb()
+        sead.order_rtb(sim_time=_sim_now(adapter))
         from sead import agent_ctx
 
         snapshot_map = adapter.get_robot_snapshot()
@@ -1331,7 +1433,7 @@ def run_agent_input(robot_id: str, message: str, display_message: str, sid: str)
     order = classify_followup(message)
     intent = "COMM"
     if order in ("ABORT", "RTB"):
-        fresh = sead.recall(robot_id)
+        fresh = sead.recall(robot_id, sim_time=_sim_now(adapter))
         context = state.agent_contexts.ensure(robot_id)
         from sead import agent_ctx
 
@@ -1580,7 +1682,10 @@ def _final_report(hooks: dict, sid: str, mission_id: str, *, timed_out: bool) ->
     for node in info["nodes_alive"]:
         lines.append(f"• {node}（{doctrine.NODES[node]['label']}）—— 仍存活")
     source = "参谋LLM" if info["commander_source"] == "llm" else "确定性回退"
-    plans = "、".join(f"{rid}:{'LLM' if src == 'llm' else '默认'}" for rid, src in sorted(info["plan_source"].items()))
+    plans = "、".join(
+        f"{rid}:{PLAN_SOURCE_LABELS.get(src, '默认')}"
+        for rid, src in sorted(info["plan_source"].items())
+    )
     report = (
         (f"【{pack.short_name} 任务战报】" + ("仿真时间耗尽，任务未全部完成。" if timed_out else "全部红方节点确认摧毁，任务完成。") + "\n")
         + "\n".join(lines) + "\n"
@@ -1654,3 +1759,4 @@ def _supervise(hooks: dict, sid: str, mission_id: str) -> None:
             reported = True
             return
         time.sleep(1.0)
+

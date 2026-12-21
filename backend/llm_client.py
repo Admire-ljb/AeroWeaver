@@ -52,11 +52,11 @@ def _io_trace(kind: str, messages: list, reply: Any) -> None:
     if _os.getenv("AEROWEAVER_LOG_LLM_IO", "0").strip().lower() not in ("1", "true", "on"):
         return
     try:
-        day = _dt.date.today().isoformat()
-        stamp = _dt.datetime.now().strftime("%H:%M:%S")
+        now = _dt.datetime.now().astimezone()
+        day = now.date().isoformat()
         path = _os.path.join(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))),
                              "logs", f"llm_io_{day}.txt")
-        lines = [f"╔══ {stamp} ══ {kind} ═════════════════════════════════════════"]
+        lines = [f"╔══ {now.isoformat(timespec='milliseconds')} ══ {kind} ═════════════════════════════════════════"]
         for i, msg in enumerate(messages or []):
             role = str(msg.get("role", "?"))
             content = str(msg.get("content", ""))

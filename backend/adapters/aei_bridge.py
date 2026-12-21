@@ -75,9 +75,16 @@ class BridgeState:
         self.control: dict = {}
         self.frames: int = 0
         self.last_frame_wall: float = 0.0
+        # 双钟地基（2026-12-14）：epoch 墙钟 + 帧号。凡是从"当前帧"派生的事实
+        # （节点消失、位置、兜底仿真钟）都用这一对打戳，保证同一帧的两个钟同源。
+        self.last_frame_received_wall: float = 0.0
         self.last_sim_advance_wall: float = 0.0   # wall time the remote sim clock last advanced
         self.removed: set[str] = set()        # platforms that disappeared (deleted in AFSIM)
         self.killed: set[str] = set()         # targets of a KILLED weapon event
+        # 双钟真值（2026-12-14）：KILLED 报文自带事件仿真时刻，收包瞬间再记一个墙钟。
+        # 黑板写 destroy 事件时取这两个值，不再用 1s 轮询循环顶部的广播钟（≤1s 旧）。
+        self.killed_sim: dict[str, float] = {}
+        self.killed_wall: dict[str, float] = {}
         self.events: list[dict] = []          # bounded weapon/control event log
         self.last_results: dict[str, dict] = {}   # command_id -> latest control result
 
@@ -88,10 +95,13 @@ class BridgeState:
                 "sim_time_s": self.sim_time_s,
                 "sim_rate": self.sim_rate,
                 "frames": self.frames,
+                "frame_received_wall": self.last_frame_received_wall,
                 "entities": {name: dict(data) for name, data in self.entities.items()},
                 "tracks": {key: dict(data) for key, data in self.tracks.items()},
                 "removed": set(self.removed),
                 "killed": set(self.killed),
+                "killed_sim": dict(self.killed_sim),
+                "killed_wall": dict(self.killed_wall),
                 "control": dict(self.control),
             }
 
@@ -208,7 +218,9 @@ class BridgeState:
                     self._note_result(result)
                 self.frames += 1
                 self.last_frame_wall = time.monotonic()
+                self.last_frame_received_wall = time.time()
             elif schema == "aei.afsim.radar.v2":
+                radar_wall = time.time()      # 本帧到达的墙钟（供 ISR 标记双钟使用）
                 self.tracks = {
                     str(track.get("track_key")): {
                         "lat_deg": math.degrees(float(track.get("lat_rad") or 0.0)),
@@ -218,6 +230,7 @@ class BridgeState:
                         "update_time_s": float(track.get("update_time_s") or 0.0),
                         "sim_time_s": float(message.get("sim_time_s") or 0.0),
                         "quality": float(track.get("track_quality") or 0.0),
+                        "received_wall": radar_wall,
                     }
                     for track in (message.get("radar_tracks") or [])
                     if track.get("track_key") is not None
@@ -230,6 +243,14 @@ class BridgeState:
                     target = str(message.get("target_platform_name") or "")
                     if target:
                         self.killed.add(target)
+                        # 事件真值：仿真钟取报文自带值，墙钟取收包这一刻（只记首次）。
+                        try:
+                            event_sim = float(message.get("sim_time_s"))
+                        except (TypeError, ValueError):
+                            event_sim = None
+                        if event_sim is not None and math.isfinite(event_sim):
+                            self.killed_sim[target] = event_sim
+                        self.killed_wall.setdefault(target, time.time())
                 self._push_event({"kind": "weapon_event", **message})
             elif schema == "aei.afsim.script_ack.v1":
                 self._push_event({"kind": "script_result", **message})
@@ -240,6 +261,9 @@ class BridgeState:
             self.last_results[command_id] = dict(result)
 
     def _push_event(self, event: dict) -> None:
+        # 收包线程：给每条事件盖一个到达墙钟。与报文自带的 sim_time_s 组成双钟真值，
+        # 消费方（黑板 / 脚本）优先用它，而不是自己轮询到那一刻的钟。
+        event.setdefault("_received_wall", time.time())
         self.events.append(event)
         if len(self.events) > 2000:
             del self.events[:1000]

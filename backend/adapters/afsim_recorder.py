@@ -26,6 +26,9 @@ logger = logging.getLogger(__name__)
 KINEMATICS_SCHEMA = "aei.afsim.kinematics.v1"
 WEAPON_SCHEMA = "aei.afsim.weapon_event.v1"
 MANIFEST_SCHEMA = "aeroweaver.afsim_recording.manifest.v1"
+# 控制回执有两种到达方式：独立报文、kinematics 帧内嵌；判重时按业务主键合并。
+CONTROL_RESULT_SCHEMA = "aei.afsim.control_result.v1"
+EMBEDDED_CONTROL_RESULT_SCHEMA = "embedded_control_result"
 
 TELEMETRY_FIELDS = [
     "record_seq", "run_id", "received_wall_utc", "received_unix_ms",
@@ -78,6 +81,8 @@ class AfsimRecorder:
         self._accepting = False
         self._run_dir = None
         self._run_id = ""
+        self._mission_id = ""
+        self._seen_control_results: set = set()
         self._dropped_messages = 0
         self._drop_warning_logged = False
         atexit.register(self.close)
@@ -91,6 +96,15 @@ class AfsimRecorder:
     def active(self) -> bool:
         with self._lock:
             return self._accepting
+
+    def set_mission(self, mission_id: str) -> None:
+        """Tag this recording with the AeroWeaver mission id (manifest only).
+
+        The writer thread republishes the manifest about once a second, so the tag
+        lands shortly after the call without a second writer racing on the .tmp file.
+        """
+        with self._lock:
+            self._mission_id = str(mission_id or "")
 
     def start(self) -> bool:
         if not self.enabled:
@@ -118,6 +132,7 @@ class AfsimRecorder:
                 return False
 
             self._queue = queue.Queue(maxsize=self.queue_size)
+            self._seen_control_results = set()
             self._stop = threading.Event()
             self._dropped_messages = 0
             self._drop_warning_logged = False
@@ -176,6 +191,9 @@ class AfsimRecorder:
             "telemetry_rows": 0,
             "event_records": 0,
             "embedded_control_results": 0,
+            "embedded_control_results_seen": 0,
+            "dedup_dropped_rows": 0,
+            "unique_control_results": 0,
             "dropped_messages": 0,
             "write_errors": 0,
             "finalization_errors": 0,
@@ -192,6 +210,7 @@ class AfsimRecorder:
         return {
             "schema": MANIFEST_SCHEMA,
             "run_id": self._run_id,
+            "mission_id": self._mission_id,
             "status": status,
             "started_wall_utc": started_at,
             "closed_wall_utc": closed_at,
@@ -313,7 +332,16 @@ class AfsimRecorder:
         return plain
 
     @staticmethod
-    def _write_message(message: dict, received_utc: str, received_ms: int, run_id: str,
+    def _control_result_key(payload: dict):
+        """业务主键：(command_id, seq, status) 相同就是同一条控制回执。"""
+        command_id = str(payload.get("command_id") or "")
+        seq = payload.get("seq")
+        status = str(payload.get("status") or "")
+        if not command_id or seq is None or not status:
+            return None
+        return command_id, str(seq), status
+
+    def _write_message(self, message: dict, received_utc: str, received_ms: int, run_id: str,
                        writer: csv.DictWriter, events, stats: dict,
                        schemas: Counter, platforms: Counter, weapon_types: Counter) -> None:
         stats["messages_received"] += 1
@@ -373,23 +401,35 @@ class AfsimRecorder:
             # arriving as standalone datagrams; preserve those as events too.
             for result in message.get("control_results") or []:
                 if isinstance(result, dict):
-                    AfsimRecorder._write_event(
+                    stats["embedded_control_results_seen"] += 1
+                    if self._write_event(
                         events, result, received_utc, received_ms, run_id,
                         record_seq, sim_time, stats, weapon_types,
-                        source_schema="embedded_control_result",
-                    )
-                    stats["embedded_control_results"] += 1
+                        source_schema=EMBEDDED_CONTROL_RESULT_SCHEMA,
+                    ):
+                        stats["embedded_control_results"] += 1
             return
 
-        AfsimRecorder._write_event(
+        self._write_event(
             events, message, received_utc, received_ms, run_id,
             record_seq, sim_time, stats, weapon_types, source_schema=schema,
         )
 
-    @staticmethod
-    def _write_event(events, payload: dict, received_utc: str, received_ms: int,
+    def _write_event(self, events, payload: dict, received_utc: str, received_ms: int,
                      run_id: str, record_seq: int, sim_time, stats: dict,
-                     weapon_types: Counter, *, source_schema: str) -> None:
+                     weapon_types: Counter, *, source_schema: str) -> bool:
+        control_result = source_schema in (
+            CONTROL_RESULT_SCHEMA,
+            EMBEDDED_CONTROL_RESULT_SCHEMA,
+        )
+        if control_result:
+            key = self._control_result_key(payload)
+            if key is not None:
+                if key in self._seen_control_results:
+                    stats["dedup_dropped_rows"] += 1
+                    return False
+                self._seen_control_results.add(key)
+
         envelope = {
             "record_seq": record_seq,
             "event_seq": stats["event_records"] + 1,
@@ -402,5 +442,8 @@ class AfsimRecorder:
         }
         events.write(json.dumps(envelope, ensure_ascii=False, allow_nan=False) + "\n")
         stats["event_records"] += 1
+        if control_result:
+            stats["unique_control_results"] += 1
         if str(payload.get("schema") or "") == WEAPON_SCHEMA:
             weapon_types[str(payload.get("event_type") or "unknown")] += 1
+        return True
