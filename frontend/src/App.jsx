@@ -12,6 +12,7 @@ import SeadAgentPanel from './components/SeadAgentPanel'
 import ScrollFeed from './components/ScrollFeed'
 import CommunicationFeed from './components/CommunicationFeed'
 import PeerLinkPanel from './components/PeerLinkPanel'
+import AgentAccessPanel from './components/AgentAccessPanel'
 import { skillNameZh } from './skillPresentation'
 import { localizeCommunication, communicationNodeLabel } from './communicationDisplay'
 import usePanelResize from './hooks/usePanelResize'
@@ -36,7 +37,7 @@ import { isFleetRole, markerColor, roleLabel, teamFor, TEAM_COLORS } from './mis
 import { activeBasemap, basemapPlacementStyle } from './basemapConfig'
 
 const API_BASE = window.location.protocol + '//' + window.location.host
-const DEFAULT_LANGUAGE = 'en'
+const DEFAULT_LANGUAGE = 'zh'
 const MAX_UAV_COUNT = 10
 const TERMINAL_MISSION_STATUSES = new Set(['idle', 'complete', 'partial', 'cancelled', 'timeout'])
 
@@ -680,16 +681,7 @@ function buildTimeline(logs, chatHistory, language = DEFAULT_LANGUAGE) {
   return unique.length ? unique.slice(-2000) : (language === 'zh' ? FALLBACK_LOGS_ZH : FALLBACK_LOGS_EN)
 }
 
-function LanguageToggle({ language, onChange }) {
-  return (
-    <div className="language-toggle" role="group" aria-label="Language">
-      <button className={language === 'zh' ? 'active' : ''} onClick={() => onChange('zh')}>中文</button>
-      <button className={language === 'en' ? 'active' : ''} onClick={() => onChange('en')}>EN</button>
-    </div>
-  )
-}
-
-export function MissionHeader({ connected, systemStatus, taskActive, now, language, onLanguageChange, onInit, onStop, onSetMode }) {
+export function MissionHeader({ connected, systemStatus, taskActive, now, language = 'zh', onInit, onStop, onSetMode }) {
   const t = (zh, en) => textFor(language, zh, en)
   return (
     <header className="mission-header">
@@ -724,7 +716,6 @@ export function MissionHeader({ connected, systemStatus, taskActive, now, langua
             {t('自主', 'Autonomous')}
           </button>
         </div>
-        <LanguageToggle language={language} onChange={onLanguageChange} />
         <span className={`link-state ${connected ? 'online' : 'offline'}`}>
           {connected ? t('链路在线', 'Link Online') : t('链路离线', 'Link Offline')}
         </span>
@@ -2036,7 +2027,10 @@ function RightWorkspace({
       ) : activeView === 'model' ? (
         <ModelWorkspace language={language} />
       ) : activeView === 'devices' ? (
-        <DeviceWorkspace language={language} connected={connected} />
+        <div className="scroll-box tall" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <AgentAccessPanel apiBase={API_BASE} />
+          <DeviceWorkspace language={language} connected={connected} />
+        </div>
       ) : (
         <LogsWorkspace language={language} timeline={timeline} />
       )}
@@ -2942,14 +2936,7 @@ export default function App() {
   } = useSocket()
 
   const [now, setNow] = useState(() => new Date())
-  const [language, setLanguage] = useState(() => {
-    try {
-      const saved = localStorage.getItem('aeroweaver-language')
-      return saved === 'zh' ? 'zh' : DEFAULT_LANGUAGE
-    } catch {
-      return DEFAULT_LANGUAGE
-    }
-  })
+  const language = DEFAULT_LANGUAGE
   const [showFpv, setShowFpv] = useState(false)
   const [sceneMode, setSceneMode] = useState(false)
   const [activeFpv, setActiveFpv] = useState(null)
@@ -2980,14 +2967,6 @@ export default function App() {
     const timer = setInterval(() => setNow(new Date()), 1000)
     return () => clearInterval(timer)
   }, [])
-
-  useEffect(() => {
-    try {
-      localStorage.setItem('aeroweaver-language', language)
-    } catch {
-      // Local storage can be unavailable in private or embedded browser modes.
-    }
-  }, [language])
 
   const socket = getSocket()
   // 人在回路：指挥官在确认操作条上批准/取消待执行的任务分解
@@ -3391,7 +3370,6 @@ ${areaContext}` : text
         taskActive={taskActive}
         now={now}
         language={language}
-        onLanguageChange={setLanguage}
         onInit={initSystem}
         onStop={stopExecution}
         onSetMode={handleSetMode}

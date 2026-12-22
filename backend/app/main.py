@@ -52,6 +52,7 @@ fast_app.add_middleware(
 )
 
 # ── REST 路由（server.py 56 路由按域拆分）───────────────────────────────────
+from app.routers.a03_console import router as a03_console_router
 from app.routers.adapters import router as adapters_router
 from app.routers.devices import router as devices_router
 from app.routers.llm_config import router as llm_config_router
@@ -66,6 +67,7 @@ from app.routers.system import router as system_router
 from app.routers.world import router as world_router
 
 for _router in (
+    a03_console_router,
     devices_router,
     system_router,
     adapters_router,

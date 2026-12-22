@@ -1,0 +1,158 @@
+/* A03 解耦功能组件样式：全部通过 CSS 变量驱动，方案 A / 方案 B 换皮零返工 */
+
+.a03-root {
+  --a03-bg: var(--panel-bg, #0d1b2e);
+  --a03-card: var(--card-bg, #10233b);
+  --a03-border: var(--border, #1e3758);
+  --a03-text: var(--text, #e2e8f0);
+  --a03-muted: var(--text-dim, #8fa6c2);
+  --a03-accent: var(--accent, #38bdf8);
+  --a03-ok: #22c55e;
+  --a03-warn: #f59e0b;
+  --a03-err: #ef4444;
+  --a03-purple: #a78bfa;
+
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  color: var(--a03-text);
+  font-size: 12px;
+}
+
+.a03-card {
+  background: var(--a03-card);
+  border: 1px solid var(--a03-border);
+  border-radius: 8px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.a03-hdr {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.a03-hdr strong {
+  font-size: 13px;
+  color: #f8fafc;
+}
+
+.a03-sub {
+  font-size: 11px;
+  color: var(--a03-muted);
+  font-family: Consolas, monospace;
+}
+
+.a03-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.a03-select,
+.a03-input {
+  background: var(--a03-bg);
+  color: var(--a03-text);
+  border: 1px solid var(--a03-border);
+  border-radius: 5px;
+  padding: 4px 8px;
+  font-size: 11.5px;
+}
+
+.a03-btn {
+  background: rgba(56, 189, 248, 0.14);
+  color: #e0f2fe;
+  border: 1px solid rgba(56, 189, 248, 0.4);
+  border-radius: 5px;
+  padding: 4px 9px;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.a03-btn:hover {
+  background: rgba(56, 189, 248, 0.25);
+}
+
+.a03-btn.warn {
+  background: rgba(245, 158, 11, 0.16);
+  border-color: rgba(245, 158, 11, 0.45);
+  color: #fde68a;
+}
+
+.a03-btn.purple {
+  background: rgba(167, 139, 250, 0.16);
+  border-color: rgba(167, 139, 250, 0.45);
+  color: #ddd6fe;
+}
+
+.a03-badge {
+  display: inline-block;
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-family: Consolas, monospace;
+}
+
+.a03-badge.ok { background: rgba(34, 197, 94, 0.18); color: #86efac; border: 1px solid rgba(34, 197, 94, 0.45); }
+.a03-badge.warn { background: rgba(245, 158, 11, 0.2); color: #fde68a; border: 1px solid rgba(245, 158, 11, 0.5); }
+.a03-badge.err { background: rgba(239, 68, 68, 0.2); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.5); }
+.a03-badge.info { background: rgba(56, 189, 248, 0.18); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.45); }
+
+.a03-missing-banner {
+  background: rgba(245, 158, 11, 0.14);
+  border: 1px solid rgba(245, 158, 11, 0.5);
+  color: #fde68a;
+  border-radius: 6px;
+  padding: 7px 10px;
+  font-size: 11.5px;
+}
+
+.a03-kv-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+
+.a03-kv {
+  background: var(--a03-bg);
+  border: 1px solid var(--a03-border);
+  border-radius: 5px;
+  padding: 5px 8px;
+}
+
+.a03-kv span {
+  display: block;
+  font-size: 10px;
+  color: var(--a03-muted);
+}
+
+.a03-kv b {
+  font-size: 12px;
+  font-family: Consolas, monospace;
+  color: #f8fafc;
+}
+
+.a03-receipt-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+.a03-receipt-item {
+  background: var(--a03-bg);
+  border: 1px solid var(--a03-border);
+  border-radius: 6px;
+  padding: 7px 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}

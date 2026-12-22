@@ -1,0 +1,213 @@
+{
+  "schema_version": "a03.console_offline_sample.v1",
+  "run_id": "20261222T031300Z_000e68",
+  "scenario_id": "cluster_sead_aw",
+  "created_utc": "2026-12-22T03:13:00Z",
+  "links": {
+    "replay_url_template": "/replay?run_id={run_id}&entity_id={entity_id}&sim_time_s={sim_time_s}",
+    "container_url_template": "/ops/containers?run_id={run_id}",
+    "archive_url_template": "/ops/archive/{run_id}"
+  },
+  "tokens": {
+    "authorized": "tok_console_operator",
+    "agent": "tok_strike_agent",
+    "unauthorized": "tok_unauthorized_demo"
+  },
+  "external_agents": [
+    {
+      "agent_id": "strike_coordinator_mcp",
+      "name": "外部重型机突击智能体 (Strike-Agent)",
+      "protocol": "mcp-streamable-http",
+      "endpoint": "/mcp",
+      "role": "STRIKER_COORDINATOR",
+      "token_hint": "tok_strike_agent",
+      "status": "READY",
+      "capabilities": ["query_entity_state", "query_request_receipt", "sim_get_status", "commander_issue_order"]
+    },
+    {
+      "agent_id": "audit_observer_mcp",
+      "name": "只读评测观测智能体 (Observer-Agent)",
+      "protocol": "mcp-streamable-http",
+      "endpoint": "/mcp",
+      "role": "READONLY_OBSERVER",
+      "token_hint": "tok_console_operator",
+      "status": "READY",
+      "capabilities": ["query_entity_state", "query_request_receipt", "sim_get_status"]
+    }
+  ],
+  "groups": {
+    "STRIKER": ["UAV_7"],
+    "AR_GROUP": ["UAV_2"],
+    "DESTROYED_RED": []
+  },
+  "units": {
+    "lat": "deg",
+    "lon": "deg",
+    "alt": "m",
+    "speed": "m/s",
+    "heading": "deg"
+  },
+  "entities": {
+    "UAV_7": {
+      "entity_id": "UAV_7",
+      "platform": "B_TRK1",
+      "group_id": "STRIKER",
+      "role": "重型打击机",
+      "versions": {
+        "v1": {
+          "version": "v1",
+          "sim_time_s": 58.8,
+          "frame_status": "OK",
+          "lat_deg": 24.0124,
+          "lon_deg": 120.5112,
+          "alt_m": 5012.3,
+          "speed_mps": 236.1,
+          "heading_deg": 92.0,
+          "motion_mode": "防区外待机",
+          "image_ref": {
+            "channel": "EO_NOSE",
+            "path": "offline_images/uav7_t58_8.png",
+            "captured_sim_time_s": 58.8,
+            "caption": "UAV_7 防区外高空盘旋前视帧（待清场）"
+          },
+          "source_ref": {
+            "file": "raw/telemetry.csv",
+            "record_seq": 102
+          }
+        },
+        "v2": {
+          "version": "v2",
+          "sim_time_s": 450.0,
+          "frame_status": "OK",
+          "lat_deg": 24.2865,
+          "lon_deg": 121.4980,
+          "alt_m": 4998.6,
+          "speed_mps": 248.5,
+          "heading_deg": 64.2,
+          "motion_mode": "清场突击投弹完成",
+          "image_ref": {
+            "channel": "EO_NOSE",
+            "path": "offline_images/uav7_t450_0.png",
+            "captured_sim_time_s": 450.0,
+            "caption": "UAV_7 获清场许可后对 R_C01 投弹脱离帧"
+          },
+          "source_ref": {
+            "file": "raw/telemetry.csv",
+            "record_seq": 8420
+          }
+        },
+        "t120_missing": {
+          "version": "t120_missing",
+          "sim_time_s": 120.0,
+          "frame_status": "MISSING_FRAME",
+          "reason": "telemetry_frame_dropped",
+          "message": "仿真时刻 120.0s 缺少 UAV_7 遥测与图像帧，禁止静默填 0 或沿用旧帧",
+          "image_ref": null,
+          "source_ref": {
+            "file": "raw/telemetry.csv",
+            "record_seq": null
+          }
+        }
+      }
+    },
+    "UAV_2": {
+      "entity_id": "UAV_2",
+      "platform": "B_AR-UAV1",
+      "group_id": "AR_GROUP",
+      "role": "反辐射无人机",
+      "versions": {
+        "v1": {
+          "version": "v1",
+          "sim_time_s": 58.8,
+          "frame_status": "OK",
+          "lat_deg": 23.9621,
+          "lon_deg": 120.8840,
+          "alt_m": 6230.0,
+          "speed_mps": 210.4,
+          "heading_deg": 78.5,
+          "motion_mode": "反辐射集结待命",
+          "image_ref": {
+            "channel": "ARM_SEEKER",
+            "path": "offline_images/uav2_t58_8.png",
+            "captured_sim_time_s": 58.8,
+            "caption": "UAV_2 东南集结点编队帧"
+          },
+          "source_ref": {
+            "file": "raw/telemetry.csv",
+            "record_seq": 103
+          }
+        },
+        "v2": {
+          "version": "v2",
+          "sim_time_s": 450.0,
+          "frame_status": "OK",
+          "lat_deg": 24.3001,
+          "lon_deg": 121.6334,
+          "alt_m": 125.0,
+          "speed_mps": 265.0,
+          "heading_deg": 41.0,
+          "motion_mode": "命中 R_S01 完成任务",
+          "image_ref": {
+            "channel": "ARM_SEEKER",
+            "path": "offline_images/uav2_t450_0.png",
+            "captured_sim_time_s": 450.0,
+            "caption": "UAV_2 末端导引撞击 R_S01 毁伤帧"
+          },
+          "source_ref": {
+            "file": "raw/telemetry.csv",
+            "record_seq": 8421
+          }
+        },
+        "t120_missing": {
+          "version": "t120_missing",
+          "sim_time_s": 120.0,
+          "frame_status": "MISSING_FRAME",
+          "reason": "telemetry_frame_dropped",
+          "message": "仿真时刻 120.0s 缺少 UAV_2 遥测与图像帧",
+          "image_ref": null,
+          "source_ref": {
+            "file": "raw/telemetry.csv",
+            "record_seq": null
+          }
+        }
+      }
+    }
+  },
+  "receipts": {
+    "a168a3d3-7d3a-420f-880c-4ce3e3a995b7": {
+      "request_id": "a168a3d3-7d3a-420f-880c-4ce3e3a995b7",
+      "run_id": "20261222T031300Z_000e68",
+      "entity_id": "UAV_7",
+      "action": "WAYPOINT",
+      "status": "APPLIED",
+      "effective_sim_time_s": 61.729,
+      "reason": "temporary_route_applied",
+      "history": [
+        { "seq": 0, "status": "RECEIVED", "sim_time_s": 61.729 },
+        { "seq": 1, "status": "APPLIED", "sim_time_s": 61.729 },
+        { "seq": 2, "status": "LEASE_RENEWED", "sim_time_s": 63.171 }
+      ],
+      "source_ref": {
+        "file": "raw/events.jsonl",
+        "record_seq": 108
+      }
+    },
+    "req-timeout-demo": {
+      "request_id": "req-timeout-demo",
+      "run_id": "20261222T031300Z_000e68",
+      "entity_id": "UAV_8",
+      "action": "CLEARANCE_QUERY",
+      "status": "TIMEOUT",
+      "effective_sim_time_s": null,
+      "reason": "upstream_query_timeout_5000ms",
+      "history": [
+        { "seq": 10, "status": "RECEIVED", "sim_time_s": 324.1 },
+        { "seq": 11, "status": "TIMEOUT", "sim_time_s": 329.1 }
+      ],
+      "source_ref": {
+        "file": "raw/events.jsonl",
+        "record_seq": 412
+      }
+    }
+  }
+}
