@@ -1775,6 +1775,8 @@ def _execute_plan_from_chat(task, steps, sid, robot_id=None, reply_to="Operator"
         replan_count = 0
         all_step_results = []
         final_success = False
+        bt_self_healed = False
+        mission_ended_cleanly = False
         def _movement_distance(results):
             total_distance = 0.0
             for executed_step, step_result in results:
@@ -1842,11 +1844,21 @@ def _execute_plan_from_chat(task, steps, sid, robot_id=None, reply_to="Operator"
                         or ("任务已完成" in err_text)
                     )
                     if mission_ended:
+                        mission_ended_cleanly = True
                         state.push_log("info", f"步骤 {step_num}: {skill_name} 随任务结束退出（{err_text}）")
                         break
+                    is_bt_self_healing = False
+                    if sead_mission is not None:
+                        from scenarios.registry import get_scenario_pack
+                        tactical_pack = get_scenario_pack(getattr(sead_mission, "scenario_id", None))
+                        is_bt_self_healing = str(skill_name or "") in tactical_pack.bt_self_healing_skills
                     failed_step = step_data
                     failed_error = result.error_msg
-                    state.push_log("error", f"❌ 步骤 {step_num}: {skill_name} - {result.error_msg}")
+                    if is_bt_self_healing:
+                        bt_self_healed = True
+                        state.push_log("warning", f"⚠️ [战况] 步骤 {step_num}: {skill_name} - {err_text}（已交行为树/黑板接管）")
+                    else:
+                        state.push_log("error", f"❌ 步骤 {step_num}: {skill_name} - {result.error_msg}")
                     break
 
             if completed == total:
@@ -2014,9 +2026,15 @@ def _execute_plan_from_chat(task, steps, sid, robot_id=None, reply_to="Operator"
         emit("ai_thinking", {"phase": "idle", "detail": ""})
 
         total_completed = sum(1 for _, r in all_step_results if r.success)
-        status = "✅ 成功" if final_success else "❌ 失败"
         replan_note = f" (重规划{replan_count}次)" if replan_count > 0 else ""
-        state.push_log("success" if final_success else "error", f"{status} | 完成 {total_completed}/{len(all_step_results)} 步{replan_note}")
+        if final_success:
+            state.push_log("success", f"✅ 成功 | 完成 {total_completed}/{len(all_step_results)} 步{replan_note}")
+        elif mission_ended_cleanly:
+            state.push_log("info", f"任务结束退出 | 完成 {total_completed}/{len(all_step_results)} 步{replan_note}")
+        elif bt_self_healed:
+            state.push_log("warning", f"⚠️ [战况] 阶段未击毁/已交黑板接管 | 完成 {total_completed}/{len(all_step_results)} 步{replan_note}")
+        else:
+            state.push_log("error", f"❌ 失败 | 完成 {total_completed}/{len(all_step_results)} 步{replan_note}")
 
         emit("ai_execution_report", {
             "ok": final_success, "task": task,

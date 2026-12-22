@@ -187,3 +187,41 @@ def test_telemetry_sync_skips_reconnect_while_restarting_and_never_revives_stale
     # If get_adapter() swapped to `fresh` while telemetry slept, `stale.connect()` must not run.
     assert stale is not fresh
     assert telemetry_mod is not None
+
+
+def test_watchdog_fallback_emits_warning_and_shutdown_drop_route_is_silent():
+    adapter = AfsimSeadAdapter()
+    captured = []
+    adapter.notify = lambda robot_id, text, kind, **kwargs: captured.append((robot_id, kind, text))
+
+    # 1) Watchdog fallback to scenario route should be warning (not system error)
+    lease = {
+        "id": "cmd-1",
+        "seq": 42,
+        "mode": "WAYPOINT",
+        "params": {},
+        "label": "test_leg",
+        "watch": {"stage": "watch"},
+        "rejects": 0,
+        "last_ack": {"status": "ACCEPTED", "reason": "accepted_for_p6dof_autopilot"},
+    }
+    adapter._leases["B_AR-UAV5"] = lease
+    adapter._latch_unresponsive("B_AR-UAV5", lease, "飞机未转向目标")
+    assert len(captured) == 1
+    assert captured[0][1] == "warning"
+
+    # 2) Shutdown/cancel route drop with "bridge client not started" should be silent (no UI error)
+    captured.clear()
+    adapter._lease_stop.set()
+    lease2 = {"id": "cmd-2", "seq": 43, "mode": "WAYPOINT", "params": {}, "label": "rtb", "watch": None, "rejects": 0}
+    adapter._leases["B_TRK2"] = lease2
+    adapter._drop_route(
+        "B_TRK2",
+        lease2,
+        {"status": "REJECTED", "reason": "bridge client not started"},
+        phase="initial",
+        action="初始指令未被接受",
+        release=False,
+    )
+    assert captured == []
+    assert "B_TRK2" not in adapter._leases

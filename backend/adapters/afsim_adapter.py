@@ -608,11 +608,22 @@ class AfsimSeadAdapter(SimAdapter):
         robot_id = doctrine.PLATFORM_TO_ROBOT.get(platform, platform)
         status = str(ack.get("status") or "TIMEOUT")
         reason = str(ack.get("reason") or "no_ack")
-        brief = (f"{robot_id} 初始航路指令未被接受（{status}/{reason}），未建立航路。"
-                 if phase == "initial"
-                 else f"{robot_id} 恢复重发未被接受（{status}/{reason}），已停止该航路（不判定为运动失控）。")
-        self._report_route(platform, lease, ack, phase=phase, action=action,
-                           kind="error", terminal=True, brief=brief)
+        closing = (
+            self._lease_stop.is_set()
+            or not self._connected
+            or self.mission.cancelled()
+        )
+        if closing and reason == "bridge client not started":
+            logger.debug(
+                "%s route drop ignored during shutdown/cancel (phase=%s, reason=%s)",
+                robot_id, phase, reason,
+            )
+        else:
+            brief = (f"{robot_id} 初始航路指令未被接受（{status}/{reason}），未建立航路。"
+                     if phase == "initial"
+                     else f"{robot_id} 恢复重发未被接受（{status}/{reason}），已停止该航路（不判定为运动失控）。")
+            self._report_route(platform, lease, ack, phase=phase, action=action,
+                               kind="error", terminal=True, brief=brief)
         with self._lock:
             lease["watch"] = None
             lease["rejects"] = 0
@@ -759,8 +770,8 @@ class AfsimSeadAdapter(SimAdapter):
         ack = dict(lease.get("last_ack") or {"status": "TIMEOUT", "reason": "motion_watchdog_exhausted"})
         details = self._route_diagnostic(platform, lease, ack, phase="watchdog", action=text)
         details.update({"intent": "sead_route_error", "verdict": "route_unresponsive"})
-        # 故障进指挥通信（精简文案），日志保留全字段诊断。
-        self.say(robot_id, text, "error", details=details, log_text=details["message"])
+        # 单机看门狗兜底降级：已安全交回场景航线，进告警（warning）而非系统错误（error）。
+        self.say(robot_id, text, "warning", details=details, log_text=details["message"])
         # Hand the aircraft back to its own scenario route and stop renewing.
         if self._leases.get(platform) is lease:
             del self._leases[platform]
