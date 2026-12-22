@@ -99,10 +99,24 @@ function Test-AdapterConnected {
     catch { return $false }
 }
 function Close-AdaptersGracefully {
+    param([switch]$Restarting)
+    $uri = if ($Restarting) {
+        "http://127.0.0.1:$Port/api/adapter/disconnect?restarting=true"
+    } else {
+        "http://127.0.0.1:$Port/api/adapter/disconnect"
+    }
     try {
-        Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:$Port/api/adapter/disconnect" -TimeoutSec 15 | Out-Null
+        Invoke-RestMethod -Method Post -Uri $uri -TimeoutSec 15 | Out-Null
     } catch {
         Write-Host "[sim_ctl] 优雅断开适配器失败（继续停链）：$($_.Exception.Message)"
+    }
+}
+
+function Stop-OldMission {
+    try {
+        Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:$Port/api/mission/stop-old" -TimeoutSec 10 | Out-Null
+    } catch {
+        Write-Host "[sim_ctl] 停止旧任务线程失败（继续重启）：$($_.Exception.Message)"
     }
 }
 
@@ -133,6 +147,10 @@ function New-RunScenario {
 }
 
 function Start-Sim {
+    param(
+        [switch]$SkipStop,
+        [switch]$SkipAdapterWait
+    )
     $rate = New-RunScenario
     $env:SIM_ADAPTER = 'afsim'
     $env:AEROWEAVER_ZEROSHOT = '1'
@@ -146,7 +164,9 @@ function Start-Sim {
     $env:AEI_BRIDGE_COMMAND_PORT = '19002'
     $env:WSF_PLUGIN_PATH = Join-Path $Runtime 'wsf_plugins'
 
-    Stop-OwnSim
+    if (-not $SkipStop) {
+        Stop-OwnSim
+    }
     Start-Process -FilePath (Join-Path $AfsimBin 'mission.exe') `
         -ArgumentList $RunScenario -WorkingDirectory $ScenarioDir -WindowStyle Hidden `
         -RedirectStandardOutput (Join-Path $LogDir 'afsim.stdout.log') `
@@ -163,8 +183,10 @@ function Start-Sim {
         $bridge = $null
     }
     if ($null -eq $bridge) { throw 'AEI 桥未能连接 AFSIM，见 logs\bridge.stderr.log' }
-    for ($i = 0; $i -lt 60 -and -not (Test-AdapterConnected); $i++) { Start-Sleep -Seconds 1 }
-    if (-not (Test-AdapterConnected)) { throw "后端 60s 内未连上桥（端口 $Port）" }
+    if (-not $SkipAdapterWait) {
+        for ($i = 0; $i -lt 60 -and -not (Test-AdapterConnected); $i++) { Start-Sleep -Seconds 1 }
+        if (-not (Test-AdapterConnected)) { throw "后端 60s 内未连上桥（端口 $Port）" }
+    }
 }
 
 function Start-BackendIfNeeded {
@@ -221,9 +243,15 @@ switch ($Action) {
     }
     'restart-sim' {
         if (-not (Test-BackendReady)) { throw "restart-sim 需要后端已就绪（端口 $Port）；请先 -Action start" }
-        Start-Sim
+        # 方案 C 顺序：停旧任务线程 → 静音遥测并优雅断开旧适配器(缓存序号) → 杀旧桥/AFSIM → 起新 AFSIM/桥 → 重建新适配器(恢复序号兜底)
+        Stop-OldMission
+        Close-AdaptersGracefully -Restarting
+        Stop-OwnSim
+        Start-Sim -SkipStop -SkipAdapterWait
         $reconnect = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:$Port/api/adapter/reconnect" -TimeoutSec 30
         if (-not $reconnect.ok) { throw "[sim_ctl] 重启仿真后 AFSIM 适配器重连失败" }
+        for ($i = 0; $i -lt 30 -and -not (Test-AdapterConnected); $i++) { Start-Sleep -Seconds 1 }
+        if (-not (Test-AdapterConnected)) { throw "重启仿真后后端 30s 内未连上新桥（端口 $Port）" }
         Write-Host "[sim_ctl] 仿真已重启并重建 AFSIM 适配器（保留后端），倍速 $ClockRate，仿真上限 $SimMinutes min"
     }
     'watch' {

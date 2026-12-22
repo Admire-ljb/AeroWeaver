@@ -165,6 +165,33 @@ class AfsimSeadAdapter(SimAdapter):
         """把 AeroWeaver 的 mission_id 写进本段录制 manifest（指标按 ID 对齐）。"""
         self._recorder.set_mission(mission_id)
 
+    def sequence_snapshot(self) -> dict[str, dict]:
+        """Capture highest issued flight & bridge command sequences for safe reconnect."""
+        with self._lock:
+            flight = dict(self._flight_seq)
+        return {
+            "flight": flight,
+            "bridge": self._bridge.sequence_snapshot(),
+        }
+
+    def restore_sequences(self, snapshot: dict | None) -> None:
+        """Restore sequence floors onto a newly created adapter so seq stays monotonic."""
+        if not isinstance(snapshot, dict):
+            return
+        flight = snapshot.get("flight")
+        if isinstance(flight, dict):
+            with self._lock:
+                for platform, value in flight.items():
+                    try:
+                        seq = int(value)
+                    except (TypeError, ValueError):
+                        continue
+                    if seq > self._flight_seq.get(platform, 0):
+                        self._flight_seq[platform] = seq
+        bridge = snapshot.get("bridge")
+        if isinstance(bridge, dict):
+            self._bridge.restore_sequences(bridge)
+
     # ═══════════════════════════════ robot binding ═══════════════════════════════
     def set_active_robot(self, robot_id: str) -> None:
         owner = getattr(self._robot_context, "robot_id", None)

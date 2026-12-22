@@ -336,6 +336,9 @@ def _start_telemetry_sync():
         position_interval = 1.0 / max(1.0, min(current_hz, 30.0))
 
         try:
+            if getattr(state, "adapter_restarting", False):
+                _tick_state["reconnect_attempts"] = 0
+                return position_interval
             adapter = get_adapter()
             if adapter and not _adapter_connected(adapter):
                 # mavsdk_server 可能崩了，尝试自动重连
@@ -356,6 +359,9 @@ def _start_telemetry_sync():
                 elif sim_adapter == "gazebo_direct":
                     conn_str = os.getenv("GAZEBO_DIRECT_CONNECTION", "")
                 with _adapter_reconnect_lock:
+                    if getattr(state, "adapter_restarting", False) or get_adapter() is not adapter:
+                        _tick_state["reconnect_attempts"] = 0
+                        return 0.0
                     if _adapter_connected(adapter):
                         ok = True
                     else:

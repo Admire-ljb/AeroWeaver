@@ -1831,6 +1831,19 @@ def _execute_plan_from_chat(task, steps, sid, robot_id=None, reply_to="Operator"
                     completed += 1
                     state.push_log("success", f"✅ 步骤 {step_num}: {skill_name} ({result.cost_time:.1f}s)")
                 else:
+                    from adapters.adapter_manager import get_adapter
+                    sead_mission = getattr(get_adapter(), "mission", None)
+                    active_mid = mission_snapshot.get("mission_id")
+                    err_text = str(result.error_msg or "")
+                    mission_ended = (
+                        state._ai_stop_event.is_set()
+                        or (sead_mission is not None and sead_mission.cancelled())
+                        or (bool(active_mid) and not _mission_is_active(active_mid))
+                        or ("任务已完成" in err_text)
+                    )
+                    if mission_ended:
+                        state.push_log("info", f"步骤 {step_num}: {skill_name} 随任务结束退出（{err_text}）")
+                        break
                     failed_step = step_data
                     failed_error = result.error_msg
                     state.push_log("error", f"❌ 步骤 {step_num}: {skill_name} - {result.error_msg}")

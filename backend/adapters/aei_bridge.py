@@ -386,6 +386,24 @@ class AeiBridgeClient:
             self._seq[key] = self._seq.get(key, 0) + 1
             return self._seq[key]
 
+    def sequence_snapshot(self) -> dict[tuple[str, str], int]:
+        """Return a shallow copy of per-(stream, platform) highest issued sequences."""
+        with self._seq_lock:
+            return dict(self._seq)
+
+    def restore_sequences(self, snapshot: dict[tuple[str, str], int] | None) -> None:
+        """Raise per-(stream, platform) sequence floors so recreated clients never regress."""
+        if not isinstance(snapshot, dict):
+            return
+        with self._seq_lock:
+            for key, value in snapshot.items():
+                try:
+                    seq = int(value)
+                except (TypeError, ValueError):
+                    continue
+                if seq > self._seq.get(key, 0):
+                    self._seq[key] = seq
+
     def _send(self, payload: dict, command_id: str, timeout: float, *, is_final) -> dict:
         """Send one command and wait for its final ack.
 

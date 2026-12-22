@@ -72,6 +72,7 @@ class AppState:
         self.skill_memory = None
         self.runtime = None
         self.initialized: bool = False
+        self.adapter_restarting: bool = False  # 计划内重启适配器期间静音遥测自动重连
         self.experience_store = None  # VectorStore 单例，用于经验检索
         self.swarm_experience_memory = None  # Shared multi-UAV outcome/vote/trace memory
 

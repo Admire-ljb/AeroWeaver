@@ -4,13 +4,15 @@ from __future__ import annotations
 
 import logging
 import os
+import threading
+import time
 
 from fastapi import APIRouter
 from pydantic import BaseModel
 
 logger = logging.getLogger(__name__)
 
-from app.state import state, _adapter_connected
+from app.state import state, _adapter_connected, _adapter_reconnect_lock
 from app.compat.emit import emit
 from app.services.sensor_streams import _pixel_streaming_config, _start_airsim_camera_stream
 from app.services.registries import _refresh_robot_skill_profiles
@@ -18,6 +20,44 @@ from app.services.catalog import _get_skill_catalog, _get_system_status
 from app.routers.common import jsonify
 
 router = APIRouter()
+_saved_sequences: dict | None = None
+_saved_sequences_lock = threading.Lock()
+
+
+def _merge_sequence_snapshots(base: dict | None, incoming: dict | None) -> dict | None:
+    if not isinstance(incoming, dict):
+        return base
+    if not isinstance(base, dict):
+        return {
+            "flight": dict(incoming.get("flight") or {}),
+            "bridge": dict(incoming.get("bridge") or {}),
+        }
+    merged = {
+        "flight": dict(base.get("flight") or {}),
+        "bridge": dict(base.get("bridge") or {}),
+    }
+    for section in ("flight", "bridge"):
+        for key, value in (incoming.get(section) or {}).items():
+            try:
+                seq = int(value)
+            except (TypeError, ValueError):
+                continue
+            if seq > merged[section].get(key, 0):
+                merged[section][key] = seq
+    return merged
+
+
+def _capture_adapter_sequences(adapter) -> None:
+    global _saved_sequences
+    snapshot_fn = getattr(adapter, "sequence_snapshot", None)
+    if not callable(snapshot_fn):
+        return
+    try:
+        snap = snapshot_fn()
+    except Exception:                                         # noqa: BLE001
+        return
+    with _saved_sequences_lock:
+        _saved_sequences = _merge_sequence_snapshots(_saved_sequences, snap)
 
 
 class AdapterConnectRequest(BaseModel):
@@ -69,23 +109,69 @@ def api_adapter_status():
         return jsonify({"ok": False, "connected": False, "error": str(e)}, 500)
 
 
+@router.post("/api/mission/stop-old")
+def api_mission_stop_old(timeout_s: float = 2.0):
+    """Cancel active mission threads before disconnecting/restarting the simulator.
+
+    Prevents stale sead-* threads from sending late commands into a restarted bridge.
+    """
+    from adapters.adapter_manager import get_primary_adapter
+
+    adapter = get_primary_adapter()
+    mission = getattr(adapter, "mission", None)
+    if mission is not None:
+        cancel_fn = getattr(mission, "cancel_mission", None)
+        if callable(cancel_fn):
+            try:
+                cancel_fn()
+            except Exception:                                 # noqa: BLE001
+                logger.debug("cancel_mission failed during stop-old", exc_info=True)
+    state._ai_stop_event.set()
+
+    current = threading.current_thread()
+    targets = [
+        t for t in threading.enumerate()
+        if t is not current and t.is_alive() and t.name.startswith("sead-")
+    ]
+    deadline = time.monotonic() + max(0.0, min(float(timeout_s), 10.0))
+    for thread in targets:
+        remaining = max(0.0, deadline - time.monotonic())
+        if remaining > 0.0:
+            thread.join(timeout=remaining)
+
+    still_alive = [t.name for t in targets if t.is_alive()]
+    stopped = [t.name for t in targets if not t.is_alive()]
+    return jsonify({
+        "ok": True,
+        "stopped_threads": stopped,
+        "still_alive": still_alive,
+    })
+
+
 @router.post("/api/adapter/disconnect")
-def api_adapter_disconnect():
+def api_adapter_disconnect(restarting: bool = False):
     """Gracefully disconnect adapters before stopping the simulation stack.
 
     This closes the AFSIM recorder so manifest.json is finalized with
     status="closed" and files_closed=true before the backend process exits.
+    When ``restarting=True`` is passed, telemetry auto-reconnect is suppressed
+    until ``/api/adapter/reconnect`` completes and command sequences are cached.
     """
     from adapters.adapter_manager import get_all_adapters
 
+    if restarting:
+        state.adapter_restarting = True
+
     disconnected = 0
     errors: list[str] = []
-    for adapter in get_all_adapters():
-        try:
-            adapter.disconnect()
-            disconnected += 1
-        except Exception as exc:                              # noqa: BLE001
-            errors.append(f"{getattr(adapter, 'name', adapter.__class__.__name__)}: {exc}")
+    with _adapter_reconnect_lock:
+        for adapter in get_all_adapters():
+            _capture_adapter_sequences(adapter)
+            try:
+                adapter.disconnect()
+                disconnected += 1
+            except Exception as exc:                          # noqa: BLE001
+                errors.append(f"{getattr(adapter, 'name', adapter.__class__.__name__)}: {exc}")
     return jsonify({
         "ok": not errors,
         "disconnected": disconnected,
@@ -95,19 +181,36 @@ def api_adapter_disconnect():
 
 @router.post("/api/adapter/reconnect")
 def api_adapter_reconnect():
-    """Recreate the active adapter without restarting the backend process."""
+    """Recreate the active adapter without restarting the backend process.
+
+    Preserves per-stream command sequence floors onto the recreated adapter as
+    a safety net against late UDP packets or in-place bridge reconnects.
+    """
     from adapters.adapter_manager import get_primary_adapter, switch_adapter
 
     adapter = get_primary_adapter()
     adapter_type = getattr(adapter, "name", "") or os.environ.get("SIM_ADAPTER", "")
     if not adapter_type:
+        state.adapter_restarting = False
         return jsonify({"ok": False, "error": "no active adapter"}, 409)
+
+    state.adapter_restarting = True
     try:
-        ok = switch_adapter(adapter_type, connection_str="", timeout=30.0)
+        with _adapter_reconnect_lock:
+            _capture_adapter_sequences(adapter)
+            ok = switch_adapter(adapter_type, connection_str="", timeout=30.0)
+            refreshed = get_primary_adapter()
+            with _saved_sequences_lock:
+                saved = _saved_sequences
+            restore_fn = getattr(refreshed, "restore_sequences", None)
+            if callable(restore_fn) and saved:
+                restore_fn(saved)
     except Exception as exc:                                  # noqa: BLE001
         logger.exception("Failed to reconnect adapter")
         return jsonify({"ok": False, "error": str(exc)}, 500)
-    refreshed = get_primary_adapter()
+    finally:
+        state.adapter_restarting = False
+
     connected = _adapter_connected(refreshed)
     return jsonify({
         "ok": bool(ok and connected),
