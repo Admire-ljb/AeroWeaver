@@ -254,14 +254,14 @@
   <div class="filters" id="filterBar">
     <button class="f-btn active" data-filter="all">全部模块</button>
     <button class="f-btn" data-filter="base"><span class="dot" style="background:#22c55e;"></span>基线稳态</button>
-    <button class="f-btn" data-filter="clean"><span class="dot" style="background:#f59e0b;"></span>刚瘦身 (3793ffb)</button>
-    <button class="f-btn" data-filter="pr2"><span class="dot" style="background:#a78bfa;"></span>PR #2 待合入</button>
+    <button class="f-btn" data-filter="clean"><span class="dot" style="background:#f59e0b;"></span>基线瘦身 (3793ffb)</button>
+    <button class="f-btn" data-filter="pr2"><span class="dot" style="background:#a78bfa;"></span>PR #2 已合入 (187ccb4)</button>
     <button class="f-btn" data-filter="plan"><span class="dot" style="background:#38bdf8;"></span>后续规划 (A09/A03/A04)</button>
   </div>
 
   <div class="meta-right">
-    <span class="pill">pytest 381/381 全绿</span>
-    <span>548 files · afsim_aei</span>
+    <span class="pill">pytest 427/427 全绿</span>
+    <span>562 files · afsim_aei</span>
   </div>
 </header>
 
@@ -279,23 +279,25 @@
 
 <footer>
   <span>💡 后续每次 PR 合并后，只需更新本文件顶部的 <code>ARCH_DATA</code> JSON 中对应节点的 <code>status</code> 与 <code>changelog</code>，即可在 GitHub PR Diff 和本图上同步高亮最新演进！</span>
-  <span>更新日期：2026-12-18 · 基线：origin/afsim_aei (3793ffb)</span>
+  <span>更新日期：2026-12-22 · 基线：origin/afsim_aei (187ccb4)</span>
 </footer>
 
 <script>
 // ══════════════════════════════════════════════════════════════════════════════
 // 架构思维导图数据源（后续每次 PR 审核通过后，只需增量更新此 JSON！）
-// status: "base" (基线稳态) | "clean" (本次瘦身3793ffb) | "pr2" (PR#2待合入) | "plan" (后续规划)
+// status: "base" (基线稳态) | "clean" (基线瘦身3793ffb) | "pr2" (PR#2已合入187ccb4) | "plan" (后续规划)
 // ══════════════════════════════════════════════════════════════════════════════
 const ARCH_DATA = {
   id: "root",
   title: "AeroWeaver · afsim_aei",
-  sub: "548 文件 · 干净里程碑基线",
-  status: "clean",
-  badge: "3793ffb",
-  paths: ["E:\\pastar\\AEI_code\\AeroWeaver", "origin/afsim_aei"],
-  summary: "新质无人装备数字孪生 DEAD 多机协同主干分支。已完成方案 B 彻底瘦身（-26,535 行，净减 73 个冗余/遗留文件，消除全部硬编码路径，pytest 381 全绿）。",
+  sub: "562 文件 · PR #2 已合入基线",
+  status: "pr2",
+  badge: "187ccb4",
+  paths: [".", "origin/afsim_aei"],
+  summary: "新质无人装备数字孪生 DEAD 多机协同主干分支。已完成方案 B 彻底瘦身（3793ffb）并 Squash 合入 PR #2（187ccb4：自动化跑批、去重录制、指标提取与多轮重启修复），全量 pytest 427/427 全绿。",
   changelog: [
+    "2026-12-21 (187ccb4)：Squash 合入 PR #2（自动化采样、主键去重录制、4 大类行为指标采集、/api/adapter/reconnect 多轮修复、sim_get_status）。",
+    "2026-12-18 (577e9de)：新增交互式架构思维导图 docs/architecture-map.html。",
     "2026-12-18 (3793ffb)：移出 AeroWeaver启动命令.txt、删 frontend-v2 / backend/legacy / start-local.*，消除 3 个 .ps1 硬编码。",
     "2026-12-17 (acf2b93 / 65448b2)：上线台湾离线地形底图 + 修复 CI README 契约。",
     "2026-12-14 (9a4c4b8)：接入 Kimi (kimi-3.1p) 通道并修复温度/token 适配。"
@@ -371,12 +373,12 @@ const ARCH_DATA = {
         {
           id: "n-app-mcp",
           title: "MCP Server 对外门面 (/mcp)",
-          sub: "8 commander_* + sim_get_status (PR#2)",
+          sub: "8 commander_* + sim_get_status (已合入)",
           status: "pr2",
-          badge: "PR #2 + A04",
+          badge: "PR #2 已合入",
           paths: ["backend/app/mcp_server.py", "tests/test_mcp_server.py"],
-          summary: "FastMCP streamable-HTTP 单端点。已有 8 个 commander_* 工具；PR #2 拟新增 sim_get_status()；后续 Stage 1 对齐 A04 补齐实体版本查询、请求回执查询与 Token 鉴权。",
-          changelog: ["PR #2（2026-12-17）：新增只读工具 sim_get_status()。"]
+          summary: "FastMCP streamable-HTTP 单端点。已有 8 个 commander_* 工具，PR #2 (187ccb4) 已合入只读工具 sim_get_status()；下一阶段 Stage 1 (A04) 将构建 a04_query_service.py 只读查询内核，补齐实体版本查询、请求回执查询与 Token 鉴权。",
+          changelog: ["2026-12-21 (187ccb4 / PR #2)：正式合入只读工具 sim_get_status()。"]
         },
         {
           id: "n-app-a09",
@@ -448,8 +450,8 @@ const ARCH_DATA = {
           id: "n-sim-bridge",
           title: "AFSIM 适配器与 AEI 桥",
           sub: "afsim_adapter.py · 19001/19002",
-          status: "base",
-          badge: "基线",
+          status: "pr2",
+          badge: "PR #2 修复",
           paths: ["backend/adapters/afsim_adapter.py", "backend/adapters/aei_bridge.py", "backend/app/routers/adapters.py", "runtime/xio_sead/bridge/"],
           summary: "负责下发 WAYPOINT / ROUTE_PLAN / 武器发射指令，后台每 2s 维护 8s TTL 租约续期，接收 10Hz 权威状态与武器裁决；每轮重启仿真后可在后端进程内重建 AFSIM 适配器。",
           changelog: [
@@ -505,13 +507,13 @@ const ARCH_DATA = {
         {
           id: "n-ops-ci",
           title: "单元测试与 GitHub CI",
-          sub: "tests/ (381 passed) · ci.yml",
-          status: "base",
-          badge: "381 全绿",
+          sub: "tests/ (427 passed) · ci.yml",
+          status: "pr2",
+          badge: "427 全绿",
           paths: ["tests/", ".github/workflows/ci.yml"],
-          summary: "每次 push 和 PR 自动运行全量 pytest（含 MCP 契约 14 例、行为树、Doctrine、API 路由测试）；PR #2 本地验收 427 passed + 2 subtests。",
+          summary: "每次 push 和 PR 自动运行全量 pytest（含 MCP 契约、AfsimRecorder 去重、行为树、Doctrine、API 路由测试）；187ccb4 基线实测 427 passed, 0 failed。",
           changelog: [
-            "PR #2（2026-12-21）：验收 pytest 427 passed，2 subtests passed，0 failed。",
+            "2026-12-21 (187ccb4 / PR #2)：合入后全量 pytest 427 passed，0 failed。",
             "3793ffb 验收：381 passed，0 failed。"
           ]
         },
@@ -535,8 +537,8 @@ const ARCH_DATA = {
 
 const STATUS_META = {
   base:  { label: "基线稳态", cls: "st-base", color: "#22c55e" },
-  clean: { label: "刚瘦身 (3793ffb)", cls: "st-clean", color: "#f59e0b" },
-  pr2:   { label: "PR #2 待合入", cls: "st-pr2", color: "#a78bfa" },
+  clean: { label: "基线瘦身 (3793ffb)", cls: "st-clean", color: "#f59e0b" },
+  pr2:   { label: "PR #2 已合入 (187ccb4)", cls: "st-pr2", color: "#a78bfa" },
   plan:  { label: "后续规划", cls: "st-plan", color: "#38bdf8" }
 };
 
