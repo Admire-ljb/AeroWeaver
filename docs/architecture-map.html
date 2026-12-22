@@ -260,8 +260,8 @@
   </div>
 
   <div class="meta-right">
-    <span class="pill">pytest 427/427 全绿</span>
-    <span>562 files · afsim_aei</span>
+    <span class="pill">pytest 433/433 全绿</span>
+    <span>563 files · afsim_aei</span>
   </div>
 </header>
 
@@ -279,7 +279,7 @@
 
 <footer>
   <span>💡 后续每次 PR 合并后，只需更新本文件顶部的 <code>ARCH_DATA</code> JSON 中对应节点的 <code>status</code> 与 <code>changelog</code>，即可在 GitHub PR Diff 和本图上同步高亮最新演进！</span>
-  <span>更新日期：2026-12-22 · 基线：origin/afsim_aei (187ccb4)</span>
+  <span>更新日期：2026-12-22 · 基线：origin/afsim_aei (d2f8aa2)</span>
 </footer>
 
 <script>
@@ -290,12 +290,14 @@
 const ARCH_DATA = {
   id: "root",
   title: "AeroWeaver · afsim_aei",
-  sub: "562 文件 · PR #2 已合入基线",
+  sub: "563 文件 · 方案 C 多轮稳定 + 日志分级基线",
   status: "pr2",
-  badge: "187ccb4",
+  badge: "d2f8aa2",
   paths: [".", "origin/afsim_aei"],
-  summary: "新质无人装备数字孪生 DEAD 多机协同主干分支。已完成方案 B 彻底瘦身（3793ffb）并 Squash 合入 PR #2（187ccb4：自动化跑批、去重录制、指标提取与多轮重启修复），全量 pytest 427/427 全绿。",
+  summary: "新质无人装备数字孪生 DEAD 多机协同主干分支。已完成方案 B 瘦身（3793ffb）、PR #2 合入（187ccb4）、方案 C 多轮重启根治（ac0d599）与显控日志告警/错误分级规范落地（d2f8aa2），全量 pytest 433/433 全绿。",
   changelog: [
+    "2026-12-22 (d2f8aa2)：显控日志分级修正（战术未命中/单机看门狗降级改为 warning，停链期 bridge client not started 静默）。",
+    "2026-12-22 (ac0d599)：方案 C 根治多轮重启竞态（stop-old + adapter_restarting 防旧引用复活 + 序号继承兜底 + 修正 sim_ctl 启停顺序，2/2 轮实测 0 duplicate / 0 WinError 10048 / 0 timeout）。",
     "2026-12-21 (187ccb4)：Squash 合入 PR #2（自动化采样、主键去重录制、4 大类行为指标采集、/api/adapter/reconnect 多轮修复、sim_get_status）。",
     "2026-12-18 (577e9de)：新增交互式架构思维导图 docs/architecture-map.html。",
     "2026-12-18 (3793ffb)：移出 AeroWeaver启动命令.txt、删 frontend-v2 / backend/legacy / start-local.*，消除 3 个 .ps1 硬编码。",
@@ -456,7 +458,8 @@ const ARCH_DATA = {
           summary: "负责下发 WAYPOINT / ROUTE_PLAN / 武器发射指令，后台每 2s 维护 8s TTL 租约续期，接收 10Hz 权威状态与武器裁决；每轮重启仿真后可在后端进程内重建 AFSIM 适配器。",
           changelog: [
             "85c2125：到位 ≤1km 跳过冗余续租。",
-            "PR #2（2026-12-21）：多轮第 2 轮 P6DOF 崩溃修复：新增 POST /api/adapter/reconnect；sim_ctl.ps1 restart-sim 在重启 AFSIM/桥后重建 AfsimSeadAdapter、桥客户端与录制器，不重启 AeroWeaver 后端进程。"
+            "PR #2（2026-12-21）：多轮第 2 轮 P6DOF 崩溃修复：新增 POST /api/adapter/reconnect；sim_ctl.ps1 restart-sim 在重启 AFSIM/桥后重建 AfsimSeadAdapter、桥客户端与录制器，不重启 AeroWeaver 后端进程。",
+            "2026-12-22 (ac0d599 / d2f8aa2)：方案 C 多轮重启加固（新增 /api/mission/stop-old、adapter_restarting 静音遥测防 WinError 10048、保留序号继承兜底）；看门狗单机降级改为 warning，停链拒收静默。"
           ]
         },
         {
@@ -507,12 +510,13 @@ const ARCH_DATA = {
         {
           id: "n-ops-ci",
           title: "单元测试与 GitHub CI",
-          sub: "tests/ (427 passed) · ci.yml",
+          sub: "tests/ (433 passed) · ci.yml",
           status: "pr2",
-          badge: "427 全绿",
+          badge: "433 全绿",
           paths: ["tests/", ".github/workflows/ci.yml"],
-          summary: "每次 push 和 PR 自动运行全量 pytest（含 MCP 契约、AfsimRecorder 去重、行为树、Doctrine、API 路由测试）；187ccb4 基线实测 427 passed, 0 failed。",
+          summary: "每次 push 和 PR 自动运行全量 pytest（含多轮重启与日志分级专项 6 例、MCP 契约、AfsimRecorder 去重、行为树、Doctrine、API 路由测试）；d2f8aa2 基线实测 433 passed, 0 failed。",
           changelog: [
+            "2026-12-22 (ac0d599 / d2f8aa2)：新增 tests/test_multi_round_restart.py（6 用例），全量 pytest 433 passed，0 failed。",
             "2026-12-21 (187ccb4 / PR #2)：合入后全量 pytest 427 passed，0 failed。",
             "3793ffb 验收：381 passed，0 failed。"
           ]
