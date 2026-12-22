@@ -5,7 +5,7 @@
   --a03-card: var(--card-bg, #10233b);
   --a03-border: var(--border, #1e3758);
   --a03-text: var(--text, #e2e8f0);
-  --a03-muted: var(--text-dim, #8fa6c2);
+  --a03-muted: var(--text-dim, #9fb5cf);
   --a03-accent: var(--accent, #38bdf8);
   --a03-ok: #22c55e;
   --a03-warn: #f59e0b;
@@ -14,44 +14,45 @@
 
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
   color: var(--a03-text);
-  font-size: 12px;
+  font-size: 14px;
 }
 
 .a03-card {
   background: var(--a03-card);
   border: 1px solid var(--a03-border);
   border-radius: 8px;
-  padding: 10px 12px;
+  padding: 13px 15px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
 }
 
 .a03-hdr {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 10px;
   flex-wrap: wrap;
 }
 
 .a03-hdr strong {
-  font-size: 13px;
+  font-size: 15.5px;
   color: #f8fafc;
 }
 
 .a03-sub {
-  font-size: 11px;
+  font-size: 12.8px;
   color: var(--a03-muted);
-  font-family: Consolas, monospace;
+  font-family: Consolas, "Microsoft YaHei", monospace;
+  line-height: 1.55;
 }
 
 .a03-row {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   flex-wrap: wrap;
 }
 
@@ -61,8 +62,8 @@
   color: var(--a03-text);
   border: 1px solid var(--a03-border);
   border-radius: 5px;
-  padding: 4px 8px;
-  font-size: 11.5px;
+  padding: 6px 10px;
+  font-size: 13.5px;
 }
 
 .a03-btn {
@@ -70,9 +71,10 @@
   color: #e0f2fe;
   border: 1px solid rgba(56, 189, 248, 0.4);
   border-radius: 5px;
-  padding: 4px 9px;
-  font-size: 11.5px;
+  padding: 6px 12px;
+  font-size: 13.5px;
   cursor: pointer;
+  white-space: nowrap;
 }
 
 .a03-btn:hover {
@@ -93,9 +95,9 @@
 
 .a03-badge {
   display: inline-block;
-  font-size: 10.5px;
+  font-size: 12px;
   font-weight: 700;
-  padding: 1px 7px;
+  padding: 2px 9px;
   border-radius: 999px;
   font-family: Consolas, monospace;
 }
@@ -110,40 +112,41 @@
   border: 1px solid rgba(245, 158, 11, 0.5);
   color: #fde68a;
   border-radius: 6px;
-  padding: 7px 10px;
-  font-size: 11.5px;
+  padding: 9px 12px;
+  font-size: 13.5px;
 }
 
 .a03-kv-grid {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  gap: 6px;
+  gap: 8px;
 }
 
 .a03-kv {
   background: var(--a03-bg);
   border: 1px solid var(--a03-border);
   border-radius: 5px;
-  padding: 5px 8px;
+  padding: 7px 10px;
 }
 
 .a03-kv span {
   display: block;
-  font-size: 10px;
+  font-size: 12px;
   color: var(--a03-muted);
+  margin-bottom: 2px;
 }
 
 .a03-kv b {
-  font-size: 12px;
-  font-family: Consolas, monospace;
+  font-size: 14.5px;
+  font-family: Consolas, "Microsoft YaHei", monospace;
   color: #f8fafc;
 }
 
 .a03-receipt-list {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  max-height: 240px;
+  gap: 8px;
+  max-height: 290px;
   overflow-y: auto;
 }
 
@@ -151,8 +154,8 @@
   background: var(--a03-bg);
   border: 1px solid var(--a03-border);
   border-radius: 6px;
-  padding: 7px 9px;
+  padding: 9px 12px;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 5px;
 }

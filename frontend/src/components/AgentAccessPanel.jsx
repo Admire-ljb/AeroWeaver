@@ -167,7 +167,7 @@ export default function AgentAccessPanel({ apiBase = '' }) {
             onChange={(e) => setRequestId(e.target.value)}
             placeholder="输入 request_id / command_id"
           />
-          <label className="a03-sub" style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+          <label className="a03-sub" style={{ display: 'flex', alignItems: 'center', gap: 5, whiteSpace: 'nowrap' }}>
             <input
               type="checkbox"
               checked={includeHeartbeat}
@@ -175,7 +175,7 @@ export default function AgentAccessPanel({ apiBase = '' }) {
             />
             含心跳
           </label>
-          <label className="a03-sub" style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+          <label className="a03-sub" style={{ display: 'flex', alignItems: 'center', gap: 5, whiteSpace: 'nowrap' }}>
             <input
               type="checkbox"
               checked={useUnauthorized}

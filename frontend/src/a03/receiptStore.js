@@ -46,6 +46,7 @@ export function applyQueryResponse(list, clientQueryId, payload) {
       )
   }
 
+  const resolvedStatus = payload?.status ?? (payload?.ok === false ? (payload?.code || 'FAILED') : 'OK')
   let matched = false
   const updated = list.map((row) => {
     if (row.clientQueryId !== clientQueryId) return row
@@ -53,6 +54,7 @@ export function applyQueryResponse(list, clientQueryId, payload) {
     return {
       ...row,
       ...payload,
+      status: resolvedStatus,
       clientQueryId,
       pending: false,
       arrivedAt,
@@ -60,7 +62,7 @@ export function applyQueryResponse(list, clientQueryId, payload) {
   })
 
   if (!matched) {
-    return [{ ...payload, clientQueryId, pending: false, arrivedAt }, ...updated]
+    return [{ ...payload, status: resolvedStatus, clientQueryId, pending: false, arrivedAt }, ...updated]
   }
   return updated
 }
