@@ -658,10 +658,11 @@ function renderInspector(node) {
       <h4>PR / 版本演进记录</h4>
       <ul>${(node.changelog || []).map(c => `<li>${c}</li>`).join("")}</ul>
     </div>
+    ${node.id === "root" ? `
     <div class="ins-block" style="border-color:rgba(56,189,248,0.35);">
       <h4>如何用本图追踪后续 PR？</h4>
       <p>每次审过一个 PR 并合入 <code>afsim_aei</code> 后，只需在 <code>ARCH_DATA</code> 中对应节点的 <code>changelog</code> 追加一行 commit/PR 记录，并把 <code>status</code> 改为最新标签即可，团队成员双击打开或按顶部筛选按钮就能秒看全局变化。</p>
-    </div>
+    </div>` : ""}
   `;
 }
 
