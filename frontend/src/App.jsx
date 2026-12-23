@@ -1063,7 +1063,6 @@ function MissionMap({
         <div className="map-tool-strip">
           <button className={showPayloadMenu || showFpv ? 'active' : ''} onClick={() => onOpenSensorMenu(anyUav)}>{t('传感器', 'Sensors')}</button>
           <button onClick={() => onOpenCockpit(activeFpv?.sensor || 'front')}>{t('驾驶舱', 'Cockpit')}</button>
-          <button className={skillPanelOpen ? 'active' : ''} onClick={() => onOpenSkillPanel(anyUav)}>{t('可视化Skill', 'Visualize Skill')}</button>
           <button className={layerOptions.routes || tracksWorkspaceOpen ? 'active' : ''} onClick={onOpenTracks}>{t('航迹', 'Tracks')}</button>
           <button className={mapTools.measure ? 'active' : ''} onClick={() => onToggleMapTool('measure')}>{t('测距', 'Measure')}</button>
           <button className={mapTools.area ? 'active' : ''} onClick={() => onToggleMapTool('area')} title={t('框选任务区域', 'Select mission area')}>{t('框选区域', 'Select Area')}</button>
@@ -1151,10 +1150,6 @@ function MissionMap({
 
           <div className="map-world map-world-objects" style={worldStyle}>
           <svg className="route-layer" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-            <g className="map-origin-marker">
-              <title>{t('\u539f\u70b9 (0,0)', 'Origin (0,0)')}</title>
-              <circle cx="50" cy="50" r="0.62" />
-            </g>
             {displayTaskArea && (
               <>
                 <rect
