@@ -69,6 +69,17 @@ def api_a03_manifest():
             "role": entry.get("role", ""),
             "versions": versions,
         })
+    receipt_options = []
+    for rid, rec in (sample.get("receipts") or {}).items():
+        if not isinstance(rec, dict):
+            continue
+        receipt_options.append({
+            "request_id": rid,
+            "entity_id": rec.get("entity_id", ""),
+            "action": rec.get("action", ""),
+            "status": rec.get("status", ""),
+            "effective_sim_time_s": rec.get("effective_sim_time_s"),
+        })
     return jsonify({
         "ok": True,
         "code": "OK",
@@ -80,6 +91,7 @@ def api_a03_manifest():
         "entities": entities,
         "groups": list((sample.get("groups") or {}).keys()),
         "receipt_ids": list((sample.get("receipts") or {}).keys()),
+        "receipt_options": receipt_options,
         "default_token": (sample.get("tokens") or {}).get("authorized", ""),
         "unauthorized_token": (sample.get("tokens") or {}).get("unauthorized", ""),
     })
