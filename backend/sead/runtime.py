@@ -1592,12 +1592,21 @@ def _targets_snapshot(adapter) -> list[dict]:
     for node in doctrine.NODE_PRIORITY:
         destroyed = sead.target_destroyed(node)
         lat, lon = sead.node_position(node)
+        bridge_entity = None
+        try:
+            bridge_entity = adapter._bridge.state.entity(node)
+        except Exception:
+            bridge_entity = None
+        alt_m = float((bridge_entity or {}).get("alt_m") or 0.0)
         marked = node in observations
         targets.append({
             "target_id": node,
             "target_type": doctrine.NODES[node]["target_type"],
             "label": f"{node} {doctrine.NODES[node]['label']}" + ("（已摧毁）" if destroyed else ""),
             "position": doctrine.to_display(lat, lon, 0.0),
+            "lat_deg": round(float(lat), 4),
+            "lon_deg": round(float(lon), 4),
+            "alt_m": round(alt_m, 1),
             "confidence": 0.0 if destroyed else 1.0,
             "side": "red",
             "status": "destroyed" if destroyed else "alive",

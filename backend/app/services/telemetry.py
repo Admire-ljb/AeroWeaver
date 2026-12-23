@@ -422,6 +422,9 @@ def _start_telemetry_sync():
                             # icon rotation; speed lets the frontend hold course when parked.
                             "heading_deg": float(telemetry.get("heading_deg") or 0.0),
                             "speed_mps": float(telemetry.get("speed_mps") or 0.0),
+                            "altitude_m": float(telemetry.get("altitude_m")) if telemetry.get("altitude_m") is not None else None,
+                            "lat_deg": float(telemetry.get("lat_deg")) if telemetry.get("lat_deg") is not None else None,
+                            "lon_deg": float(telemetry.get("lon_deg")) if telemetry.get("lon_deg") is not None else None,
                             "status": "executing" if moving or state.is_robot_executing(robot_id) else ("airborne" if in_air else "idle"),
                             # A roster-based adapter (AFSIM SEAD) also reports the role and whether the
                             # platform is still in the simulation; other adapters leave both at the default.

@@ -2128,9 +2128,9 @@ export function FleetWorkspace({ language, worldState, systemStatus, commanderPr
       <div className="split-list">
         <div>
           <div className="mini-section-title">{t('编队节点', 'Fleet Nodes')}</div>
-          <p className="empty-copy">{isAfsim
-            ? t('位置：[北向偏移、东向偏移、负高度]，单位 km。前两项相对于场景原点；第三项为仿真高度取负，不代表距地高度。', 'Position: [north offset, east offset, negative altitude] in km. Horizontal offsets use the scene origin; altitude is not terrain clearance.')
-            : t('位置：[北、东、下]，单位 m；负的下向坐标表示向上。', 'Position: [north, east, down] in m; negative down points upward.')}</p>
+          {!isAfsim && (
+            <p className="empty-copy">{t('位置：[北、东、下]，单位 m；负的下向坐标表示向上。', 'Position: [north, east, down] in m; negative down points upward.')}</p>
+          )}
           <div className="scroll-box">
             {robots.map(([id, data]) => {
               const normalizeId = String(id).replace('-', '_')
@@ -2140,7 +2140,16 @@ export function FleetWorkspace({ language, worldState, systemStatus, commanderPr
               const statusLabel = lost ? fleetStatus(id, data)
                 : executionStatus ? executionLabels[executionStatus][zh ? 0 : 1]
                   : fleetStatus(id, data)
-              const detail = `${t('电量', 'Battery')} ${Math.round(data.battery || 0)}% · ${t('位置', 'Position')} [${formatVec(data.position)}] ${isAfsim ? 'km' : 'm'}`
+              const hasGeo = data.lat_deg != null && data.lon_deg != null
+              const altVal = data.altitude_m != null
+                ? Math.round(Number(data.altitude_m))
+                : (Array.isArray(data.position) && data.position.length >= 3 ? Math.round(-Number(data.position[2]) * 1000) : 0)
+              const speedVal = Number(data.speed_mps || 0).toFixed(1)
+              const detail = isAfsim
+                ? (hasGeo
+                  ? `航点 ${Number(data.lon_deg).toFixed(4)}°E, ${Number(data.lat_deg).toFixed(4)}°N · 高度 ${altVal} m · 速度 ${speedVal} m/s`
+                  : `高度 ${altVal} m · 速度 ${speedVal} m/s`)
+                : `${t('电量', 'Battery')} ${Math.round(data.battery || 0)}% · ${t('位置', 'Position')} [${formatVec(data.position)}] m`
               return <div className={`trace-row fleet-node-row ${lost ? 'fleet-node-terminal' : ''}`} key={id} title={`${id} · ${statusLabel} · ${detail}`}>
                 <div className="fleet-node-main">
                   <strong>{id}</strong>
@@ -2155,7 +2164,6 @@ export function FleetWorkspace({ language, worldState, systemStatus, commanderPr
         </div>
         <div>
           <div className="mini-section-title">{t('实时观测目标', 'Live Observed Targets')}</div>
-          {isAfsim && <p className="empty-copy">{t('仅显示真实 ISR 几何航迹标记；未发现的预置节点不会提前展示。', 'Only genuine ISR geometric-track marks are shown; undetected preconfigured nodes stay hidden.')}</p>}
           <div className="scroll-box semantic-list">
             {targets.filter((target) => !isAfsim || target.observed !== false).map((target) => {
               const engagementList = Array.isArray(worldState?.engagements) ? worldState.engagements : []
@@ -2170,7 +2178,11 @@ export function FleetWorkspace({ language, worldState, systemStatus, commanderPr
                     : strikePhase === 'weapon_inflight' ? t('弹药在飞·待评估', 'Weapon in flight — assessing')
                     : strikePhase ? t('打击中·待评估', 'Engaged — assessing')
                       : t('存活', 'Active')}</span>
-                <span className="semantic-desc">[{formatVec(target.position)}]</span>
+                <span className="semantic-desc">
+                  {target.lat_deg != null && target.lon_deg != null
+                    ? `[${Number(target.lon_deg).toFixed(4)}°E, ${Number(target.lat_deg).toFixed(4)}°N, ${Math.round(Number(target.alt_m || 0))}m]`
+                    : `[${formatVec(target.position)}]`}
+                </span>
               </div>
             })}
             {!targets.length && <p className="empty-copy">{isAfsim

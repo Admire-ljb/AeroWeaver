@@ -273,6 +273,8 @@ class AfsimSeadAdapter(SimAdapter):
                 "heading_deg": float(last.get("heading_deg") or 0.0),
                 "speed_mps": round(speed, 1),
                 "altitude_m": round(float(last.get("alt_m") or 0.0), 1),
+                "lat_deg": round(float(last.get("lat_deg") or 0.0), 4),
+                "lon_deg": round(float(last.get("lon_deg") or 0.0), 4),
                 "battery": 1.0,
                 "armed": present,
                 "in_air": present,
