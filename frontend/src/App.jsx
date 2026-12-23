@@ -2024,7 +2024,27 @@ function RightWorkspace({
       ) : activeView === 'devices' ? (
         <div className="scroll-box tall" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           <AgentAccessPanel apiBase={API_BASE} />
-          <DeviceWorkspace language={language} connected={connected} />
+          <details className="a03-card" style={{ cursor: 'default' }}>
+            <summary
+              style={{
+                cursor: 'pointer',
+                listStyle: 'none',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 8,
+                fontSize: 15,
+                fontWeight: 700,
+                color: '#cbd5e1',
+              }}
+            >
+              <span>▸ 外场真机 / 硬件节点接入（物理设备令牌 · 预留）</span>
+              <span className="a03-sub" style={{ fontWeight: 400 }}>与上方外部 MCP 智能体大脑独立区分</span>
+            </summary>
+            <div style={{ marginTop: 10 }}>
+              <DeviceWorkspace language={language} connected={connected} />
+            </div>
+          </details>
         </div>
       ) : (
         <LogsWorkspace language={language} timeline={timeline} />

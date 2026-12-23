@@ -16,6 +16,7 @@ export default function AgentAccessPanel({ apiBase = '' }) {
   const [requestId, setRequestId] = useState('a168a3d3-7d3a-420f-880c-4ce3e3a995b7')
   const [includeHeartbeat, setIncludeHeartbeat] = useState(false)
   const [useUnauthorized, setUseUnauthorized] = useState(false)
+  const [showSelfTest, setShowSelfTest] = useState(false)
   const [rows, setRows] = useState([])
   const seqRef = useRef(0)
 
@@ -156,7 +157,16 @@ export default function AgentAccessPanel({ apiBase = '' }) {
       <div className="a03-card">
         <div className="a03-hdr">
           <strong>智能体查询回执台（防逆序串位 · 重复去重）</strong>
-          <button type="button" className="a03-btn" onClick={() => setRows([])}>清空列表</button>
+          <div className="a03-row">
+            <button
+              type="button"
+              className={`a03-btn ${showSelfTest ? 'purple' : ''}`}
+              onClick={() => setShowSelfTest((prev) => !prev)}
+            >
+              {showSelfTest ? '▾ 收起 A03 验收自测' : '▸ A03 验收自测'}
+            </button>
+            <button type="button" className="a03-btn" onClick={() => setRows([])}>清空列表</button>
+          </div>
         </div>
 
         <div className="a03-row">
@@ -192,20 +202,31 @@ export default function AgentAccessPanel({ apiBase = '' }) {
           </button>
         </div>
 
-        <div className="a03-row">
-          <button type="button" className="a03-btn purple" onClick={triggerOutOfOrderTest}>
-            模拟逆序答复
-          </button>
-          <button type="button" className="a03-btn warn" onClick={triggerDuplicateTest}>
-            模拟重复回执
-          </button>
-          <button type="button" className="a03-btn warn" onClick={triggerTimeoutTest}>
-            模拟超时
-          </button>
-          <button type="button" className="a03-btn warn" onClick={triggerUnauthorizedTest}>
-            无权拦截
-          </button>
-        </div>
+        {showSelfTest && (
+          <div
+            className="a03-row"
+            style={{
+              background: 'rgba(167, 139, 250, 0.08)',
+              border: '1px dashed rgba(167, 139, 250, 0.4)',
+              borderRadius: 6,
+              padding: '7px 10px',
+            }}
+          >
+            <span className="a03-sub" style={{ color: '#ddd6fe' }}>自测注入：</span>
+            <button type="button" className="a03-btn purple" onClick={triggerOutOfOrderTest}>
+              模拟逆序答复
+            </button>
+            <button type="button" className="a03-btn warn" onClick={triggerDuplicateTest}>
+              模拟重复回执
+            </button>
+            <button type="button" className="a03-btn warn" onClick={triggerTimeoutTest}>
+              模拟超时
+            </button>
+            <button type="button" className="a03-btn warn" onClick={triggerUnauthorizedTest}>
+              无权拦截
+            </button>
+          </div>
+        )}
 
         <div className="a03-receipt-list">
           {rows.map((row) => (
