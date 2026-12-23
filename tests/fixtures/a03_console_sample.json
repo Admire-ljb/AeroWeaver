@@ -16,7 +16,7 @@
   "external_agents": [
     {
       "agent_id": "strike_coordinator_mcp",
-      "name": "外部重型机突击智能体 (Strike-Agent)",
+      "name": "重型战斗机",
       "protocol": "mcp-streamable-http",
       "endpoint": "/mcp",
       "role": "STRIKER_COORDINATOR",
@@ -26,7 +26,7 @@
     },
     {
       "agent_id": "audit_observer_mcp",
-      "name": "只读评测观测智能体 (Observer-Agent)",
+      "name": "只读评测观测智能体",
       "protocol": "mcp-streamable-http",
       "endpoint": "/mcp",
       "role": "READONLY_OBSERVER",

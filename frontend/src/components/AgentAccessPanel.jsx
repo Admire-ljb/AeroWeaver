@@ -138,7 +138,9 @@ export default function AgentAccessPanel({ apiBase = '' }) {
       <div className="a03-card">
         <div className="a03-hdr">
           <strong>外部智能体服务清单（MCP / A04）</strong>
-          <span className="a03-sub">模式：{manifest?.source_mode || 'loading'}</span>
+          <span className="a03-sub">
+            数据源：{manifest?.source_mode === 'offline_fixture' ? '离线样包' : (manifest?.source_mode || '加载中')}
+          </span>
         </div>
         {(manifest?.external_agents || []).map((agent) => (
           <div key={agent.agent_id} className="a03-receipt-item">
