@@ -183,8 +183,8 @@ export default function EntityTraceCard({ apiBase = '', manifest = null, initial
               <b>{data.motion_mode || '--'}</b>
             </div>
             <div className="a03-kv">
-              <span>可追溯来源 (source_ref)</span>
-              <b>{sourceRef?.file ? `${sourceRef.file}#${sourceRef.record_seq ?? '-'}` : '--'}</b>
+              <span>数据来源</span>
+              <b>{sourceRef?.file ? `${sourceRef.file} · 第 ${sourceRef.record_seq ?? '-'} 条` : '--'}</b>
             </div>
           </div>
 
