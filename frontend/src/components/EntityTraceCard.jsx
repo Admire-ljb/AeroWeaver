@@ -15,12 +15,13 @@ export default function EntityTraceCard({ apiBase = '', manifest = null, initial
   const [version, setVersion] = useState('v1')
   const [result, setResult] = useState(null)
   const [loading, setLoading] = useState(false)
-  const [linkNotice, setLinkNotice] = useState('')
+  const [linkNotice, setLinkNotice] = useState(null)
 
   const activeEntity = entities.find((e) => e.entity_id === entityId) || entities[0]
   const versions = activeEntity?.versions || ['v1', 'v2', 't120_missing']
   const runId = manifest?.run_id || ''
   const token = manifest?.default_token || ''
+  const displayEntityId = String(entityId || '').replace('_', '-')
 
   const fetchEntityState = useCallback(async (eid, ver) => {
     if (!eid || !token) return
@@ -68,14 +69,22 @@ export default function EntityTraceCard({ apiBase = '', manifest = null, initial
           <button
             type="button"
             className="a03-btn"
-            onClick={() => setLinkNotice(`已定位回放记录 → ${replayUrl}`)}
+            title={`定位回放接口：${replayUrl}`}
+            onClick={() => setLinkNotice({
+              text: `已同步回放定位：${displayEntityId} · T = ${simTime || '--'}s`,
+              url: replayUrl,
+            })}
           >
             回放定位
           </button>
           <button
             type="button"
             className="a03-btn purple"
-            onClick={() => setLinkNotice(`已关联容器管理页 → ${containerUrl}`)}
+            title={`跳转容器/归档页：${containerUrl}`}
+            onClick={() => setLinkNotice({
+              text: '已关联容器管理 / 归档入口（已自动携带当前 run_id）',
+              url: containerUrl,
+            })}
           >
             容器/归档
           </button>
@@ -123,7 +132,28 @@ export default function EntityTraceCard({ apiBase = '', manifest = null, initial
         )}
       </div>
 
-      {linkNotice && <div className="a03-sub" style={{ color: '#7dd3fc' }}>{linkNotice}</div>}
+      {linkNotice && (
+        <div
+          className="a03-hdr"
+          title={linkNotice.url}
+          style={{
+            background: 'rgba(56, 189, 248, 0.1)',
+            border: '1px solid rgba(56, 189, 248, 0.35)',
+            borderRadius: 6,
+            padding: '5px 10px',
+          }}
+        >
+          <span className="a03-sub" style={{ color: '#7dd3fc' }}>{linkNotice.text}</span>
+          <button
+            type="button"
+            className="a03-btn"
+            style={{ padding: '1px 7px', fontSize: 12 }}
+            onClick={() => setLinkNotice(null)}
+          >
+            ×
+          </button>
+        </div>
+      )}
 
       {isMissing ? (
         <div className="a03-missing-banner">
