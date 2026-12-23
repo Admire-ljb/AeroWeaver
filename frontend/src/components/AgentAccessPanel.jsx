@@ -219,7 +219,7 @@ export default function AgentAccessPanel({ apiBase = '' }) {
                 </span>
               </div>
               <div className="a03-sub">
-                RUN: {row.run_id || '--'}
+                run_id: {row.run_id || '--'}
                 {row.effective_sim_time_s != null ? ` ｜ 生效 T=${row.effective_sim_time_s}s` : ''}
                 {row.source_ref?.file ? ` ｜ 来源 ${row.source_ref.file}#${row.source_ref.record_seq}` : ''}
                 {row.duplicateSuppressed ? ` ｜ 已去重折叠 ${row.duplicateSuppressed} 次` : ''}

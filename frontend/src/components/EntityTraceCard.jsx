@@ -62,7 +62,7 @@ export default function EntityTraceCard({ apiBase = '', manifest = null, initial
       <div className="a03-hdr">
         <div>
           <strong>实体版本溯源与图像查验（A03 / A04）</strong>
-          <div className="a03-sub">RUN: {runId || '--'}</div>
+          <div className="a03-sub">run_id: {runId || '--'}</div>
         </div>
         <div className="a03-row">
           <button
@@ -90,7 +90,7 @@ export default function EntityTraceCard({ apiBase = '', manifest = null, initial
         >
           {entities.map((item) => (
             <option key={item.entity_id} value={item.entity_id}>
-              {item.entity_id}（{item.role}）
+              {String(item.entity_id || '').replace('_', '-')}（{item.role}）
             </option>
           ))}
         </select>
