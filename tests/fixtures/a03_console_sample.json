@@ -16,23 +16,13 @@
   "external_agents": [
     {
       "agent_id": "strike_coordinator_mcp",
-      "name": "重型战斗机",
+      "name": "重型战斗机（UAV-7）",
       "protocol": "mcp-streamable-http",
       "endpoint": "/mcp",
       "role": "STRIKER_COORDINATOR",
       "token_hint": "tok_strike_agent",
       "status": "READY",
       "capabilities": ["query_entity_state", "query_request_receipt", "sim_get_status", "commander_issue_order"]
-    },
-    {
-      "agent_id": "audit_observer_mcp",
-      "name": "只读评测观测智能体",
-      "protocol": "mcp-streamable-http",
-      "endpoint": "/mcp",
-      "role": "READONLY_OBSERVER",
-      "token_hint": "tok_console_operator",
-      "status": "READY",
-      "capabilities": ["query_entity_state", "query_request_receipt", "sim_get_status"]
     }
   ],
   "groups": {

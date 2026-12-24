@@ -30,6 +30,20 @@ const REASON_LABELS = {
   simulated_query_timeout: '查询超时：未在规定时间内收到外部智能体答复',
 }
 
+const AGENT_STATUS_LABELS = {
+  READY: '已就绪',
+  ONLINE: '在线',
+  BUSY: '执行中',
+  OFFLINE: '离线',
+}
+
+const CAPABILITY_LABELS = {
+  query_entity_state: '态势查询',
+  query_request_receipt: '回执核验',
+  sim_get_status: '运行状态',
+  commander_issue_order: '清场指令',
+}
+
 function formatQueryTaskLabel(opt) {
   if (opt?.action === 'CLEARANCE_QUERY') {
     return '核查红方雷达毁伤与清场条件'
@@ -226,17 +240,25 @@ export default function AgentAccessPanel({ apiBase = '' }) {
             数据源：{manifest?.source_mode === 'offline_fixture' ? '离线样包' : (manifest?.source_mode || '加载中')}
           </span>
         </div>
-        {agents.map((agent) => (
-          <div key={agent.agent_id} className="a03-receipt-item">
-            <div className="a03-hdr">
-              <span><b>{agent.name}</b></span>
-              <span className="a03-badge ok">{agent.status}</span>
+        {agents.map((agent) => {
+          const capLabels = (agent.capabilities || []).map((c) => CAPABILITY_LABELS[c] || c)
+          const stLabel = AGENT_STATUS_LABELS[agent.status] || agent.status || '已就绪'
+          return (
+            <div
+              key={agent.agent_id}
+              className="a03-receipt-item"
+              title={`接入端点：${agent.endpoint || '/mcp'}（${agent.protocol || 'MCP'}）`}
+            >
+              <div className="a03-hdr">
+                <span><b>{agent.name}</b></span>
+                <span className="a03-badge ok">{stLabel}</span>
+              </div>
+              <div className="a03-sub">
+                已授权能力：{capLabels.join(' · ') || '基础只读查询'}
+              </div>
             </div>
-            <div className="a03-sub">
-              端点：{agent.endpoint}（{agent.protocol}）｜ 工具：{(agent.capabilities || []).join(', ')}
-            </div>
-          </div>
-        ))}
+          )
+        })}
       </div>
 
       {/* 3. 外部智能体查询与指令回执（操作员两步流 + 中文进度单） */}
