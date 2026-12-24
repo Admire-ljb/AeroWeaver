@@ -12,7 +12,7 @@ const ACTION_LABELS = {
 }
 
 const STATUS_LABELS = {
-  PENDING: '查询中',
+  PENDING: '等待答复',
   RECEIVED: '已受理',
   APPLIED: '已生效',
   LEASE_RENEWED: '续租心跳',
@@ -24,12 +24,22 @@ const STATUS_LABELS = {
   FAILED: '失败',
 }
 
-function formatReceiptOption(opt) {
+const REASON_LABELS = {
+  temporary_route_applied: '临时航点已下发并由飞控接管生效',
+  upstream_query_timeout_5000ms: '等待外部智能体答复超时（超过 5 秒无响应）',
+  simulated_query_timeout: '查询超时：未在规定时间内收到上游答复',
+}
+
+function formatQueryTaskLabel(opt) {
   const eid = String(opt?.entity_id || '系统').replace('_', '-')
   const act = ACTION_LABELS[opt?.action] || opt?.action || '控制请求'
-  const st = STATUS_LABELS[opt?.status] || opt?.status || ''
-  const sim = opt?.effective_sim_time_s != null ? ` · T=${opt.effective_sim_time_s}s` : ''
-  return `${eid} · ${act}（${st}${sim}）`
+  return `核查 ${eid} ${act}回执`
+}
+
+function formatReasonText(reason, message) {
+  const key = String(reason || '').trim()
+  if (key && REASON_LABELS[key]) return REASON_LABELS[key]
+  return message || key || ''
 }
 
 function shortRequestId(rid) {
@@ -42,16 +52,17 @@ function shortRequestId(rid) {
  *
  * 命中 A03 验收项 2 + A04 四态验收：
  * - 从运行清单加载外部 MCP 智能体服务；
- * - 近期指令人话下拉选择 + 可选手动输入 request_id 精确查询；
- * - 内置逆序答复防串位、重复回执去重、超时/无权自测注入（默认收起）。
+ * - 两步操作流：选目标外部智能体 + 选试验查询事项 → 提交后下方实时呈现中文回执进度单；
+ * - 高级检索（按请求号精确检索、含底层续租心跳）与 A03 验收自测默认折叠收起。
  */
 export default function AgentAccessPanel({ apiBase = '' }) {
   const [manifest, setManifest] = useState(null)
+  const [selectedAgentId, setSelectedAgentId] = useState('')
   const [requestId, setRequestId] = useState('a168a3d3-7d3a-420f-880c-4ce3e3a995b7')
   const [includeHeartbeat, setIncludeHeartbeat] = useState(false)
   const [useUnauthorized, setUseUnauthorized] = useState(false)
   const [showSelfTest, setShowSelfTest] = useState(false)
-  const [showManualInput, setShowManualInput] = useState(false)
+  const [showAdvanced, setShowAdvanced] = useState(false)
   const [rows, setRows] = useState([])
   const seqRef = useRef(0)
   const autoLoadedRef = useRef(false)
@@ -61,6 +72,9 @@ export default function AgentAccessPanel({ apiBase = '' }) {
       const resp = await fetch(`${apiBase}/api/a03/manifest`)
       const data = await resp.json()
       setManifest(data)
+      if (data?.external_agents?.length) {
+        setSelectedAgentId(data.external_agents[0].agent_id)
+      }
       if (data?.receipt_ids?.length) {
         setRequestId(data.receipt_ids[0])
       }
@@ -73,9 +87,8 @@ export default function AgentAccessPanel({ apiBase = '' }) {
     loadManifest()
   }, [loadManifest])
 
-  const tokenToUse = useUnauthorized
-    ? (manifest?.unauthorized_token || 'tok_unauthorized_demo')
-    : (manifest?.default_token || 'tok_console_operator')
+  const agents = manifest?.external_agents || []
+  const activeAgent = agents.find((a) => a.agent_id === selectedAgentId) || agents[0]
 
   const runReceiptQuery = useCallback(async ({
     rid,
@@ -97,7 +110,7 @@ export default function AgentAccessPanel({ apiBase = '' }) {
 
     setRows((prev) => upsertPendingQuery(prev, {
       clientQueryId,
-      label: label || `查回执 ${shortRequestId(rid)}`,
+      label: label || `精确核查回执 ${shortRequestId(rid)}`,
       run_id: runId,
       request_id: rid,
     }))
@@ -124,14 +137,15 @@ export default function AgentAccessPanel({ apiBase = '' }) {
     }
   }, [apiBase, includeHeartbeat, manifest, useUnauthorized])
 
-  // 初次进入页面自动拉取近期回执列表，避免大块空白
+  // 初次进入页面自动拉取近期回执进度单，展示正常生效与超时两类典型场景
   useEffect(() => {
     if (!manifest?.receipt_options?.length || autoLoadedRef.current) return
     autoLoadedRef.current = true
+    const defaultAgentName = manifest?.external_agents?.[0]?.name || '重型战斗机'
     manifest.receipt_options.forEach((opt) => {
       runReceiptQuery({
         rid: opt.request_id,
-        label: formatReceiptOption(opt),
+        label: `${defaultAgentName} · ${formatQueryTaskLabel(opt)}`,
         manifestOverride: manifest,
       })
     })
@@ -141,12 +155,12 @@ export default function AgentAccessPanel({ apiBase = '' }) {
   const triggerOutOfOrderTest = () => {
     runReceiptQuery({
       rid: 'a168a3d3-7d3a-420f-880c-4ce3e3a995b7',
-      label: '查询 #1（先发慢返 600ms）',
+      label: '逆序自测 #1（先发慢返 600ms）',
       delayMs: 600,
     })
     runReceiptQuery({
       rid: 'req-timeout-demo',
-      label: '查询 #2（后发快返 50ms）',
+      label: '逆序自测 #2（后发快返 50ms）',
       delayMs: 50,
     })
   }
@@ -154,15 +168,15 @@ export default function AgentAccessPanel({ apiBase = '' }) {
   // A03 自测 2：连续注入两条同一回执，验证重复回执只显示一次
   const triggerDuplicateTest = () => {
     const rid = 'a168a3d3-7d3a-420f-880c-4ce3e3a995b7'
-    runReceiptQuery({ rid, label: '重复注入 A' })
-    setTimeout(() => runReceiptQuery({ rid, label: '重复注入 B（应去重）' }), 120)
+    runReceiptQuery({ rid, label: '重复回执自测 A' })
+    setTimeout(() => runReceiptQuery({ rid, label: '重复回执自测 B（应去重）' }), 120)
   }
 
   // A03 自测 3：超时注入
   const triggerTimeoutTest = () => {
     runReceiptQuery({
       rid: 'req-timeout-injected',
-      label: '超时回执注入',
+      label: '超时回执自测',
       simulateTimeout: true,
     })
   }
@@ -171,7 +185,7 @@ export default function AgentAccessPanel({ apiBase = '' }) {
   const triggerUnauthorizedTest = () => {
     runReceiptQuery({
       rid: 'a168a3d3-7d3a-420f-880c-4ce3e3a995b7',
-      label: '无权 Token 拦截测试',
+      label: '无权访问拦截自测',
       tokenOverride: manifest?.unauthorized_token || 'tok_unauthorized_demo',
     })
   }
@@ -186,12 +200,13 @@ export default function AgentAccessPanel({ apiBase = '' }) {
 
   const receiptOptions = manifest?.receipt_options || []
 
-  const handleSelectOption = (rid) => {
-    setRequestId(rid)
-    const matched = receiptOptions.find((o) => o.request_id === rid)
+  const handleSubmitQuery = () => {
+    const matched = receiptOptions.find((o) => o.request_id === requestId)
+    const agentPrefix = activeAgent?.name ? `${activeAgent.name} · ` : ''
+    const taskLabel = matched ? formatQueryTaskLabel(matched) : `精确核查回执 ${shortRequestId(requestId)}`
     runReceiptQuery({
-      rid,
-      label: matched ? formatReceiptOption(matched) : `查回执 ${shortRequestId(rid)}`,
+      rid: requestId,
+      label: `${agentPrefix}${taskLabel}`,
     })
   }
 
@@ -208,7 +223,7 @@ export default function AgentAccessPanel({ apiBase = '' }) {
             数据源：{manifest?.source_mode === 'offline_fixture' ? '离线样包' : (manifest?.source_mode || '加载中')}
           </span>
         </div>
-        {(manifest?.external_agents || []).map((agent) => (
+        {agents.map((agent) => (
           <div key={agent.agent_id} className="a03-receipt-item">
             <div className="a03-hdr">
               <span><b>{agent.name}</b></span>
@@ -221,76 +236,78 @@ export default function AgentAccessPanel({ apiBase = '' }) {
         ))}
       </div>
 
-      {/* 3. 操作员请求回执查询与 A03 自测验证台 */}
+      {/* 3. 外部智能体查询与指令回执（操作员两步流 + 中文进度单） */}
       <div className="a03-card">
         <div className="a03-hdr">
-          <strong>智能体指令回执追踪</strong>
+          <strong>外部智能体查询与指令回执</strong>
           <div className="a03-row">
+            <button
+              type="button"
+              className="a03-btn"
+              onClick={() => setShowAdvanced((prev) => !prev)}
+            >
+              {showAdvanced ? '▾ 收起高级' : '▸ 高级检索'}
+            </button>
             <button
               type="button"
               className={`a03-btn ${showSelfTest ? 'purple' : ''}`}
               onClick={() => setShowSelfTest((prev) => !prev)}
             >
-              {showSelfTest ? '▾ 收起 A03 验收自测' : '▸ A03 验收自测'}
+              {showSelfTest ? '▾ 收起自测' : '▸ A03 验收自测'}
             </button>
-            <button type="button" className="a03-btn" onClick={() => setRows([])}>清空列表</button>
+            <button type="button" className="a03-btn" onClick={() => setRows([])}>清空</button>
           </div>
         </div>
 
         <div className="a03-row">
           <select
             className="a03-select"
-            style={{ flex: 1, minWidth: 200 }}
-            value={receiptOptions.some((o) => o.request_id === requestId) ? requestId : ''}
-            onChange={(e) => e.target.value && handleSelectOption(e.target.value)}
+            style={{ minWidth: 130 }}
+            value={selectedAgentId}
+            onChange={(e) => setSelectedAgentId(e.target.value)}
+            title="选择要查询的外部智能体"
           >
-            <option value="" disabled>选择本轮指令查看回执…</option>
-            {receiptOptions.map((opt) => (
-              <option key={opt.request_id} value={opt.request_id}>
-                {formatReceiptOption(opt)}
+            {agents.map((agent) => (
+              <option key={agent.agent_id} value={agent.agent_id}>
+                {agent.name}
               </option>
             ))}
           </select>
-          <label className="a03-sub" style={{ display: 'flex', alignItems: 'center', gap: 5, whiteSpace: 'nowrap' }}>
-            <input
-              type="checkbox"
-              checked={includeHeartbeat}
-              onChange={(e) => setIncludeHeartbeat(e.target.checked)}
-            />
-            含心跳
-          </label>
-          <button
-            type="button"
-            className="a03-btn"
-            onClick={() => {
-              const matched = receiptOptions.find((o) => o.request_id === requestId)
-              runReceiptQuery({
-                rid: requestId,
-                label: matched ? formatReceiptOption(matched) : `精确查询 ${shortRequestId(requestId)}`,
-              })
-            }}
+          <select
+            className="a03-select"
+            style={{ flex: 1, minWidth: 180 }}
+            value={receiptOptions.some((o) => o.request_id === requestId) ? requestId : ''}
+            onChange={(e) => e.target.value && setRequestId(e.target.value)}
           >
-            查回执
-          </button>
-          <button
-            type="button"
-            className="a03-btn"
-            onClick={() => setShowManualInput((prev) => !prev)}
-            title="按完整 request_id / command_id 精确检索"
-          >
-            {showManualInput ? '收起精确检索' : '按请求号检索'}
+            <option value="" disabled>选择要核查的试验查询或指令事项…</option>
+            {receiptOptions.map((opt) => (
+              <option key={opt.request_id} value={opt.request_id}>
+                {formatQueryTaskLabel(opt)}
+              </option>
+            ))}
+          </select>
+          <button type="button" className="a03-btn primary" onClick={handleSubmitQuery}>
+            提交查询
           </button>
         </div>
 
-        {showManualInput && (
+        {showAdvanced && (
           <div className="a03-row">
             <input
               className="a03-input"
               style={{ flex: 1, minWidth: 180 }}
               value={requestId}
               onChange={(e) => setRequestId(e.target.value)}
-              placeholder="粘贴完整 request_id / command_id 进行精确检索"
+              placeholder="按完整请求号（request_id / command_id）精确检索"
             />
+            <label className="a03-sub" style={{ display: 'flex', alignItems: 'center', gap: 5, whiteSpace: 'nowrap' }}>
+              <input
+                type="checkbox"
+                checked={includeHeartbeat}
+                onChange={(e) => setIncludeHeartbeat(e.target.checked)}
+              />
+              含底层续租心跳
+            </label>
           </div>
         )}
 
@@ -331,36 +348,38 @@ export default function AgentAccessPanel({ apiBase = '' }) {
         <div className="a03-receipt-list">
           {rows.map((row) => {
             const stText = STATUS_LABELS[row.status] || STATUS_LABELS[row.code] || row.status || row.code
+            const answerText = formatReasonText(row.reason, row.message)
+            const progressText = Array.isArray(row.history) && row.history.length > 0
+              ? row.history.map((h) => `${STATUS_LABELS[h.status] || h.status} (${h.sim_time_s}s)`).join(' → ')
+              : ''
             return (
               <div key={row.clientQueryId} className="a03-receipt-item">
                 <div className="a03-hdr">
-                  <span title={row.request_id || ''}>
+                  <span title={row.request_id ? `请求号：${row.request_id}` : ''}>
                     <b>{row.label}</b>
-                    {row.request_id ? <span className="a03-sub" style={{ marginLeft: 8 }}>({shortRequestId(row.request_id)})</span> : null}
                   </span>
                   <span className={`a03-badge ${badgeTone(row.code, row.status)}`}>
                     {stText}
                   </span>
                 </div>
-                <div className="a03-sub">
-                  run_id: {row.run_id || '--'}
-                  {row.effective_sim_time_s != null ? ` ｜ 生效 T=${row.effective_sim_time_s}s` : ''}
-                  {row.source_ref?.file ? ` ｜ 来源 ${row.source_ref.file} · 第 ${row.source_ref.record_seq} 条` : ''}
-                  {row.duplicateSuppressed ? ` ｜ 已去重折叠 ${row.duplicateSuppressed} 次` : ''}
-                </div>
-                {(row.reason || row.message) && (
-                  <div className="a03-sub" style={{ color: '#cbd5e1' }}>
-                    说明：{row.reason || row.message}
-                    {Array.isArray(row.history) && row.history.length > 0
-                      ? ` ｜ 轨迹: ${row.history.map((h) => `${STATUS_LABELS[h.status] || h.status}@${h.sim_time_s}s`).join(' → ')}`
-                      : ''}
+                {(answerText || progressText) && (
+                  <div className="a03-sub" style={{ color: '#e2e8f0' }}>
+                    {answerText ? `答复：${answerText}` : ''}
+                    {answerText && progressText ? ' ｜ ' : ''}
+                    {progressText ? `进度：${progressText}` : ''}
                   </div>
                 )}
+                <div className="a03-sub">
+                  run_id: {row.run_id || '--'}
+                  {row.source_ref?.file ? ` ｜ 来源：${row.source_ref.file} · 第 ${row.source_ref.record_seq} 条` : ''}
+                  {row.request_id ? ` ｜ 请求号：${shortRequestId(row.request_id)}` : ''}
+                  {row.duplicateSuppressed ? ` ｜ 已自动去重 ${row.duplicateSuppressed} 次` : ''}
+                </div>
               </div>
             )
           })}
           {!rows.length && (
-            <div className="a03-sub">暂无回执记录，请在上方下拉选择指令或展开「A03 验收自测」体验。</div>
+            <div className="a03-sub">暂无查询记录，请在上方选择智能体与查询事项后点击「提交查询」。</div>
           )}
         </div>
       </div>
