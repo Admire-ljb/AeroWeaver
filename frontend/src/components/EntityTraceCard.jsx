@@ -1,27 +1,47 @@
 import { useCallback, useEffect, useState } from 'react'
 import './a03Panels.css'
 
+const REPLAY_CHECKPOINTS = [
+  { version: 'v1', simTime: 58.8, label: 'T=58.8s（待机 · v1）', missing: false },
+  { version: 't120_missing', simTime: 120.0, label: 'T=120.0s（⚠ 缺帧）', missing: true },
+  { version: 'v2', simTime: 450.0, label: 'T=450.0s（突击 · v2）', missing: false },
+]
+
+function nearestCheckpoint(sec) {
+  let best = REPLAY_CHECKPOINTS[0]
+  let bestDiff = Math.abs(sec - best.simTime)
+  for (const cp of REPLAY_CHECKPOINTS) {
+    const diff = Math.abs(sec - cp.simTime)
+    if (diff < bestDiff) {
+      best = cp
+      bestDiff = diff
+    }
+  }
+  return best
+}
+
 /**
- * EntityTraceCard.jsx — A03 实体状态 / 图像 / 缺帧 / 来源溯源卡（皮肤无关独立组件）。
+ * EntityTraceCard.jsx — A03 实体状态溯源与图像查验（皮肤无关独立组件）。
  *
  * 命中 A03 验收项 1：
- * - 选择实体和仿真时刻/版本，展示状态、单位、图像及 source_ref；
- * - 缺帧时刻显式标红/橙告警，绝不静默填 0；
- * - 回放定位与容器管理页链接严格绑定当前 run_id。
+ * - 支持「● 实时运行」与「⏪ 历史回放」双模式切换；
+ * - 历史回放模式提供仿真时间轴拖动条 + 关键时刻快捷刻度（v1 / 缺帧 / v2）；
+ * - 缺帧时刻显式橙色告警，绝不静默填 0；回放定位与容器/归档严格绑定当前 run_id。
  */
 export default function EntityTraceCard({ apiBase = '', manifest = null, initialEntityId = 'UAV_7' }) {
   const entities = manifest?.entities || []
   const [entityId, setEntityId] = useState(initialEntityId || 'UAV_7')
+  const [viewMode, setViewMode] = useState('replay')
   const [version, setVersion] = useState('v1')
+  const [sliderSec, setSliderSec] = useState(58.8)
   const [result, setResult] = useState(null)
   const [loading, setLoading] = useState(false)
   const [linkNotice, setLinkNotice] = useState(null)
 
-  const activeEntity = entities.find((e) => e.entity_id === entityId) || entities[0]
-  const versions = activeEntity?.versions || ['v1', 'v2', 't120_missing']
   const runId = manifest?.run_id || ''
   const token = manifest?.default_token || ''
   const displayEntityId = String(entityId || '').replace('_', '-')
+  const effectiveVersion = viewMode === 'live' ? 'latest' : version
 
   const fetchEntityState = useCallback(async (eid, ver) => {
     if (!eid || !token) return
@@ -40,9 +60,24 @@ export default function EntityTraceCard({ apiBase = '', manifest = null, initial
 
   useEffect(() => {
     if (manifest?.run_id) {
-      fetchEntityState(entityId, version)
+      fetchEntityState(entityId, effectiveVersion)
     }
-  }, [manifest, entityId, version, fetchEntityState])
+  }, [manifest, entityId, effectiveVersion, fetchEntityState])
+
+  const handleSelectCheckpoint = (cp) => {
+    setViewMode('replay')
+    setSliderSec(cp.simTime)
+    setVersion(cp.version)
+  }
+
+  const handleSliderChange = (rawValue) => {
+    const sec = Number(rawValue)
+    setSliderSec(sec)
+    const cp = nearestCheckpoint(sec)
+    if (cp.version !== version) {
+      setVersion(cp.version)
+    }
+  }
 
   const data = result?.data || null
   const isMissing = data?.frame_status === 'MISSING_FRAME'
@@ -62,7 +97,7 @@ export default function EntityTraceCard({ apiBase = '', manifest = null, initial
     <div className="a03-card">
       <div className="a03-hdr">
         <div>
-          <strong>实体版本溯源与图像查验（A03 / A04）</strong>
+          <strong>实体状态溯源与图像查验（A03 / A04）</strong>
           <div className="a03-sub">run_id: {runId || '--'}</div>
         </div>
         <div className="a03-row">
@@ -91,46 +126,91 @@ export default function EntityTraceCard({ apiBase = '', manifest = null, initial
         </div>
       </div>
 
-      <div className="a03-row">
-        <select
-          className="a03-select"
-          value={entityId}
-          onChange={(e) => setEntityId(e.target.value)}
-        >
-          {entities.map((item) => (
-            <option key={item.entity_id} value={item.entity_id}>
-              {String(item.entity_id || '').replace('_', '-')}（{item.role}）
-            </option>
-          ))}
-        </select>
+      {/* 实体选择 + 实时运行 / 历史回放切换 */}
+      <div className="a03-row" style={{ justifyContent: 'space-between' }}>
+        <div className="a03-row">
+          <select
+            className="a03-select"
+            value={entityId}
+            onChange={(e) => setEntityId(e.target.value)}
+          >
+            {entities.map((item) => (
+              <option key={item.entity_id} value={item.entity_id}>
+                {String(item.entity_id || '').replace('_', '-')}（{item.role}）
+              </option>
+            ))}
+          </select>
 
-        <select
-          className="a03-select"
-          value={version}
-          onChange={(e) => setVersion(e.target.value)}
-        >
-          {versions.map((v) => (
-            <option key={v} value={v}>
-              {v === 't120_missing' ? 'T=120.0s（缺帧测试）' : `版本 ${v}`}
-            </option>
-          ))}
-        </select>
+          <div className="a03-seg" role="group" aria-label="溯源模式切换">
+            <button
+              type="button"
+              className={`a03-seg-btn ${viewMode === 'live' ? 'active live' : ''}`}
+              onClick={() => setViewMode('live')}
+            >
+              ● 实时运行
+            </button>
+            <button
+              type="button"
+              className={`a03-seg-btn ${viewMode === 'replay' ? 'active replay' : ''}`}
+              onClick={() => setViewMode('replay')}
+            >
+              ⏪ 历史回放
+            </button>
+          </div>
+        </div>
 
-        <button
-          type="button"
-          className="a03-btn"
-          onClick={() => fetchEntityState(entityId, version)}
-          disabled={loading}
-        >
-          {loading ? '查询中...' : '刷新状态'}
-        </button>
-
-        {result?.code && (
-          <span className={`a03-badge ${isMissing ? 'warn' : result.code === 'OK' ? 'ok' : 'err'}`}>
-            {isMissing ? 'MISSING_FRAME' : result.code}
-          </span>
-        )}
+        <div className="a03-row">
+          <button
+            type="button"
+            className="a03-btn"
+            onClick={() => fetchEntityState(entityId, effectiveVersion)}
+            disabled={loading}
+          >
+            {loading ? '查询中...' : '刷新状态'}
+          </button>
+          {result?.code && (
+            <span className={`a03-badge ${isMissing ? 'warn' : result.code === 'OK' ? 'ok' : 'err'}`}>
+              {isMissing ? '该时刻缺帧' : (viewMode === 'live' ? '实时最新' : '回放就绪')}
+            </span>
+          )}
+        </div>
       </div>
+
+      {/* 历史回放模式：仿真时间轴拖动条 + 关键节点刻度 */}
+      {viewMode === 'replay' && (
+        <div className="a03-replay-box">
+          <div className="a03-replay-top">
+            <span className="a03-sub" style={{ color: '#7dd3fc', fontWeight: 700 }}>
+              ⏪ 仿真时间轴回溯
+            </span>
+            <span className="a03-sub" style={{ color: '#f8fafc' }}>
+              当前定位：<b>T = {simTime || sliderSec.toFixed(1)} s</b>
+            </span>
+          </div>
+          <input
+            type="range"
+            className="a03-replay-slider"
+            min={0}
+            max={450}
+            step={0.1}
+            value={sliderSec}
+            onChange={(e) => handleSliderChange(e.target.value)}
+            aria-label="历史回放仿真时间轴"
+          />
+          <div className="a03-replay-ticks">
+            {REPLAY_CHECKPOINTS.map((cp) => (
+              <button
+                key={cp.version}
+                type="button"
+                className={`a03-tick-btn ${version === cp.version ? 'active' : ''} ${cp.missing ? 'warn' : ''}`}
+                onClick={() => handleSelectCheckpoint(cp)}
+              >
+                {cp.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
       {linkNotice && (
         <div
@@ -193,7 +273,7 @@ export default function EntityTraceCard({ apiBase = '', manifest = null, initial
           </div>
         </>
       ) : (
-        <div className="a03-sub">{result?.message || '请选择实体与版本发起查询'}</div>
+        <div className="a03-sub">{result?.message || '请选择实体并拖动时间轴发起查验'}</div>
       )}
     </div>
   )
