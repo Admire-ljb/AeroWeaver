@@ -1866,7 +1866,7 @@ export function AgentDialogueWorkspace({
           </button>
         ))}
       </div>
-      {isCommander && <PeerLinkPanel links={commLinks} />}
+      {isCommander && <PeerLinkPanel links={commLinks} uavs={uavs} />}
 
       <ScrollFeed className="agent-message-list" revision={rows.length + (commanderStream?.text?.length || 0) + (externalClearance ? 1 : 0)} language={language}>
         {String(activeAgentId).replace('-', '_') === 'UAV_7' && externalClearance && (

@@ -435,6 +435,14 @@ def _start_telemetry_sync():
                     if update["robots"]:
                         state.world_model.update_world_state(update)
                         emit("world_state", state.get_world_snapshot())
+                        if sim_adapter == "afsim":
+                            alive_ids = [
+                                rid for rid, info in update["robots"].items()
+                                if info.get("alive", True)
+                            ]
+                            changed, active_links = state.agent_contexts.prune_dead_links(alive_ids)
+                            if changed:
+                                emit("uav_comm_links", {"mission_id": "", "links": active_links})
                     elapsed = time.monotonic() - loop_started
                     return max(0.0, position_interval - elapsed)
 

@@ -1,5 +1,15 @@
-export default function PeerLinkPanel({ links }) {
-  const active = (links || []).filter(link => link.status === 'active')
+export default function PeerLinkPanel({ links, uavs }) {
+  const lostIds = new Set(
+    (uavs || [])
+      .filter((uav) => uav?.alive === false)
+      .map((uav) => String(uav.robotId || uav.id || '').replace('-', '_'))
+  )
+  const active = (links || []).filter((link) => {
+    if (link?.status !== 'active') return false
+    const src = String(link.source || '').replace('-', '_')
+    const dst = String(link.target || '').replace('-', '_')
+    return !lostIds.has(src) && !lostIds.has(dst)
+  })
   if (!active.length) {
     return (
       <div className="comm-network-strip comm-network-fold" style={{ padding: '8px 12px' }}>

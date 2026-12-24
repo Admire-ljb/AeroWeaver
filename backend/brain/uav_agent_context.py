@@ -285,6 +285,30 @@ class UAVAgentContextStore:
         with self._lock:
             return deepcopy([self._links[key] for key in sorted(self._links)])
 
+    def prune_dead_links(self, alive_robot_ids) -> tuple[bool, list[dict]]:
+        """Deactivate any active link whose endpoint is no longer alive.
+
+        Returns (changed, current_active_links). Only flags changed=True when at
+        least one link transitions from active to inactive so telemetry loops
+        can emit updates strictly on state change.
+        """
+        alive_set = {normalize_robot_id(item) for item in (alive_robot_ids or []) if item}
+        now = time.time()
+        changed = False
+        with self._lock:
+            active_links = []
+            for key in sorted(self._links):
+                link = self._links[key]
+                if link.get("status") != "active":
+                    continue
+                if link.get("source") not in alive_set or link.get("target") not in alive_set:
+                    link["status"] = "inactive"
+                    link["updated_at"] = now
+                    changed = True
+                else:
+                    active_links.append(deepcopy(link))
+            return changed, active_links
+
     def snapshot(self) -> dict:
         with self._lock:
             contexts = {
