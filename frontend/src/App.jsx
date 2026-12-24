@@ -3342,7 +3342,7 @@ ${areaContext}` : text
     return uav
   }
 
-  const buildExternalClearanceRequest = useCallback((isDemo = true) => ({
+  const buildExternalClearanceRequest = useCallback((isDemo = true, overrides = {}) => ({
     id: `ext-clr-${Date.now()}`,
     runId: '20261222T031300Z_000e68',
     agentName: '重型战斗机',
@@ -3350,11 +3350,11 @@ ${areaContext}` : text
     entityLabel: 'UAV-7',
     status: 'pending',
     isDemo,
-    summary: '红方防空雷达已全部失能，仅剩防空指挥所 R_C01',
-    observeText: '通过 MCP 核查红方防空网（RED_IADS）与反辐射集群状态：雷达存活 0，仅剩指挥所 R_C01',
-    sourceRef: 'raw/telemetry.csv · 第 4120 条',
-    reasonText: '反辐射集群已完成防空雷达压制，重型战斗机突击风险解除，清场窗口已成熟。',
-    proposalText: '申请下发「清场」指令，由 UAV-7 / UAV-8 突击摧毁残余防空指挥所。',
+    summary: overrides.summary || '红方防空雷达已全部失能，仅剩防空指挥所 R_C01',
+    observeText: overrides.observeText || '通过 MCP 核查红方防空网（RED_IADS）与反辐射集群状态：雷达存活 0，仅剩指挥所 R_C01',
+    sourceRef: overrides.sourceRef || (isDemo ? 'raw/telemetry.csv · 第 4120 条' : '实时战场态势（AFSIM）'),
+    reasonText: overrides.reasonText || '反辐射集群已完成防空雷达压制，重型战斗机突击风险解除，清场窗口已成熟。',
+    proposalText: overrides.proposalText || '申请下发「清场」指令，由 UAV-7 / UAV-8 突击摧毁残余红方目标。',
     receiptText: '',
     decidedAt: '',
   }), [])
@@ -3395,19 +3395,57 @@ ${areaContext}` : text
     if (target) activateUav(target)
   }
 
-  // 实时仿真中一旦侦测到黑板/编队发出清场请示，自动弹出顶部提醒并挂载 UAV-7 审批卡
+  // 任务结束后重置自动请示锁，便于下一轮重新判定
   useEffect(() => {
-    if (liveClearanceTriggeredRef.current || !Array.isArray(agentMessages) || !agentMessages.length) return
-    const hit = agentMessages.find((m) => {
-      const text = String(m?.content || '')
-      return text.includes('请求清场') || text.includes('等待指挥官下达“清场”指令')
-    })
-    if (hit) {
-      liveClearanceTriggeredRef.current = true
-      setClearanceBannerDismissed(false)
-      setExternalClearance(buildExternalClearanceRequest(false))
+    if (!taskActive) {
+      liveClearanceTriggeredRef.current = false
     }
-  }, [agentMessages, buildExternalClearanceRequest])
+  }, [taskActive])
+
+  // 实时仿真中严格按真实战场态势触发请示清场：
+  // 条件 1：红方防空雷达（除指挥所 R_C01 外）全部被摧毁；
+  // 条件 2：我方反辐射无人机集群（UAV_2 ~ UAV_6）全部战损/消耗完毕；
+  // 且当前仍有残余红方目标待清场、我方重型战斗机存活。
+  useEffect(() => {
+    if (!taskActive || liveClearanceTriggeredRef.current) return
+    const redTargets = Array.isArray(worldState?.targets) ? worldState.targets : []
+    if (!redTargets.length) return
+
+    const aliveRedNodes = redTargets.filter((item) => item?.status !== 'destroyed')
+    if (!aliveRedNodes.length) return
+
+    const redRadars = redTargets.filter((item) => String(item?.target_id || '') !== 'R_C01')
+    const aliveRadars = redRadars.filter((item) => item?.status !== 'destroyed')
+    const radarsCleared = redRadars.length > 0 && aliveRadars.length === 0
+
+    const arSet = new Set(['UAV_2', 'UAV_3', 'UAV_4', 'UAV_5', 'UAV_6'])
+    const arUavs = uavs.filter((uav) => arSet.has(uav.robotId) || uav.role === 'arm')
+    const aliveArCount = arUavs.filter((uav) => uav.alive !== false).length
+    const arExhausted = arUavs.length > 0 && aliveArCount === 0
+
+    const strikerAlive = uavs.some((uav) => (uav.robotId === 'UAV_7' || uav.robotId === 'UAV_8') && uav.alive !== false)
+    if (!strikerAlive || (!radarsCleared && !arExhausted)) return
+
+    const aliveNames = aliveRedNodes.map((item) => item.target_id || item.label).join('、')
+    liveClearanceTriggeredRef.current = true
+    setClearanceBannerDismissed(false)
+
+    if (radarsCleared) {
+      setExternalClearance(buildExternalClearanceRequest(false, {
+        summary: `红方防空雷达已全部摧毁，当前剩余 ${aliveNames}`,
+        observeText: `实时态势核查：红方防空雷达存活 0，剩余目标：${aliveNames}；反辐射集群在场 ${aliveArCount} 架`,
+        reasonText: '红方防空雷达已全部失能，重型战斗机突击防空威胁解除，清场窗口已成熟。',
+        proposalText: `申请下发「清场」指令，由重型战斗机（UAV-7 / UAV-8）突击摧毁剩余目标（${aliveNames}）。`,
+      }))
+    } else {
+      setExternalClearance(buildExternalClearanceRequest(false, {
+        summary: `反辐射无人机集群已全部消耗，红方仍剩余 ${aliveNames}`,
+        observeText: `实时态势核查：反辐射无人机（UAV-2 ~ UAV-6）存活 0；红方剩余目标 ${aliveRedNodes.length} 个（${aliveNames}）`,
+        reasonText: '我方反辐射无人机已全部消耗/战损，残余红方节点需由重型战斗机接力执行清场打击。',
+        proposalText: `申请下发「清场」指令，由重型战斗机（UAV-7 / UAV-8）接力清剿残余目标（${aliveNames}）。`,
+      }))
+    }
+  }, [taskActive, worldState, uavs, buildExternalClearanceRequest])
 
   const openSensorMenu = (uav) => {
     activateUav(uav || selectedUav || uavs[0], true)
