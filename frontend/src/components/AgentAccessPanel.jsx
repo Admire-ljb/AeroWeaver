@@ -4,9 +4,9 @@ import { applyQueryResponse, upsertPendingQuery } from '../a03/receiptStore'
 import './a03Panels.css'
 
 const ACTION_LABELS = {
-  WAYPOINT: '航点指令',
-  ROUTE_PLAN: '航路计划',
-  CLEARANCE_QUERY: '清场查询',
+  WAYPOINT: '突击任务',
+  ROUTE_PLAN: '航路规划任务',
+  CLEARANCE_QUERY: '红方雷达毁伤与清场条件',
   CLEARANCE: '清场指令',
   RTB: '返航指令',
 }
@@ -25,12 +25,15 @@ const STATUS_LABELS = {
 }
 
 const REASON_LABELS = {
-  temporary_route_applied: '临时航点已下发并由飞控接管生效',
-  upstream_query_timeout_5000ms: '等待外部智能体答复超时（超过 5 秒无响应）',
-  simulated_query_timeout: '查询超时：未在规定时间内收到上游答复',
+  temporary_route_applied: '重型战斗机突击任务已下发并由飞控接管生效',
+  upstream_query_timeout_5000ms: '等待外部智能体清场条件评估超时（超过 5 秒无响应）',
+  simulated_query_timeout: '查询超时：未在规定时间内收到外部智能体答复',
 }
 
 function formatQueryTaskLabel(opt) {
+  if (opt?.action === 'CLEARANCE_QUERY') {
+    return '核查红方雷达毁伤与清场条件'
+  }
   const eid = String(opt?.entity_id || '系统').replace('_', '-')
   const act = ACTION_LABELS[opt?.action] || opt?.action || '控制请求'
   return `核查 ${eid} ${act}回执`
@@ -239,7 +242,12 @@ export default function AgentAccessPanel({ apiBase = '' }) {
       {/* 3. 外部智能体查询与指令回执（操作员两步流 + 中文进度单） */}
       <div className="a03-card">
         <div className="a03-hdr">
-          <strong>外部智能体查询与指令回执</strong>
+          <div>
+            <strong>外部智能体查询与指令回执</strong>
+            <div className="a03-sub" style={{ marginTop: 2 }}>
+              仅追踪外部智能体 / 操作员主动发起的试验查询与关键回执（不重复刷屏底层飞控日志）
+            </div>
+          </div>
           <div className="a03-row">
             <button
               type="button"
