@@ -3225,7 +3225,6 @@ ${areaContext}` : text
   const openTrajectoryWorkspace = () => {
     setRightPanelView('tracks')
     setLayerOptions((previous) => ({ ...previous, routes: true }))
-    setSceneMode(true)
     setShowPayloadMenu(false)
   }
 
@@ -3267,7 +3266,6 @@ ${areaContext}` : text
     trajectoryStartedAtRef.current = Date.parse(demo[0]?.timestamp) || 0
     trajectoryLastByUavRef.current = new Map()
     setLayerOptions((previous) => ({ ...previous, routes: true }))
-    setSceneMode(true)
     setRightPanelView('tracks')
   }
 
@@ -3542,7 +3540,6 @@ ${areaContext}` : text
               setRightPanelView(view)
               if (view === 'tracks') {
                 setLayerOptions((previous) => ({ ...previous, routes: true }))
-                setSceneMode(true)
               }
             }}
             onShowLog={() => setRightPanelView('log')}
