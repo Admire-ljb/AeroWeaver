@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import './a03Panels.css'
 
 const REPLAY_CHECKPOINTS = [
@@ -6,6 +6,23 @@ const REPLAY_CHECKPOINTS = [
   { version: 't120_missing', simTime: 120.0, label: 'T=120.0s（⚠ 缺帧）', missing: true },
   { version: 'v2', simTime: 450.0, label: 'T=450.0s（突击 · v2）', missing: false },
 ]
+
+const DEFAULT_ROLE_BY_ID = {
+  UAV_1: '侦察机',
+  UAV_2: '反辐射无人机',
+  UAV_3: '反辐射无人机',
+  UAV_4: '反辐射无人机',
+  UAV_5: '反辐射无人机',
+  UAV_6: '反辐射无人机',
+  UAV_7: '重型战斗机',
+  UAV_8: '重型战斗机',
+}
+
+const LIVE_STATUS_LABELS = {
+  executing: '执行中',
+  airborne: '空中待命',
+  idle: '待命',
+}
 
 function nearestCheckpoint(sec) {
   let best = REPLAY_CHECKPOINTS[0]
@@ -20,16 +37,27 @@ function nearestCheckpoint(sec) {
   return best
 }
 
+function uavOrder(eid) {
+  const m = String(eid || '').match(/(\d+)/)
+  return m ? Number(m[1]) : 999
+}
+
 /**
  * EntityTraceCard.jsx — A03 实体状态溯源与图像查验（皮肤无关独立组件）。
  *
  * 命中 A03 验收项 1：
  * - 支持「● 实时运行」与「⏪ 历史回放」双模式切换；
+ * - 实时运行模式直连 AFSIM 10Hz 实时遥测，覆盖全部 8 架编队节点（UAV-1 ~ UAV-8）；
  * - 历史回放模式提供仿真时间轴拖动条 + 关键时刻快捷刻度（v1 / 缺帧 / v2）；
  * - 缺帧时刻显式橙色告警，绝不静默填 0；回放定位与容器/归档严格绑定当前 run_id。
  */
-export default function EntityTraceCard({ apiBase = '', manifest = null, initialEntityId = 'UAV_7' }) {
-  const entities = manifest?.entities || []
+export default function EntityTraceCard({
+  apiBase = '',
+  manifest = null,
+  initialEntityId = 'UAV_7',
+  worldState = null,
+  uavs = [],
+}) {
   const [entityId, setEntityId] = useState(initialEntityId || 'UAV_7')
   const [viewMode, setViewMode] = useState('replay')
   const [version, setVersion] = useState('v1')
@@ -38,10 +66,45 @@ export default function EntityTraceCard({ apiBase = '', manifest = null, initial
   const [loading, setLoading] = useState(false)
   const [linkNotice, setLinkNotice] = useState(null)
 
+  // 合并实时在场编队（全 8 机）与离线样包实体清单，按 UAV-1 ~ UAV-8 排序
+  const entities = useMemo(() => {
+    const byId = new Map()
+    ;(manifest?.entities || []).forEach((item) => {
+      const id = String(item.entity_id || '').replace('-', '_')
+      if (!id) return
+      byId.set(id, {
+        entity_id: id,
+        role: item.role || DEFAULT_ROLE_BY_ID[id] || '无人机',
+      })
+    })
+    ;(uavs || []).forEach((uav) => {
+      const id = String(uav.robotId || uav.id || '').replace('-', '_')
+      if (!id) return
+      if (!byId.has(id)) {
+        byId.set(id, {
+          entity_id: id,
+          role: DEFAULT_ROLE_BY_ID[id] || '无人机',
+        })
+      }
+    })
+    Object.keys(worldState?.robots || {}).forEach((rawId) => {
+      const id = String(rawId || '').replace('-', '_')
+      if (!id || byId.has(id)) return
+      byId.set(id, {
+        entity_id: id,
+        role: DEFAULT_ROLE_BY_ID[id] || '无人机',
+      })
+    })
+    return Array.from(byId.values()).sort((a, b) => uavOrder(a.entity_id) - uavOrder(b.entity_id))
+  }, [manifest, uavs, worldState])
+
   const runId = manifest?.run_id || ''
   const token = manifest?.default_token || ''
   const displayEntityId = String(entityId || '').replace('_', '-')
   const effectiveVersion = viewMode === 'live' ? 'latest' : version
+
+  const liveRobot = worldState?.robots?.[entityId] || null
+  const useLiveTelemetry = viewMode === 'live' && Boolean(liveRobot)
 
   const fetchEntityState = useCallback(async (eid, ver) => {
     if (!eid || !token) return
@@ -59,10 +122,10 @@ export default function EntityTraceCard({ apiBase = '', manifest = null, initial
   }, [apiBase, runId, token])
 
   useEffect(() => {
-    if (manifest?.run_id) {
+    if (manifest?.run_id && !useLiveTelemetry) {
       fetchEntityState(entityId, effectiveVersion)
     }
-  }, [manifest, entityId, effectiveVersion, fetchEntityState])
+  }, [manifest, entityId, effectiveVersion, useLiveTelemetry, fetchEntityState])
 
   const handleSelectCheckpoint = (cp) => {
     setViewMode('replay')
@@ -79,9 +142,42 @@ export default function EntityTraceCard({ apiBase = '', manifest = null, initial
     }
   }
 
+  // 实时运行态直接组装 10Hz 遥测快照；历史回放态读取 A03/A04 接口返回
+  const liveSnapshot = useMemo(() => {
+    if (!useLiveTelemetry || !liveRobot) return null
+    const rawSim = worldState?.sim?.sim_time_s
+    const simTimeVal = rawSim != null && Number.isFinite(Number(rawSim))
+      ? Number(rawSim).toFixed(1)
+      : '--'
+    const pos = Array.isArray(liveRobot.position) ? liveRobot.position : []
+    const altVal = liveRobot.altitude_m != null
+      ? Number(liveRobot.altitude_m).toFixed(1)
+      : (pos.length >= 3 ? Math.max(0, -Number(pos[2])).toFixed(1) : '--')
+    const speedVal = liveRobot.speed_mps != null
+      ? Number(liveRobot.speed_mps).toFixed(1)
+      : '--'
+    const lonVal = liveRobot.lon_deg != null ? Number(liveRobot.lon_deg).toFixed(4) : '--'
+    const latVal = liveRobot.lat_deg != null ? Number(liveRobot.lat_deg).toFixed(4) : '--'
+    const motion = liveRobot.alive === false
+      ? '已损失 / 脱离仿真'
+      : (LIVE_STATUS_LABELS[liveRobot.status] || liveRobot.status || '运行中')
+    return {
+      simTime: simTimeVal,
+      alt: altVal,
+      speed: speedVal,
+      lon: lonVal,
+      lat: latVal,
+      motion,
+      source: 'AFSIM 实时遥测（WebSocket）',
+      imageText: '实时运行中（切至「历史回放」可查对应时刻归档图像帧）',
+    }
+  }, [useLiveTelemetry, liveRobot, worldState])
+
   const data = result?.data || null
-  const isMissing = data?.frame_status === 'MISSING_FRAME'
-  const simTime = result?.sim_time_s ?? data?.sim_time_s ?? ''
+  const isMissing = !useLiveTelemetry && data?.frame_status === 'MISSING_FRAME'
+  const simTime = useLiveTelemetry
+    ? (liveSnapshot?.simTime ?? '--')
+    : (result?.sim_time_s ?? data?.sim_time_s ?? '')
   const sourceRef = result?.source_ref || data?.source_ref
 
   const buildLink = (template) =>
@@ -160,19 +256,23 @@ export default function EntityTraceCard({ apiBase = '', manifest = null, initial
         </div>
 
         <div className="a03-row">
-          <button
-            type="button"
-            className="a03-btn"
-            onClick={() => fetchEntityState(entityId, effectiveVersion)}
-            disabled={loading}
-          >
-            {loading ? '查询中...' : '刷新状态'}
-          </button>
-          {result?.code && (
-            <span className={`a03-badge ${isMissing ? 'warn' : result.code === 'OK' ? 'ok' : 'err'}`}>
-              {isMissing ? '该时刻缺帧' : (viewMode === 'live' ? '实时最新' : '回放就绪')}
-            </span>
+          {!useLiveTelemetry && (
+            <button
+              type="button"
+              className="a03-btn"
+              onClick={() => fetchEntityState(entityId, effectiveVersion)}
+              disabled={loading}
+            >
+              {loading ? '查询中...' : '刷新状态'}
+            </button>
           )}
+          {useLiveTelemetry ? (
+            <span className="a03-badge ok">实时遥测中</span>
+          ) : result?.code ? (
+            <span className={`a03-badge ${isMissing ? 'warn' : result.code === 'OK' ? 'ok' : 'err'}`}>
+              {isMissing ? '该时刻缺帧' : (result.code === 'OK' ? (viewMode === 'live' ? '离线最新' : '回放就绪') : '暂无样包')}
+            </span>
+          ) : null}
         </div>
       </div>
 
@@ -235,7 +335,37 @@ export default function EntityTraceCard({ apiBase = '', manifest = null, initial
         </div>
       )}
 
-      {isMissing ? (
+      {useLiveTelemetry && liveSnapshot ? (
+        <>
+          <div className="a03-kv-grid">
+            <div className="a03-kv">
+              <span>仿真时刻</span>
+              <b>{liveSnapshot.simTime} s</b>
+            </div>
+            <div className="a03-kv">
+              <span>高度 (m)</span>
+              <b>{liveSnapshot.alt}</b>
+            </div>
+            <div className="a03-kv">
+              <span>航速 (m/s)</span>
+              <b>{liveSnapshot.speed}</b>
+            </div>
+            <div className="a03-kv">
+              <span>经度 / 纬度</span>
+              <b>{liveSnapshot.lon} / {liveSnapshot.lat}</b>
+            </div>
+            <div className="a03-kv">
+              <span>运动状态</span>
+              <b>{liveSnapshot.motion}</b>
+            </div>
+            <div className="a03-kv">
+              <span>数据来源</span>
+              <b>{liveSnapshot.source}</b>
+            </div>
+          </div>
+          <div className="a03-sub">关联图像：{liveSnapshot.imageText}</div>
+        </>
+      ) : isMissing ? (
         <div className="a03-missing-banner">
           ⚠ 缺帧可见（T={simTime}s）：{data?.message || '当前仿真时刻缺少遥测与图像帧，禁止静默填 0'}
         </div>
@@ -273,7 +403,11 @@ export default function EntityTraceCard({ apiBase = '', manifest = null, initial
           </div>
         </>
       ) : (
-        <div className="a03-sub">{result?.message || '请选择实体并拖动时间轴发起查验'}</div>
+        <div className="a03-sub">
+          {result?.code === 'UNKNOWN_ENTITY'
+            ? `${displayEntityId} 暂未包含在离线历史样包中（当前离线样包含 UAV-7、UAV-2；接入 A04 实库后支持全 8 机历史回放）`
+            : (result?.message || '请选择实体并拖动时间轴发起查验')}
+        </div>
       )}
     </div>
   )

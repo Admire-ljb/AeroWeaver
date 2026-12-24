@@ -2157,7 +2157,7 @@ function RightWorkspace({
         <ModelWorkspace language={language} />
       ) : activeView === 'devices' ? (
         <div className="scroll-box tall" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          <AgentAccessPanel apiBase={API_BASE} />
+          <AgentAccessPanel apiBase={API_BASE} worldState={worldState} uavs={uavs} />
           <details className="a03-card" style={{ cursor: 'default' }}>
             <summary
               style={{

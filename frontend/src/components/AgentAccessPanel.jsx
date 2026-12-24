@@ -72,7 +72,7 @@ function shortRequestId(rid) {
  * - 两步操作流：选目标外部智能体 + 选试验查询事项 → 提交后下方实时呈现中文回执进度单；
  * - 高级检索（按请求号精确检索、含底层续租心跳）与 A03 验收自测默认折叠收起。
  */
-export default function AgentAccessPanel({ apiBase = '' }) {
+export default function AgentAccessPanel({ apiBase = '', worldState = null, uavs = [] }) {
   const [manifest, setManifest] = useState(null)
   const [selectedAgentId, setSelectedAgentId] = useState('')
   const [requestId, setRequestId] = useState('a168a3d3-7d3a-420f-880c-4ce3e3a995b7')
@@ -230,7 +230,7 @@ export default function AgentAccessPanel({ apiBase = '' }) {
   return (
     <div className="a03-root">
       {/* 1. 实体版本溯源、图像、缺帧可见、回放与容器链接 */}
-      <EntityTraceCard apiBase={apiBase} manifest={manifest} />
+      <EntityTraceCard apiBase={apiBase} manifest={manifest} worldState={worldState} uavs={uavs} />
 
       {/* 2. 从运行清单加载外部 MCP 智能体服务 */}
       <div className="a03-card">
