@@ -1845,7 +1845,7 @@ export function AgentDialogueWorkspace({ connected, language, uavs, selectedAgen
           </button>
         ))}
       </div>
-      <PeerLinkPanel links={commLinks} language={language} />
+      {isCommander && <PeerLinkPanel links={commLinks} />}
 
       <ScrollFeed className="agent-message-list" revision={rows.length + (commanderStream?.text?.length || 0)} language={language}>
         {rows.length > 0 && <CommunicationFeed key={activeAgentId} messages={rows}
