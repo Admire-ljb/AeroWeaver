@@ -1726,14 +1726,14 @@ export function LogsWorkspace({ timeline, language }) {
             {t(zhLabel, enLabel)}
           </button>
         ))}
-        <label className="log-fold-toggle" title="仅折叠状态为 ACCEPTED 的常规航路指令，告警与错误始终展开">
-          <input
-            type="checkbox"
-            checked={foldRoutineRoutes}
-            onChange={(event) => setFoldRoutineRoutes(event.target.checked)}
-          />
-          <span>折叠正常航路</span>
-        </label>
+        <button
+          type="button"
+          className={`log-fold-btn ${foldRoutineRoutes ? 'active' : ''}`}
+          title="仅折叠状态为 ACCEPTED 的常规航路指令，告警与错误始终展开"
+          onClick={() => setFoldRoutineRoutes((prev) => !prev)}
+        >
+          {foldRoutineRoutes ? '已折叠正常航路' : '展开正常航路'}
+        </button>
         <input type="search" value={search} onChange={(event) => setSearch(event.target.value)}
           placeholder={t('搜索日志内容…', 'Search log text…')}
           aria-label={t('搜索日志内容', 'Search log text')} />

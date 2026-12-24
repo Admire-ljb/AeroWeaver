@@ -2887,6 +2887,7 @@ button.status-card {
   display: flex;
   align-items: center;
   gap: 8px;
+  flex-wrap: wrap;
   margin: 10px 12px 0;
   padding: 6px 8px;
   border: 1px solid rgba(99, 152, 204, 0.32);
@@ -2926,23 +2927,9 @@ button.status-card {
   color: rgba(150, 184, 210, 0.55);
 }
 
-.log-fold-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  color: #b7d3ea;
-  font-size: 12px;
+.log-fold-btn {
   white-space: nowrap;
-  cursor: pointer;
-  user-select: none;
-  padding: 0 4px;
-}
-
-.log-fold-toggle input[type="checkbox"] {
-  flex: 0 0 auto;
-  min-width: auto;
-  accent-color: #35d3e2;
-  cursor: pointer;
+  flex-shrink: 0;
 }
 
 .log-route-fold {
