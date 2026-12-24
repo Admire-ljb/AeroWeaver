@@ -1052,8 +1052,6 @@ function MissionMap({
         communicationVisible={showCommunicationRange} onToggleCommunication={() => setShowCommunicationRange(value => !value)} />
       <div className="map-stage">
         <div className="map-mode-bar">
-          <button className={!sceneMode ? 'active' : ''} onClick={() => onSetSceneMode(false)}>{t('战术图', 'Tactical')}</button>
-          <button className={sceneMode ? 'active' : ''} onClick={() => onSetSceneMode(true)}>{t('环境俯视', 'Aerial View')}</button>
           <span className="uav-count-chip">UAV × {activeUavs.length}{lostUavCount > 0 && (
             <em title={t('已损失或已完成撞击的无人机不再显示', 'Lost or expended aircraft are no longer shown')}>
               {t(`（已损失 ${lostUavCount}）`, ` (${lostUavCount} lost)`)}
