@@ -1828,7 +1828,7 @@ export function AgentDialogueWorkspace({ connected, language, uavs, selectedAgen
       <div className="ops-summary agent-dialogue-summary">
         <div>
           <strong>{isCommander ? t('AI智能参谋', 'AI Staff Assistant') : t('飞行智能体', 'Flight Agent')}</strong>
-          <span>{!isCommander && <>{communicationNodeLabel(activeAgentId, language)} · </>}{isCommander ? t('仅初始化任务与分配目标，无飞行控制权', 'Task initialization and assignment only; no flight authority') : t('独立上下文、自主决策与本机技能控制', 'Isolated context, autonomous decisions, and own-body skill control')}</span>
+          <span>{!isCommander && <>{communicationNodeLabel(activeAgentId, language)} · </>}{isCommander ? t('仅初始化任务与分配目标，无飞行控制权', 'Task initialization and assignment only; no flight authority') : t('独立上下文、自主决策与本机技能选择', 'Isolated context, autonomous decisions, and own-body skill selection')}</span>
         </div>
         <span className={'agent-state-indicator' + (connected ? '' : ' offline')}><i />{connected ? t('控制台已连接', 'Console connected') : t('控制台未连接', 'Console disconnected')}</span>
       </div>
