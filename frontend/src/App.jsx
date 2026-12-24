@@ -1061,7 +1061,6 @@ function MissionMap({
         <div className="map-tool-strip">
           <button className={showPayloadMenu || showFpv ? 'active' : ''} onClick={() => onOpenSensorMenu(anyUav)}>{t('传感器', 'Sensors')}</button>
           <button onClick={() => onOpenCockpit(activeFpv?.sensor || 'front')}>{t('驾驶舱', 'Cockpit')}</button>
-          <button className={layerOptions.routes || tracksWorkspaceOpen ? 'active' : ''} onClick={onOpenTracks}>{t('航迹', 'Tracks')}</button>
           <button className={mapTools.measure ? 'active' : ''} onClick={() => onToggleMapTool('measure')}>{t('测距', 'Measure')}</button>
           <button className={mapTools.area ? 'active' : ''} onClick={() => onToggleMapTool('area')} title={t('框选任务区域', 'Select mission area')}>{t('框选区域', 'Select Area')}</button>
           <button className={mapTools.layers ? 'active' : ''} onClick={() => onToggleMapTool('layers')}>{t('图层', 'Layers')}</button>
