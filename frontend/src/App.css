@@ -2911,7 +2911,7 @@ button.status-card {
   color: #eafaff;
 }
 
-.log-toolbar input {
+.log-toolbar input[type="search"] {
   flex: 1;
   min-width: 120px;
   padding: 3px 10px;
@@ -2922,8 +2922,80 @@ button.status-card {
   font-size: 12px;
 }
 
-.log-toolbar input::placeholder {
+.log-toolbar input[type="search"]::placeholder {
   color: rgba(150, 184, 210, 0.55);
+}
+
+.log-fold-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: #b7d3ea;
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+  padding: 0 4px;
+}
+
+.log-fold-toggle input[type="checkbox"] {
+  flex: 0 0 auto;
+  min-width: auto;
+  accent-color: #35d3e2;
+  cursor: pointer;
+}
+
+.log-route-fold {
+  margin: 4px 0;
+  border: 1px dashed rgba(99, 152, 204, 0.34);
+  border-radius: 5px;
+  background: rgba(10, 30, 52, 0.45);
+}
+
+.log-route-fold > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  cursor: pointer;
+  list-style: none;
+  color: #9dc0dc;
+  font-size: 12.5px;
+}
+
+.log-route-fold > summary::-webkit-details-marker {
+  display: none;
+}
+
+.log-route-chevron {
+  display: inline-block;
+  color: #38bdf8;
+  transition: transform 0.15s ease;
+}
+
+.log-route-fold[open] .log-route-chevron {
+  transform: rotate(90deg);
+}
+
+.log-route-summary {
+  flex: 1;
+  color: #cbd5e1;
+}
+
+.log-route-action {
+  font-size: 12px;
+  color: #7dd3fc;
+  white-space: nowrap;
+}
+
+.log-route-fold[open] .log-route-action.expand,
+.log-route-fold:not([open]) .log-route-action.collapse {
+  display: none;
+}
+
+.log-route-children {
+  border-top: 1px solid rgba(99, 152, 204, 0.22);
+  padding: 6px 10px;
 }
 
 .workspace-body .dialogue-list.embedded {

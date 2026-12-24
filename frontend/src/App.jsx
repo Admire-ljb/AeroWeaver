@@ -1595,13 +1595,65 @@ function DialogueLog({ timeline, language }) {
   )
 }
 
+function isRoutineAcceptedRouteLog(item) {
+  if (!item || item.tone === 'notice' || item.tone === 'alert') return false
+  const text = String(item.text || '')
+  return text.includes('航路指令：') && text.includes('状态=ACCEPTED') && !text.includes('watchdog')
+}
+
+function extractRouteLogUav(text) {
+  const match = String(text || '').match(/\[(UAV[_-]\d+)\]/i)
+  return match ? match[1].replace('_', '-') : ''
+}
+
+function groupRoutineRouteLogs(rows, foldEnabled) {
+  if (!foldEnabled) {
+    return rows.map((item, index) => ({ type: 'single', item, key: `${item.time}-${index}` }))
+  }
+  const grouped = []
+  let buffer = []
+  const flush = () => {
+    if (!buffer.length) return
+    const first = buffer[0]
+    const last = buffer[buffer.length - 1]
+    const uavs = []
+    const seenUav = new Set()
+    buffer.forEach((entry) => {
+      const u = extractRouteLogUav(entry.text)
+      if (u && !seenUav.has(u)) {
+        seenUav.add(u)
+        uavs.push(u)
+      }
+    })
+    grouped.push({
+      type: 'route-group',
+      items: buffer,
+      key: `route-grp-${first.time}-${last.time}-${grouped.length}`,
+      timeRange: first.time === last.time ? first.time : `${first.time} ~ ${last.time}`,
+      uavs,
+    })
+    buffer = []
+  }
+  rows.forEach((item, index) => {
+    if (isRoutineAcceptedRouteLog(item)) {
+      buffer.push(item)
+    } else {
+      flush()
+      grouped.push({ type: 'single', item, key: `${item.time}-${index}` })
+    }
+  })
+  flush()
+  return grouped
+}
+
 export function LogsWorkspace({ timeline, language }) {
   const t = makeTranslator(language)
   const [serverLogs, setServerLogs] = useState([])
   const [loading, setLoading] = useState(false)
-  // 日志定位工具：级别过滤 + 关键词搜索（指挥通信只保留指挥官视角，技术细节靠这里检索）。
+  // 日志定位工具：级别过滤 + 关键词搜索 + 默认折叠高频正常航路指令（异常/告警绝不折叠）。
   const [levelFilter, setLevelFilter] = useState('all')
   const [search, setSearch] = useState('')
+  const [foldRoutineRoutes, setFoldRoutineRoutes] = useState(true)
 
   const refreshLogs = () => {
     setLoading(true)
@@ -1646,7 +1698,10 @@ export function LogsWorkspace({ timeline, language }) {
     if (needle && !`${item.text}`.toLowerCase().includes(needle) && !`${item.tag}`.toLowerCase().includes(needle)) return false
     return true
   })
-  const revision = [filteredRows.length, filteredRows.at(-1)?.time, filteredRows.at(-1)?.text].join('|')
+  // 输入搜索词时自动展开，避免漏搜任何航路详情
+  const effectiveFold = foldRoutineRoutes && !needle
+  const renderedBlocks = groupRoutineRouteLogs(filteredRows, effectiveFold)
+  const revision = [filteredRows.length, filteredRows.at(-1)?.time, filteredRows.at(-1)?.text, effectiveFold].join('|')
   const levelOptions = [
     ['all', '全部', 'All'],
     ['info', '正常', 'Normal'],
@@ -1671,17 +1726,49 @@ export function LogsWorkspace({ timeline, language }) {
             {t(zhLabel, enLabel)}
           </button>
         ))}
+        <label className="log-fold-toggle" title="仅折叠状态为 ACCEPTED 的常规航路指令，告警与错误始终展开">
+          <input
+            type="checkbox"
+            checked={foldRoutineRoutes}
+            onChange={(event) => setFoldRoutineRoutes(event.target.checked)}
+          />
+          <span>折叠正常航路</span>
+        </label>
         <input type="search" value={search} onChange={(event) => setSearch(event.target.value)}
           placeholder={t('搜索日志内容…', 'Search log text…')}
           aria-label={t('搜索日志内容', 'Search log text')} />
       </div>
       <ScrollFeed className="dialogue-list embedded" language={language} revision={revision}>
-        {filteredRows.map((item, index) => (
-          <div className={`dialogue-row ${item.tone}`} key={`${item.time}-${index}`}>
-            <span className="log-time">[{item.time}]</span>
-            <span className="log-tag">[{logTagText(item.tag, language)}]</span>
-            <span className="log-text">{item.text}</span>
-          </div>
+        {renderedBlocks.map((block) => (
+          block.type === 'route-group' ? (
+            <details className="log-route-fold" key={block.key}>
+              <summary>
+                <span className="log-route-chevron" aria-hidden="true">▸</span>
+                <span className="log-time">[{block.timeRange}]</span>
+                <span className="log-route-summary">
+                  已折叠 {block.items.length} 条正常航路指令
+                  {block.uavs.length ? `（${block.uavs.slice(0, 5).join('、')}${block.uavs.length > 5 ? ` 等 ${block.uavs.length} 机` : ''}）` : ''}
+                </span>
+                <span className="log-route-action expand">展开详情</span>
+                <span className="log-route-action collapse">收起</span>
+              </summary>
+              <div className="log-route-children">
+                {block.items.map((item, idx) => (
+                  <div className={`dialogue-row ${item.tone}`} key={`${block.key}-${idx}`}>
+                    <span className="log-time">[{item.time}]</span>
+                    <span className="log-tag">[{logTagText(item.tag, language)}]</span>
+                    <span className="log-text">{item.text}</span>
+                  </div>
+                ))}
+              </div>
+            </details>
+          ) : (
+            <div className={`dialogue-row ${block.item.tone}`} key={block.key}>
+              <span className="log-time">[{block.item.time}]</span>
+              <span className="log-tag">[{logTagText(block.item.tag, language)}]</span>
+              <span className="log-text">{block.item.text}</span>
+            </div>
+          )
         ))}
       </ScrollFeed>
     </div>
