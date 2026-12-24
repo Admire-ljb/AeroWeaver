@@ -126,12 +126,12 @@
   gap: 10px;
   flex-wrap: wrap;
   margin: 8px 12px 0;
-  padding: 9px 12px;
+  padding: 10px 13px;
   border-radius: 7px;
   background: rgba(245, 158, 11, 0.14);
   border: 1px solid rgba(245, 158, 11, 0.55);
   color: #fef3c7;
-  font-size: 13.5px;
+  font-size: 14.5px;
 }
 
 .a03-alert-text {
@@ -139,7 +139,18 @@
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
-  line-height: 1.45;
+  line-height: 1.5;
+  font-size: 14.5px;
+}
+
+.a03-alert-text strong {
+  font-size: 15px;
+  color: #fffbeb;
+}
+
+.a03-alert-bar .a03-btn {
+  font-size: 12.5px;
+  padding: 4px 10px;
 }
 
 .a03-mcp-card {
