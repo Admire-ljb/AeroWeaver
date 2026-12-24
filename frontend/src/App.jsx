@@ -13,6 +13,7 @@ import ScrollFeed from './components/ScrollFeed'
 import CommunicationFeed from './components/CommunicationFeed'
 import PeerLinkPanel from './components/PeerLinkPanel'
 import AgentAccessPanel from './components/AgentAccessPanel'
+import ExternalAgentDecisionCard, { ClearanceAlertBanner } from './components/ExternalAgentDecisionCard'
 import { skillNameZh } from './skillPresentation'
 import { localizeCommunication, communicationNodeLabel } from './communicationDisplay'
 import usePanelResize from './hooks/usePanelResize'
@@ -1790,7 +1791,23 @@ export function TrajectoryWorkspace({
   )
 }
 
-export function AgentDialogueWorkspace({ connected, language, uavs, selectedAgentId, messages, commLinks, commanderProgress, commanderStream, onSelectAgent, onPlanConfirm, planConfirmation }) {
+export function AgentDialogueWorkspace({
+  connected,
+  language,
+  uavs,
+  selectedAgentId,
+  messages,
+  commLinks,
+  commanderProgress,
+  commanderStream,
+  onSelectAgent,
+  onPlanConfirm,
+  planConfirmation,
+  externalClearance,
+  onTriggerDemoClearance,
+  onApproveExternalClearance,
+  onDeferExternalClearance,
+}) {
   const t = makeTranslator(language)
   const agents = [
     { robotId: 'COMMANDER', id: t('AI智能参谋', 'AI Staff Assistant'), color: '#f2ac23' },
@@ -1822,7 +1839,19 @@ export function AgentDialogueWorkspace({ connected, language, uavs, selectedAgen
           <strong>{isCommander ? t('AI智能参谋', 'AI Staff Assistant') : t('飞行智能体', 'Flight Agent')}</strong>
           <span>{!isCommander && <>{communicationNodeLabel(activeAgentId, language)} · </>}{isCommander ? t('仅初始化任务与分配目标，无飞行控制权', 'Task initialization and assignment only; no flight authority') : t('独立上下文、自主决策与本机技能选择', 'Isolated context, autonomous decisions, and own-body skill selection')}</span>
         </div>
-        <span className={'agent-state-indicator' + (connected ? '' : ' offline')}><i />{connected ? t('控制台已连接', 'Console connected') : t('控制台未连接', 'Console disconnected')}</span>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          {String(activeAgentId).replace('-', '_') === 'UAV_7' && !externalClearance && onTriggerDemoClearance && (
+            <button
+              type="button"
+              className="a03-btn purple"
+              onClick={onTriggerDemoClearance}
+              title="模拟外部重型机智能体通过 MCP 查态势并请示清场"
+            >
+              模拟外部智能体请示清场
+            </button>
+          )}
+          <span className={'agent-state-indicator' + (connected ? '' : ' offline')}><i />{connected ? t('控制台已连接', 'Console connected') : t('控制台未连接', 'Console disconnected')}</span>
+        </div>
       </div>
 
       <div className="agent-selector" aria-label={t('选择对话节点', 'Select dialogue node')}>
@@ -1839,12 +1868,20 @@ export function AgentDialogueWorkspace({ connected, language, uavs, selectedAgen
       </div>
       {isCommander && <PeerLinkPanel links={commLinks} />}
 
-      <ScrollFeed className="agent-message-list" revision={rows.length + (commanderStream?.text?.length || 0)} language={language}>
+      <ScrollFeed className="agent-message-list" revision={rows.length + (commanderStream?.text?.length || 0) + (externalClearance ? 1 : 0)} language={language}>
+        {String(activeAgentId).replace('-', '_') === 'UAV_7' && externalClearance && (
+          <ExternalAgentDecisionCard
+            request={externalClearance}
+            onApprove={onApproveExternalClearance}
+            onDefer={onDeferExternalClearance}
+            onResetDemo={onTriggerDemoClearance}
+          />
+        )}
         {rows.length > 0 && <CommunicationFeed key={activeAgentId} messages={rows}
           language={language} selectedAgentId={activeAgentId} formatTime={formatLogTime}
           commanderStream={isCommander ? commanderStream : null} onPlanConfirm={onPlanConfirm}
           planConfirmation={planConfirmation} />}
-        {!rows.length && (
+        {!rows.length && !(String(activeAgentId).replace('-', '_') === 'UAV_7' && externalClearance) && (
           <div className="agent-dialogue-empty">
             <strong>{communicationNodeLabel(activeAgentId, language)}</strong>
             <span>{isCommander
@@ -1893,6 +1930,13 @@ function RightWorkspace({
   onOpenCockpit,
   onSetMode,
   onCloseSkill,
+  externalClearance,
+  clearanceBannerDismissed,
+  onDismissClearanceBanner,
+  onJumpToExternalClearance,
+  onTriggerDemoClearance,
+  onApproveExternalClearance,
+  onDeferExternalClearance,
 }) {
   const t = makeTranslator(language)
   const showSkill = activeView === 'skill' && skillPanelOpen
@@ -1934,6 +1978,15 @@ function RightWorkspace({
         )}
       </div>
 
+      {!clearanceBannerDismissed
+        && !(activeView === 'agents' && String(selectedAgentId || '').replace('-', '_') === 'UAV_7') && (
+          <ClearanceAlertBanner
+            request={externalClearance}
+            onJumpToApprove={onJumpToExternalClearance}
+            onDismiss={onDismissClearanceBanner}
+          />
+        )}
+
       {showSkill ? (
         seadWorkspace ? (
           <div className="right-skill-panel">
@@ -1969,6 +2022,10 @@ function RightWorkspace({
           onSelectAgent={onSelectAgent}
           onPlanConfirm={onPlanConfirm}
           planConfirmation={planConfirmation}
+          externalClearance={externalClearance}
+          onTriggerDemoClearance={onTriggerDemoClearance}
+          onApproveExternalClearance={onApproveExternalClearance}
+          onDeferExternalClearance={onDeferExternalClearance}
         />
       ) : activeView === 'fleet' ? (
         <FleetWorkspace
@@ -2979,6 +3036,9 @@ export default function App() {
   const [trajectorySessionId, setTrajectorySessionId] = useState(() => `track-${Date.now()}`)
   const trajectoryStartedAtRef = useRef(0)
   const trajectoryLastByUavRef = useRef(new Map())
+  const [externalClearance, setExternalClearance] = useState(null)
+  const [clearanceBannerDismissed, setClearanceBannerDismissed] = useState(false)
+  const liveClearanceTriggeredRef = useRef(false)
 
   useEffect(() => {
     const timer = setInterval(() => setNow(new Date()), 1000)
@@ -3194,6 +3254,73 @@ ${areaContext}` : text
     }
     return uav
   }
+
+  const buildExternalClearanceRequest = useCallback((isDemo = true) => ({
+    id: `ext-clr-${Date.now()}`,
+    runId: '20261222T031300Z_000e68',
+    agentName: '重型战斗机',
+    entityId: 'UAV_7',
+    entityLabel: 'UAV-7',
+    status: 'pending',
+    isDemo,
+    summary: '红方防空雷达已全部失能，仅剩防空指挥所 R_C01',
+    observeText: '通过 MCP 核查红方防空网（RED_IADS）与反辐射集群状态：雷达存活 0，仅剩指挥所 R_C01',
+    sourceRef: 'raw/telemetry.csv · 第 4120 条',
+    reasonText: '反辐射集群已完成防空雷达压制，重型战斗机突击风险解除，清场窗口已成熟。',
+    proposalText: '申请下发「清场」指令，由 UAV-7 / UAV-8 突击摧毁残余防空指挥所。',
+    receiptText: '',
+    decidedAt: '',
+  }), [])
+
+  const triggerDemoExternalClearance = () => {
+    setClearanceBannerDismissed(false)
+    setExternalClearance(buildExternalClearanceRequest(true))
+  }
+
+  const handleApproveExternalClearance = () => {
+    const timeText = new Date().toLocaleTimeString('zh-CN', { hour12: false })
+    if (systemStatus.initialized && taskActive) {
+      submitMission('清场')
+    }
+    setExternalClearance((prev) => (prev ? {
+      ...prev,
+      status: 'approved',
+      decidedAt: timeText,
+      receiptText: systemStatus.initialized && taskActive
+        ? '已向在场编队下发真实「清场」指令，回执已同步记入「接入」对账台（状态：已生效）。'
+        : '已批准清场出击方案，请求回执已同步记入「接入」对账台（状态：已生效）。',
+    } : prev))
+  }
+
+  const handleDeferExternalClearance = () => {
+    const timeText = new Date().toLocaleTimeString('zh-CN', { hour12: false })
+    setExternalClearance((prev) => (prev ? {
+      ...prev,
+      status: 'deferred',
+      decidedAt: timeText,
+    } : prev))
+  }
+
+  const handleJumpToExternalClearance = () => {
+    setRightPanelView('agents')
+    setSelectedDialogueAgent('UAV_7')
+    const target = uavs.find((uav) => uav.robotId === 'UAV_7')
+    if (target) activateUav(target)
+  }
+
+  // 实时仿真中一旦侦测到黑板/编队发出清场请示，自动弹出顶部提醒并挂载 UAV-7 审批卡
+  useEffect(() => {
+    if (liveClearanceTriggeredRef.current || !Array.isArray(agentMessages) || !agentMessages.length) return
+    const hit = agentMessages.find((m) => {
+      const text = String(m?.content || '')
+      return text.includes('请求清场') || text.includes('等待指挥官下达“清场”指令')
+    })
+    if (hit) {
+      liveClearanceTriggeredRef.current = true
+      setClearanceBannerDismissed(false)
+      setExternalClearance(buildExternalClearanceRequest(false))
+    }
+  }, [agentMessages, buildExternalClearanceRequest])
 
   const openSensorMenu = (uav) => {
     activateUav(uav || selectedUav || uavs[0], true)
@@ -3548,6 +3675,13 @@ ${areaContext}` : text
             onOpenCockpit={(view) => openCockpit(view || activeSensor?.sensor || 'front')}
             onSetMode={handleSetMode}
             onCloseSkill={closeSkillVisualizer}
+            externalClearance={externalClearance}
+            clearanceBannerDismissed={clearanceBannerDismissed}
+            onDismissClearanceBanner={() => setClearanceBannerDismissed(true)}
+            onJumpToExternalClearance={handleJumpToExternalClearance}
+            onTriggerDemoClearance={triggerDemoExternalClearance}
+            onApproveExternalClearance={handleApproveExternalClearance}
+            onDeferExternalClearance={handleDeferExternalClearance}
           />
           <TaskComposer
             language={language}
