@@ -1743,16 +1743,9 @@ export function TrajectoryWorkspace({
       </div>
 
       <div className="trajectory-options">
-        <div className="trajectory-option-group">
-          <span>{t('地图背景', 'Map Background')}</span>
-          <div className="segmented-control">
-            <button className={!sceneMode ? 'active' : ''} onClick={() => onSetSceneMode(false)}>{t('战术图', 'Tactical')}</button>
-            <button className={sceneMode ? 'active' : ''} onClick={() => onSetSceneMode(true)}>{t('环境俯视', 'Aerial View')}</button>
-          </div>
-        </div>
         <label className="trajectory-toggle">
           <input type="checkbox" checked={tracksVisible} onChange={onToggleTracks} />
-          <span>{t('显示航迹', 'Show Tracks')}</span>
+          <span>{t('显示轨迹', 'Show Tracks')}</span>
         </label>
       </div>
 
@@ -1776,7 +1769,7 @@ export function TrajectoryWorkspace({
           ))}
         </div>
       ) : (
-        <div className="trajectory-empty">{t('点击“记录”采集 AirSim 实时位置，或加载示例数据。', 'Record live AirSim positions or load the demo dataset.')}</div>
+        <div className="trajectory-empty">{t('点击“记录”采集仿真编队实时轨迹，或加载示例数据。', 'Record live simulation trajectories or load the demo dataset.')}</div>
       )}
 
       <div className="trajectory-table">
