@@ -1,0 +1,4 @@
+# Test-only dependencies for tests/test_task_evaluator.py
+# The evaluator itself (scripts/eval/task_evaluator.py) uses only the Python standard library.
+pytest==9.2.0
+jsonschema==4.26.0

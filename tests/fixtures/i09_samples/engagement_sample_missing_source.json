@@ -1,0 +1,164 @@
+{
+  "schema_version": "1.0",
+  "sample_type": "missing_source_anomaly",
+  "sample_id": "engagement_sample_missing_source_1222_round01",
+  "title": "缺少来源异常样例：1222 批次 round_01 Eng7 构造缺项（供跨端核对与自测）",
+  "purpose": "I09 交付 2：构造一份缺失来源字段的裁决结果样例，配套核对逻辑必须显式标出缺项，供刘森林做跨端核对与自测。",
+  "generated_at": "2026-12-23",
+  "constructed": true,
+  "constructed_from": "engagement_sample_normal.json#/engagements/0（2026-12-22 批次 round_01 engagement_serial=7，命中序列）",
+  "construction_note": "本文件不是实跑原始记录；为测试缺少来源时的核对行为，故意在 records 中删除或置空部分来源字段。不得作为真实裁决结果引用。",
+  "construction_source_context": {
+    "batch_id": "batch_20261222T045917Z_7f0819",
+    "round": "round_01",
+    "run_id": "20261222T045926.162776Z_6a7b85f1",
+    "source_file": "round_01/raw/events.jsonl"
+  },
+  "required_record_fields": [
+    "run_id",
+    "model_version",
+    "source_file",
+    "record_seq",
+    "engagement_serial"
+  ],
+  "engagements": [
+    {
+      "engagement_serial": 7,
+      "outcome_json": "KILLED",
+      "core_stage_sequence": ["FIRED", "HIT", "TERMINATED", "KILLED"],
+      "actual_json_stage_sequence": ["FIRED", "HIT", "TERMINATED", "KILLED"],
+      "records": [
+        {
+          "record_id": "anomaly-round01-eng7-fired",
+          "stage": "FIRED",
+          "model_version": "DEAD_AGM@scenario:v0.2+weapons:v0.1+afsim:2.9",
+          "record_seq": 5057,
+          "event_seq": 4082,
+          "engagement_serial": 7,
+          "sim_time_s": 424.451539999814,
+          "event_type": "FIRED",
+          "result": "IN_PROGRESS",
+          "detail": "weapon_platform_created",
+          "firing_platform_name": "B_TRK2",
+          "weapon_platform_name": "B_TRK2_agm_1",
+          "target_platform_name": "R_S01",
+          "intentional_defect": "deliberately omitted run_id and source_file"
+        },
+        {
+          "record_id": "anomaly-round01-eng7-hit",
+          "stage": "HIT",
+          "run_id": "20261222T045926.162776Z_6a7b85f1",
+          "model_version": "",
+          "source_file": "round_01/raw/events.jsonl",
+          "event_seq": 4996,
+          "engagement_serial": 7,
+          "sim_time_s": 561.351539999812,
+          "event_type": "HIT",
+          "result": "KILLED",
+          "detail": "weapon_effect_contact",
+          "firing_platform_name": "B_TRK2",
+          "weapon_platform_name": "B_TRK2_agm_1",
+          "target_platform_name": "R_S01",
+          "intentional_defect": "deliberately set model_version to empty string and omitted record_seq"
+        },
+        {
+          "record_id": "anomaly-round01-eng7-terminated",
+          "stage": "TERMINATED",
+          "run_id": null,
+          "model_version": "DEAD_AGM@scenario:v0.2+weapons:v0.1+afsim:2.9",
+          "source_file": "",
+          "record_seq": 6314,
+          "event_seq": 4997,
+          "engagement_serial": 7,
+          "sim_time_s": 561.351539999812,
+          "event_type": "TERMINATED",
+          "result": "KILLED",
+          "detail": "target_impact:AGL limit encountered",
+          "firing_platform_name": "B_TRK2",
+          "weapon_platform_name": "B_TRK2_agm_1",
+          "target_platform_name": "R_S01",
+          "intentional_defect": "deliberately set run_id to null and source_file to empty string"
+        },
+        {
+          "record_id": "anomaly-round01-eng7-killed",
+          "stage": "KILLED",
+          "run_id": "20261222T045926.162776Z_6a7b85f1",
+          "model_version": "DEAD_AGM@scenario:v0.2+weapons:v0.1+afsim:2.9",
+          "record_seq": 6315,
+          "event_seq": 4998,
+          "sim_time_s": 561.351539999812,
+          "event_type": "KILLED",
+          "result": "KILLED",
+          "detail": "platform_broken",
+          "target_platform_name": "R_S01",
+          "target_damage_factor": 1,
+          "intentional_defect": "deliberately omitted source_file and engagement_serial"
+        }
+      ]
+    }
+  ],
+  "expected_check": {
+    "should_pass": false,
+    "expected_missing_fields": [
+      {
+        "engagement_serial": 7,
+        "record_index": 0,
+        "record_id": "anomaly-round01-eng7-fired",
+        "field": "run_id",
+        "reason": "missing_key"
+      },
+      {
+        "engagement_serial": 7,
+        "record_index": 0,
+        "record_id": "anomaly-round01-eng7-fired",
+        "field": "source_file",
+        "reason": "missing_key"
+      },
+      {
+        "engagement_serial": 7,
+        "record_index": 1,
+        "record_id": "anomaly-round01-eng7-hit",
+        "field": "model_version",
+        "reason": "empty_value"
+      },
+      {
+        "engagement_serial": 7,
+        "record_index": 1,
+        "record_id": "anomaly-round01-eng7-hit",
+        "field": "record_seq",
+        "reason": "missing_key"
+      },
+      {
+        "engagement_serial": 7,
+        "record_index": 2,
+        "record_id": "anomaly-round01-eng7-terminated",
+        "field": "run_id",
+        "reason": "null_value"
+      },
+      {
+        "engagement_serial": 7,
+        "record_index": 2,
+        "record_id": "anomaly-round01-eng7-terminated",
+        "field": "source_file",
+        "reason": "empty_value"
+      },
+      {
+        "engagement_serial": 7,
+        "record_index": 3,
+        "record_id": "anomaly-round01-eng7-killed",
+        "field": "source_file",
+        "reason": "missing_key"
+      },
+      {
+        "engagement_serial": 7,
+        "record_index": 3,
+        "record_id": "anomaly-round01-eng7-killed",
+        "field": "engagement_serial",
+        "reason": "missing_key"
+      }
+    ],
+    "expected_sequence_errors": [],
+    "expected_consistency_errors": [],
+    "expected_unknown_model_versions": []
+  }
+}
