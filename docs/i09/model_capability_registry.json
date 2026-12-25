@@ -1,0 +1,830 @@
+{
+  "schema_version": "1.1",
+  "document_type": "model_capability_registry",
+  "deliverable_id": "I09-STAGE1-MODEL-CAPABILITY-REGISTRY",
+  "title": "DEAD 场景交战裁决模型能力与版本清单",
+  "generated_at": "2026-12-22",
+  "revision": "v1.1（2026-12-22）",
+  "scope": {
+    "project": "AeroWeaver × AFSIM · DEAD（摧毁敌方防空）· cluster_sead_aw（历史路径名）",
+      "code_base": "AeroWeaver 仓库（按仓库相对路径引用）",
+      "branch": "afsim_aei（按任务说明；版本以源文件 SHA-256 锁定）",
+      "scenario_file": "afsim/xio/data/cluster_sead_aw/cluster_sead_aw_scenario.txt",
+      "weapons_file": "afsim/xio/data/cluster_sead_aw/sead_weapons.txt",
+      "bridge_config_file": "afsim/xio/data/cluster_sead_aw/bridge_sead_config.txt",
+      "afsim_source_package": "AFSIM 2.9 源码包（行号按该版本源码锁定）",
+    "data_runs": "results/snapshot_3runs/run1_20261211_132827, run2_20261211_133328, run4_20261211_135447, run5_20261211_135946, run6_20261211_140722（2026-12-11 批；run3 已作废不纳入）",
+      "data_scope_note": "本清单的模型能力与版本统计依据为 2026-12-11 五局有效运行（run1/2/4/5/6，run3 作废；与既有交付2/交付3/I09 证据链一致）。1222 十轮批次（batch_20261222T045917Z_7f0819，round_01..round_10；manifest 已 closed；round_01/raw 含 45 条去重 weapon_event.v1）用于 R04 离线评测和 I09 交战样例追溯，不混入五局模型统计。",
+    "excluded_from_scope": [
+      "AeroWeaver 行为树 / 黑板 BDA 属于消费侧逻辑，不产生 AFSIM 的 Pk / Damage_Factor / Result；仅在 related_non_afsim_logic 中列出。",
+      "任务书中的多核心“授权·裁决”能力为目标态，当前仓库未实现；本清单仅描述当前单核心基线。",
+      "本文件仅覆盖 I09 第 1 项「模型能力与版本清单」；第 2 项交战样例、核对脚本与核对报告见同目录对应文件。"
+    ]
+  },
+  "evidence_conventions": {
+    "verified": "已核实：场景 / 武器 / 桥配置文件、AeroWeaver 代码或 AFSIM 2.9 源码可直接核对（附文件与行号、SHA-256）。",
+    "data_empirical": "数据实证：由五局有效运行的 .evt 与 events.jsonl（必要时结合 logs/mission.stdout.log / telemetry）并排对照得出；因桥 / 插件无源码，不能等同于实现级证明。",
+    "pending": "待确认：现有材料无法确认；需桥 / 插件源码或受控实验。桥源码导致的不确定项统一使用 origin=bridge_source_missing，并在本文件 pending_confirmation_items 中逐项单列（ID 见 pending_confirmation_summary.bridge_source_ids）。",
+    "hash_policy": "关键源文件、配置与二进制的 SHA-256 见本文件 file_hash_manifest；行号均基于对应文件版本（SHA-256 已锁定）。"
+  },
+  "version_catalog": {
+    "model_version_format": "<model_id>@scenario:<scenario_version>+weapons:<weapons_version>+afsim:<afsim_version>；纯脚本模型不含 weapons 段；AFSIM 内核模型仅含 afsim 段",
+    "record_model_version_convention": "记录/样例中的 model_version 取产生该裁决结果的模型版本字符串（如 DEAD_SAM@scenario:v0.2+weapons:v0.1+afsim:2.9）。",
+    "components": {
+      "scenario": {
+        "label": "cluster_sead_aw_scenario",
+        "version": "v0.2",
+        "declared_version_evidence": "文件头注释：『集群作战场景一：DEAD（摧毁敌方防空）AeroWeaver 指挥版 v0.2（cluster_sead_aw 为历史路径）』",
+        "file": "afsim/xio/data/cluster_sead_aw/cluster_sead_aw_scenario.txt",
+        "sha256": "b7e583395aa4a106c07e72d1688e871b3a1eb2279d1852077b22daa163f94d8a",
+        "run_hash_check": "run5 summary.json 的 scenario_sha256_before_start / scenario_sha256_after_start 均为 b7e583395aa4a106c07e72d1688e871b3a1eb2279d1852077b22daa163f94d8a（与当前文件一致）"
+      },
+      "weapons": {
+        "label": "sead_weapons",
+        "version": "v0.1",
+        "declared_version_evidence": "文件头注释：『集群场景一（踹门）P2 武器库 v0.1』",
+        "file": "afsim/xio/data/cluster_sead_aw/sead_weapons.txt",
+        "sha256": "31d41cfff1485388e2de73ae3cb7a3b2900c73bfa97238f43bdd82110b8121cd",
+        "run_hash_check": "run5 summary.json 的 weapons_sha256 = 31d41cfff1485388e2de73ae3cb7a3b2900c73bfa97238f43bdd82110b8121cd（与当前文件一致）"
+      },
+      "afsim": {
+        "label": "AFSIM",
+        "version": "2.9.0 02-25-2022",
+        "built": "Aug 31 2024 21:06:24",
+        "plugin_api_version": "2.9",
+        "compiler": "win_1929_64bit_release-hwe",
+        "mission_exe_path": "AFSIM 2.9/bin/mission.exe",
+        "mission_exe_sha256": "337da2c9e902ffe39416f48d012bd9f478d58ebf52bd401cba839eee1373f841",
+        "version_evidence": [
+          "五局 logs/mission.stdout.log:2-6：WSF Version: 2.9.0 02-25-2022；Built: Aug 31 2024 21:06:24；Plugin API version info: Version: 2.9；Compiler: win_1929_64bit_release-hwe",
+          "mission.exe 的 PE ProductVersion = 2.9.0 02-25-2022；SHA-256 = 337da2c9e902ffe39416f48d012bd9f478d58ebf52bd401cba839eee1373f841",
+          "run_sead_aw.ps1:30 指向 AFSIM 2.9 安装目录的 bin 子目录",
+          "README.md:50、95 写明需要 AFSIM 2.9",
+          "本清单源码行号取自 AFSIM 2.9 源码树"
+        ],
+        "precision_gap": "五局日志已确认 AFSIM 2.9.0 / 构建时间 / 编译器，mission.exe ProductVersion 与 SHA-256 已核；仍缺 AFSIM 源码 git commit 与 summary.json 层面的二进制哈希（见 NB-01）。"
+      },
+      "bridge_config": {
+        "label": "bridge_sead_config",
+        "version": "unversioned",
+        "declared_version_evidence": "配置文件无版本字段",
+        "file": "afsim/xio/data/cluster_sead_aw/bridge_sead_config.txt",
+        "sha256": "1afccf59907bbbd17933c6bfedd4135641277bef63879aed8ffc252c2b4186f5",
+        "note": "桥二进制无人类可读版本号，以二进制 SHA-256 + PE COFF 时间标识构建（见 bridge_runtime / BR-08）。"
+      },
+      "bridge_runtime": {
+        "label": "aei_state_bridge_dead.exe + aei_p6dof_control.dll",
+        "version": "no human-readable version (binary hash + PE timestamp)",
+        "binaries": [
+          {
+            "role": "bridge",
+            "path": "runtime/xio_sead/bridge/aei_state_bridge_dead.exe",
+            "sha256": "d74a88fe26d2c471ea1bc601605bbe3b611c4a56ae53fe5ed8d3f3c35c453161",
+            "pe_coff_timestamp_utc": "2026-12-01T08:02:23Z",
+            "note": "run_sead_aw.ps1:32 实际使用该路径"
+          },
+          {
+            "role": "p6dof_plugin",
+            "path": "runtime/xio_sead/bridge/aei_p6dof_control.dll",
+            "sha256": "fb467b9796440a44f963b9f8aaffe6cdf016f799e59e215df8809e497fdab8d8",
+            "pe_coff_timestamp_utc": "2026-11-24T04:11:22Z",
+            "note": "与 runtime/xio_sead/wsf_plugins/aei_p6dof_control.dll 哈希一致；无人类可读版本号，仅有 WsfPluginVersion 符号"
+          }
+        ],
+        "version_gap": "无版本号 / 源码 commit；以二进制 SHA-256 + PE COFF 时间作为构建标识（见 BR-08）。"
+      }
+    }
+  },
+  "models": [
+    {
+      "model_id": "DEAD_SAM",
+      "display_name": "红方 SAM 拦截弹系统（R_S01 / R_S02 · WSF_EXPLICIT_WEAPON sam）",
+      "category": "weapon_system",
+      "model_version": "DEAD_SAM@scenario:v0.2+weapons:v0.1+afsim:2.9",
+      "has_pending_confirmation_items": true,
+      "verified_items": {
+        "source_binding": {
+          "status": "已核实",
+          "summary": "R_S01 / R_S02 各挂 1 组 WSF_EXPLICIT_WEAPON sam：launched_platform_type DEAD_SAM、quantity 8、commanded_loft_angle 45 deg；弹药平台类型链 DEAD_SAM → DEAD_SAM_MISSILE，挂 DEAD_SAM_MOVER（WSF_GUIDED_MOVER，0.05 s）/ DEAD_SAM_GUIDANCE（WSF_GUIDANCE_COMPUTER）/ fuse WSF_GROUND_TARGET_FUSE / weapon_effects DEAD_SAM_EFFECT。",
+          "evidence": [
+            "afsim/xio/data/cluster_sead_aw/cluster_sead_aw_scenario.txt:276-371（R_S01；weapon sam 288-297）",
+            "afsim/xio/data/cluster_sead_aw/cluster_sead_aw_scenario.txt:373-468（R_S02；weapon sam 385-394）",
+            "afsim/xio/data/cluster_sead_aw/sead_weapons.txt:84-138（mover / guidance / effect / platform_type）"
+          ]
+        },
+        "effect_and_pk": {
+          "status": "已核实",
+          "effect_table": "DEAD_SAM_EFFECT",
+          "effect_type": "WSF_GRADUATED_LETHALITY",
+          "radius_and_pk": {
+            "radius_m": 80.0,
+            "pk": 0.9
+          },
+          "max_effective_radius_m": 96.0,
+          "max_effective_radius_basis": "WsfGraduatedLethality 对非 2D offset 默认使用 1.2 × 效应表最大半径（AFSIM 2.9 WsfGraduatedLethality.cpp:99-111）；80 × 1.2 = 96 m。",
+          "pk_by_miss_distance": [
+            {
+              "condition": "miss_distance <= 80 m",
+              "intercept_pk": 0.9,
+              "note": "查表得 Pk=0.9，进入均匀抽签"
+            },
+            {
+              "condition": "80 m < miss_distance <= 96 m",
+              "intercept_pk": 0.0,
+              "note": "IsVulnerable=true；CalcInterceptPk 查表得 Pk=0；不抽签，ApplyEffectIncrement(0) → SetResult(cMISSED) → .evt Result=MISSED"
+            },
+            {
+              "condition": "miss_distance > 96 m",
+              "intercept_pk": 0.0,
+              "note": "IsVulnerable=false（WsfExplicitWeaponEffects.cpp:133-158）→ 直接 WeaponMissed（WsfWeaponEffects.cpp:784-787），不调用 CalcInterceptPk / ApplyEffectTo / SetResult，.evt Result 保持 UNKNOWN"
+            }
+          ],
+          "pk_degrade_observed": 1.0,
+          "evidence": [
+            "afsim/xio/data/cluster_sead_aw/sead_weapons.txt:116-118（DEAD_SAM_EFFECT：radius_and_pk 80 m 0.9）",
+            "AFSIM 2.9 WsfGraduatedLethality.cpp:95-115, 183-229, 373-458",
+            "AFSIM 2.9 WsfExplicitWeaponEffects.cpp:133-158",
+            "AFSIM 2.9 WsfWeaponEffects.cpp:549-582, 784-787, 400-413",
+            "五局数据实证：run5 Eng6（Pk=0.9 / Pk_Drawn=0.535633 / Miss_Distance=51.019 m → KILLED）；run5 Eng1（Pk=0 / Miss_Distance=151.642 m → .evt UNKNOWN，JSON MISSED）"
+          ]
+        },
+        "damage_determination": {
+          "status": "已核实（AFSIM 内核源码 + 五局数据实证）",
+          "method": "Pk 阈值 + Uniform(0,1) 抽签 + Damage_Factor 累加",
+          "steps": [
+            "IsVulnerable：先检查目标是否可毁伤且脱靶距离不超过最大有效半径（SAM 96 m）；不通过则直接 WeaponMissed，不调用 SetResult（Result 保持 cINVALID → .evt UNKNOWN）。",
+            "Pk_Constraint = Pk_Degrade × Intercept_Pk（UseInterceptPk=true；本场景 Pk_Degrade=1）。",
+            "仅当 Pk_Constraint > 0 时抽 Pk_Drawn = Uniform(0,1)；Pk_Constraint=0 时不抽签、不打印 Pk_Drawn。",
+            "严格小于：damageIncrement = 1.0 当且仅当 Pk_Drawn < Pk_Constraint，否则 0.0（WsfWeaponEffects.cpp:570-571）。",
+            "finalDamage = min(1.0, initialDamage + damageIncrement)；finalDamage >= 1.0 → KILLED；0 < finalDamage < 1 → DAMAGED（本场景未出现）；未中 → MISSED。",
+            "SetTargetResult 只允许结果严重度上升（cMISSED < cDAMAGED < cKILLED；WsfWeaponEffects.cpp:834-840）。"
+          ],
+          "observed_results": {
+            "hit": "观测到的 HIT 全部 Damage_Factor=1、Result=KILLED；AFSIM cDAMAGED 分支 0 次。",
+            "miss": "Pk=0 时 .evt WEAPON_MISSED 多数 Result=UNKNOWN 或（在 (80,96] 内）MISSED；JSON 桥统一 result=MISSED。",
+            "result_semantics_note": "JSON result 为桥改写结果；Pk=0 的 .evt UNKNOWN 与 JSON MISSED 的对应关系属数据实证，桥内部映射规则未证实（BR-04）。"
+          },
+          "evidence": [
+            "AFSIM 2.9 WsfWeaponEffects.hpp:150（GetPkConstraint）",
+            "AFSIM 2.9 WsfWeaponEffects.cpp:482-535（ApplyEffectIncrement）、549-582（ApplyEffectTo）、653-657（DrawUniformPk）、400-413（GetResultString）、834-840（SetTargetResult）",
+            "AFSIM 2.9 WsfExplicitWeaponEffects.cpp:133-158（IsVulnerable）",
+            "run5 events.jsonl 与 cluster_sead_aw_events.evt；五局数据摘要"
+          ]
+        },
+        "fire_control": {
+          "status": "已核实（场景脚本）",
+          "script": "R_S01 / R_S02 的 script void on_update()",
+          "site_gates": {
+            "TIME_NOW_gt_s": 60.0,
+            "mShots_lt": 8,
+            "seconds_since_last_fire_gt": 40.0
+          },
+          "target_gates": [
+            "TargetName != B_ISR1",
+            "WsfSimulation.FindPlatform(TargetName) 有效且 DamageFactor() < 0.5",
+            "航迹 TimeSinceUpdated() < 2.0 s",
+            "!IsA_TypeOf(\"DEAD_STRIKER\") 且 !IsA_TypeOf(\"DEAD_AGM\")",
+            "t.Range() < 42000.0 m",
+            "!TargetEngaged(target)（全局在途弹占位表，TTL gEngageTtlS = 100.0 s）"
+          ],
+          "salvo_rule": "每次发射窗口先选 1 个目标 tgt1，再选 1 个不同目标 tgt2（tgt2 != tgt1）；每发 MarkEngaged(target) 并 mShots+1；实际发射后写 SAM_LAUNCH，无可用目标时 10 s 节流写 SAM_HOLD（reason=no_free_target(range_lt_48km,not_engaged)），不耗弹不重置冷却。",
+          "fire_control_range_km": 42.0,
+          "range_discrepancy": "代码实际条件为 Range() < 42000.0 m（afsim/xio/data/cluster_sead_aw/cluster_sead_aw_scenario.txt:322,347,419,444）；注释与 SAM_HOLD 日志字符串仍写 range_lt_48km（afsim/xio/data/cluster_sead_aw/cluster_sead_aw_scenario.txt:366,463）。以 42 km 代码为准，见本文件 confirmed_discrepancies CD-01。",
+          "evidence": [
+            "afsim/xio/data/cluster_sead_aw/cluster_sead_aw_scenario.txt:66（gEngageTtlS=100）",
+            "afsim/xio/data/cluster_sead_aw/cluster_sead_aw_scenario.txt:83-102（TargetEngaged / MarkEngaged）",
+            "afsim/xio/data/cluster_sead_aw/cluster_sead_aw_scenario.txt:302-370（R_S01 on_update）",
+            "afsim/xio/data/cluster_sead_aw/cluster_sead_aw_scenario.txt:399-467（R_S02 on_update）"
+          ]
+        },
+        "fuse": {
+          "status": "已核实",
+          "model": "WSF_GROUND_TARGET_FUSE（WsfGroundTargetFuse / WsfWeaponFuse，AFSIM 2.9）",
+          "observed_extended_result": [
+            "Target_proximity",
+            "AGL_limit_encountered",
+            "Coast_time_exceeded（run1 / run2 / run4 / run6 各 1 条；run5 0 条）"
+          ],
+          "note": "引信在接近 / AGL / 目标丢失滑行超时等条件下终止交战并调用 engagement->Terminate，随后进入 WsfWeaponEffects 裁决；详见模型 WSF_GROUND_TARGET_FUSE。"
+        },
+        "applicable_scope": {
+          "platforms": ["R_S01", "R_S02"],
+          "ammo_per_site": 8,
+          "target_scope": "蓝方平台中排除 B_ISR1、DEAD_STRIKER、DEAD_AGM 后的平台；且须存活（DamageFactor<0.5）、航迹新鲜（<2 s）、距离<42 km、未被在途弹占位。",
+          "usage": "仅由红方 SAM on_update 自动火控调用 WeaponEntry(0).Fire(t)；不参与蓝方 AwFire / AwImpact。",
+          "consumes_blackboard": "否；目标去重依赖全局脚本变量 gEngageTtlS / TargetEngaged，不读取 AeroWeaver 黑板。"
+        },
+        "data_validation": [
+          "run5 Eng6（R_S01 用 R_S01_sam_4 击落 B_AR-UAV4）：.evt WEAPON_HIT Pk=0.9、Pk_Drawn=0.535633、Miss_Distance=51.019 m、Damage_Factor=1、Result=KILLED；JSON FIRED→DAMAGED→HIT→TERMINATED→KILLED。",
+          "run5 Eng1（R_S01 用 R_S01_sam_1 对 B_AR-UAV4 未中）：.evt WEAPON_MISSED Pk=0、Miss_Distance=151.642 m、Result=UNKNOWN；JSON MISSED result=MISSED、TERMINATED result=IN_PROGRESS。",
+          "五局有效运行（run1/2/4/5/6）的 .evt 中均出现 SAM 的 WEAPON_FIRED / WEAPON_HIT / WEAPON_MISSED / WEAPON_TERMINATED；观测到的 HIT 全部 KILLED。",
+          "AwImpact 等脚本删除不产生 KILLED/BROKEN；与 SAM 的武器裁决路径不同。"
+        ]
+      },
+      "pending_confirmation_items": [
+        {
+          "id": "NB-02",
+          "topic": "SAM 弹体动力学最大射程未标定",
+          "status": "待确认",
+          "origin": "non_bridge_source",
+          "summary": "sead_weapons.txt 未定义最大射程字段；已核实的射程相关门槛为火控 42 km、效应半径 80 m / 最大有效半径 96 m。五局 .evt WEAPON_FIRED 的 Truth: Slant_Range 观测包线：SAM 45 发，最小 8.69 km / 最大 41.96 km（试验观测范围，不是最大射程）；真实动力学最大射程需专项标定。"
+        }
+      ]
+    },
+    {
+      "model_id": "DEAD_AGM",
+      "display_name": "蓝方滑翔弹系统（B_TRK1 / B_TRK2 · WSF_EXPLICIT_WEAPON agm）",
+      "category": "weapon_system",
+      "model_version": "DEAD_AGM@scenario:v0.2+weapons:v0.1+afsim:2.9",
+      "has_pending_confirmation_items": true,
+      "verified_items": {
+        "source_binding": {
+          "status": "已核实",
+          "summary": "B_TRK1 / B_TRK2（platform_type DEAD_STRIKER）各挂 WSF_EXPLICIT_WEAPON agm：launched_platform_type DEAD_AGM、quantity 8、commanded_loft_angle 10 deg；弹药平台类型链 DEAD_AGM → DEAD_AGM_BASE，挂 DEAD_AGM_MOVER / DEAD_AGM_GUIDANCE / fuse WSF_GROUND_TARGET_FUSE / weapon_effects DEAD_AGM_EFFECT。",
+          "evidence": [
+            "afsim/xio/data/cluster_sead_aw/cluster_sead_aw_scenario.txt:866-942（DEAD_STRIKER；weapon agm 876-885）",
+            "afsim/xio/data/cluster_sead_aw/cluster_sead_aw_scenario.txt:944-1026（B_TRK1 944-984；B_TRK2 986-1026）",
+            "afsim/xio/data/cluster_sead_aw/sead_weapons.txt:73-82（DEAD_AGM_BASE）、130-133（DEAD_AGM）"
+          ]
+        },
+        "mover_and_guidance": {
+          "status": "已核实",
+          "mover": "DEAD_AGM_MOVER（WSF_GUIDED_MOVER，update_interval 0.1 s；stage 1 先折叠翼 pre_ignition_coast_time 0.1 s / pre_separation_coast_time 5.0 s；stage 2 展开翼）",
+          "guidance": "DEAD_AGM_GUIDANCE（WSF_GUIDANCE_COMPUTER）：LAUNCH（maximum_commanded_g 1.2 g；5 s 后转 GLIDE）→ GLIDE（1500 m AGL、3 g、velocity_pursuit_gain 3；target_slant_range < 3 km 转 TERMINAL）→ TERMINAL（PN gain 5、max g 10、max pitch 80 deg）",
+          "evidence": [
+            "afsim/xio/data/cluster_sead_aw/sead_weapons.txt:35-71"
+          ]
+        },
+        "effect_and_pk": {
+          "status": "已核实",
+          "effect_table": "DEAD_AGM_EFFECT",
+          "effect_type": "WSF_GRADUATED_LETHALITY",
+          "radius_and_pk": {
+            "radius_m": 60.0,
+            "pk": 0.95
+          },
+          "max_effective_radius_m": 72.0,
+          "max_effective_radius_basis": "1.2 × 60 m = 72 m（WsfGraduatedLethality.cpp:99-111）",
+          "pk_by_miss_distance": [
+            {
+              "condition": "miss_distance <= 60 m",
+              "intercept_pk": 0.95,
+              "note": "查表得 Pk=0.95，进入均匀抽签"
+            },
+            {
+              "condition": "60 m < miss_distance <= 72 m",
+              "intercept_pk": 0.0,
+              "note": "IsVulnerable=true；查表 Pk=0；不抽签；ApplyEffectIncrement(0) → cMISSED → .evt Result=MISSED"
+            },
+            {
+              "condition": "miss_distance > 72 m",
+              "intercept_pk": 0.0,
+              "note": "IsVulnerable=false → 直接 WeaponMissed；不应答 ApplyEffectTo / SetResult；.evt Result=UNKNOWN"
+            }
+          ],
+          "pk_degrade_observed": 1.0,
+          "evidence": [
+            "afsim/xio/data/cluster_sead_aw/sead_weapons.txt:29-30（DEAD_AGM_EFFECT：radius_and_pk 60 m 0.95）",
+            "AFSIM 2.9 WsfWeaponEffects.cpp / WsfGraduatedLethality.cpp / WsfExplicitWeaponEffects.cpp（同上）",
+            "run5 Eng12 AGM 抽签未过样本（Pk=0.95，Pk_Drawn=0.990339 → MISSED）"
+          ]
+        },
+        "damage_determination": {
+          "status": "已核实（AFSIM 内核源码）",
+          "method": "与 DEAD_SAM 相同：IsVulnerable（72 m 门限）→ 效应表查 Pk → Pk_Constraint>0 才 Uniform(0,1) 抽签 → 严格 Pk_Drawn < Pk_Constraint → damageIncrement=1.0 → Damage_Factor=1 → KILLED；否则 MISSED。",
+          "observed_results": {
+            "hit": "观测到的 HIT 全部 Damage_Factor=1、Result=KILLED；JSON 中最后一次 AGM 命中为 DAMAGED→HIT(KILLED)→KILLED，可由 logs/mission.stdout.log 补证；本场景没有 AFSIM cDAMAGED。",
+            "miss": "Pk=0 的脱靶样本存在；Pk>0 未中样本存在（run5 Eng12 Pk_Drawn=0.990339 > 0.95）。"
+          },
+          "evidence": [
+            "AFSIM 2.9 WsfWeaponEffects.hpp:150；WsfWeaponEffects.cpp:482-535, 549-582, 653-657",
+            "run5 events.jsonl / cluster_sead_aw_events.evt"
+          ]
+        },
+        "launch_control": {
+          "status": "已核实",
+          "script": "DEAD_STRIKER.AwFire(string aTarget)，经 UDP 19002 script_command.v1 调用（行为树 Fire 节点）",
+          "conditions": [
+            "WeaponEntry(0).QuantityRemaining() > 0（否则 AW_FIRE_SKIP reason=no_ammo）",
+            "目标平台存在且 t.DamageFactor() <= 0.5（否则 AW_FIRE_SKIP reason=already_down）",
+            "本机 MasterTrackList 中存在 TargetName == aTarget 的航迹，且 trk.Range() < 40000.0 m（否则 AW_FIRE_SKIP reason=no_track_or_out_of_range）",
+            "满足后调用 WeaponEntry(0).Fire(trk)，写 AW_FIRE"
+          ],
+          "client_side_gates": {
+            "behavior_tree_Fire_node": "检查 strike_permitted()（清场许可）、target_allowed(ctx.kind, target)；调 AwFire 后等待同机同目标 WEAPON_FIRED（5 s 墙钟窗口）；收到后 mission.record_shot 登记",
+            "FIRE_RANGE_KM": 32.0,
+            "FIRING_STANDOFF_KM": 26.0,
+            "BDA_WINDOW_SIM_S": 150.0,
+            "MAX_RESTRIKES": 3
+          },
+          "evidence": [
+            "afsim/xio/data/cluster_sead_aw/cluster_sead_aw_scenario.txt:912-941（AwFire）",
+            "backend/sead/behavior_tree.py:585-624（Fire）、627-658（Assess）、822-841（build_striker_strike / Retry）",
+            "backend/sead/doctrine.py:257-263（FIRE_RANGE_KM / FIRING_STANDOFF_KM / BDA_WINDOW_SIM_S / MAX_RESTRIKES）"
+          ]
+        },
+        "fuse": {
+          "status": "已核实",
+          "model": "WSF_GROUND_TARGET_FUSE（与 DEAD_SAM 相同模型；挂在 DEAD_AGM_BASE 上）",
+          "observed_extended_result": [
+            "AGL_limit_encountered",
+            "Target_proximity",
+            "Coast_time_exceeded（五局中部分局出现）"
+          ]
+        },
+        "applicable_scope": {
+          "platforms": ["B_TRK1", "B_TRK2"],
+          "ammo_per_platform": 8,
+          "target_scope": "doctrine.target_allowed('striker', node) 允许全部 5 个红方节点（STRIKER_TARGET_PRIORITY = NODE_PRIORITY）；需 mission.strike_permitted()（清场许可）才允许 AwFire；行为树 CloseToRange 以 FIRE_RANGE_KM=32 km 作为进入射程门限（不是 AFSIM 武器模型字段）。",
+          "usage": "蓝方炸弹卡车对红方节点发射滑翔弹；由 AeroWeaver 行为树 Fire 节点触发；不用于红方 SAM。",
+          "strike_limits": "首次射击 + 最多 MAX_RESTRIKES=3 次补射（py_trees num_failures=MAX_RESTRIKES+1=4，含首次）；Assess 基于 BDA_WINDOW_SIM_S=150 仿真秒及黑板 target_destroyed，而不是直接读取 WEAPON_MISSED。"
+        },
+        "data_validation": [
+          "五局 JSON weapon_event：run5 AGM FIRED 6 次（其他局各 2 次）；AGM 命中/未中样本见 run5 Eng12 等。",
+          "run5 Eng12（AGM 抽签未过）：.evt WEAPON_MISSED Pk=0.95、Pk_Drawn=0.990339、Miss_Distance=0.00894542 m、Result=MISSED；JSON MISSED result=MISSED。",
+          "观测到的 HIT 均为 KILLED；JSON 有对应 DAMAGED/HIT/KILLED 4 组且 logs/mission.stdout.log 可补证；无 AFSIM cDAMAGED。"
+        ]
+      },
+      "pending_confirmation_items": [
+        {
+          "id": "NB-02",
+          "topic": "AGM 弹体动力学最大射程未标定",
+          "status": "待确认",
+          "origin": "non_bridge_source",
+          "summary": "配置只有 AwFire 的 40 km 航迹门限与行为树 FIRE_RANGE_KM=32 km；五局 .evt WEAPON_FIRED 的 Truth: Slant_Range 观测包线：AGM 14 发，最小 29.51 km / 最大 32.29 km（试验观测范围，不是最大射程）；滑翔弹真实最大射程需专项标定。"
+        }
+      ]
+    },
+    {
+      "model_id": "AR_UAV_IMPACT",
+      "display_name": "反辐射无人机撞击动作（AwImpact / DEAD_ARM_DRONE）",
+      "category": "script_action",
+      "model_version": "AR_UAV_IMPACT@scenario:v0.2+afsim:2.9",
+      "has_pending_confirmation_items": true,
+      "verified_items": {
+        "implementation": {
+          "status": "已核实",
+          "script": "DEAD_ARM_DRONE 平台类型上的 script void AwImpact(string aTarget)（B_AR-UAV1..5 共 5 架）",
+          "summary": "目标在白名单内且平台有效、DamageFactor() < 0.5 时：writeln AR_UAV_IMPACT → WsfSimulation.DeletePlatform(aTarget) 与 WsfSimulation.DeletePlatform(Name())（目标与本机同时删除）；目标已摧毁/无效 → writeln AR_UAV_ABORT reason=target_down keep_drone=1；白名单外 → AR_UAV_ABORT reason=target_not_radar_carrier keep_drone=1。",
+          "evidence": [
+            "afsim/xio/data/cluster_sead_aw/cluster_sead_aw_scenario.txt:554-593（DEAD_ARM_DRONE；AwImpact 569-592）",
+            "afsim/xio/data/cluster_sead_aw/cluster_sead_aw_scenario.txt:595-865（B_AR-UAV1..5 平台）"
+          ]
+        },
+        "key_parameters": {
+          "target_whitelist": ["R_S01", "R_S02", "R_F01", "R_G01"],
+          "rejected_example": "R_C01 → target_not_radar_carrier（无雷达指挥所不允许撞击）",
+          "target_damage_factor_lt": 0.5,
+          "impact_trigger_range_km": 3.0,
+          "pk": null,
+          "effect_radius_m": null,
+          "damage_determination": "script_delete_platform（无 Pk、无效应表、无引信、无均匀抽签、无 WEAPON_* 事件）"
+        },
+        "adjudication_path": {
+          "status": "已核实（场景脚本）",
+          "summary": "AwImpact 不走 WsfExplicitWeapon / WsfWeaponEffects / WSF_GRADUATED_LETHALITY；因此不产生 .evt WEAPON_FIRED/HIT/MISSED/TERMINATED，也不产生目标 PLATFORM_BROKEN / JSON KILLED。",
+          "backend_consumption": [
+            "BridgeState.ingest 在 kinematics 帧中检测缺失实体并加入 removed 集合（backend/adapters/aei_bridge.py:180-245）。",
+            "AfsimSeadAdapter._node_destroyed(node) 仅当 was_killed(node) 或（was_removed(node) 且 node ∈ mission.arm_impact）时返回 True（backend/adapters/afsim_adapter.py:953-964）。",
+            "AfsimSeadAdapter._destroyed_by(node) 先扫描 weapon_event 的 firing_platform_name，无则回退 mission.arm_impact.get(node)（backend/adapters/afsim_adapter.py:966-983）。",
+            "SeadMission.try_begin_arm_impact / cancel_arm_impact 维护 arm_impact 表（backend/sead/mission.py:408-423）。"
+          ]
+        },
+        "client_side_gates": {
+          "status": "已核实（AeroWeaver 代码）",
+          "range": "AwImpact 脚本本身不做距离判断；行为树 FlyToMarked 在 range_km <= doctrine.ARM_IMPACT_RANGE_KM（3.0 km）时判定进入终端撞击区（backend/sead/behavior_tree.py:397-399；backend/sead/doctrine.py:259），随后 Impact 节点调用 AwImpact（backend/sead/behavior_tree.py:661-709）。",
+          "ownership": "Behavior tree Impact 需通过 mission.try_begin_arm_impact（target_allowed('arm', node)、node 存活、已 ISR 标记、claims[node] == robot、无其他 arm_impact 所有者）。",
+          "target_policy": "doctrine.target_allowed('arm', node) 仅允许 RADAR_TARGET_PRIORITY（R_S01 / R_S02 / R_F01 / R_G01）。"
+        },
+        "applicable_scope": {
+          "platforms": ["B_AR-UAV1", "B_AR-UAV2", "B_AR-UAV3", "B_AR-UAV4", "B_AR-UAV5"],
+          "targets": ["R_S01", "R_S02", "R_F01", "R_G01"],
+          "consumes_drone": "成功撞击时本机也 DeletePlatform（一次性消耗）；目标已毁/非法时不删除本机（keep_drone=1）。",
+          "relationship_to_bda": "不是 Pk 模型；BDA 由后端 removed + arm_impact 记账确认，非 .evt 武器事件。"
+        },
+        "data_validation": [
+          "run1 / run2 / run4 / run6 每局 3 个唯一 AwImpact 命令（script_ack method=AwImpact）；run5 0 个（见既有五局统计）。",
+          "run1 调用证据（platform → target × ack sim_time）：B_AR-UAV5→R_S01 @303.812 s、B_AR-UAV4→R_G01 @308.012 s、B_AR-UAV2→R_S02 @398.963 s；对应平台最后一次 telemetry 出现时间分别为 303.651 / 307.851 / 398.851 s；summary.json destroyed 时间分别为 305.7 / 309.9 / 401.9 s（数据实证删除后实体从实体流消失）。",
+          "run1 目标在 .evt 中无 PLATFORM_BROKEN（该文件 PLATFORM_BROKEN 只出现弹药平台与蓝方被 SAM 击杀的平台）；run1 summary.json final_targets 中这些目标 destroyed_by 指向对应 UAV。",
+          "backend 以 removed + arm_impact 作为摧毁证据；五局均完成 5/5 目标摧毁。"
+        ]
+      },
+      "pending_confirmation_items": [
+        {
+          "id": "BR-06",
+          "topic": "AwImpact 的 DeletePlatform 在桥状态流中表现为 removed 的内部生成规则与时延未证实",
+          "status": "待确认（数据层面已观测到删除后实体消失；桥/插件内部规则缺失）",
+          "origin": "bridge_source_missing",
+          "summary": "数据实证：run1 AwImpact ack 303.812 / 308.012 / 398.963 s，对应平台最后 telemetry 出现 303.651 / 307.851 / 398.851 s，summary destroyed 305.7 / 309.9 / 401.9 s；BridgeState.ingest 的 removed 计算与 _node_destroyed 的 arm_impact 门已核实。桥/插件内部从 DeletePlatform 到实体帧缺失的生成规则与时延仍缺源码。"
+        }
+      ]
+    },
+    {
+      "model_id": "AFSIM_WSF_WEAPON_EFFECTS",
+      "display_name": "AFSIM 2.9 武器效应裁决内核（WsfWeaponEffects / WsfExplicitWeaponEffects / WsfGraduatedLethality）",
+      "category": "core_adjudication_model",
+      "model_version": "AFSIM_WSF_WEAPON_EFFECTS@afsim:2.9",
+      "has_pending_confirmation_items": true,
+      "verified_items": {
+        "adjudication_pipeline": {
+          "status": "已核实（AFSIM 2.9 本地源码）",
+          "summary": "引信终止 → WsfWeaponEffects 判定；IsVulnerable 先检查最大有效半径 → 效应表（WSF_GRADUATED_LETHALITY）给出 Intercept_Pk → Pk_Constraint = Pk_Degrade × Intercept_Pk → 仅当 Pk_Constraint>0 抽 Uniform(0,1) → Pk_Drawn < Pk_Constraint 才加 1.0 伤害 → Damage_Factor/Result → WeaponHit/WeaponMissed 观察者 → Terminate → PLATFORM_BROKEN。",
+          "key_formula": {
+            "pk_constraint": "GetPkConstraint() = mPkDegrade * (mUseLaunchPk ? mLaunchPk : mInterceptPk)  [WsfWeaponEffects.hpp:150]",
+            "draw": "mPkDrawn = GetSimulation()->GetRandom().Uniform<double>()  [WsfWeaponEffects.cpp:653-657]",
+            "hit_condition": "drawnPk < GetPkConstraint() 严格小于  [WsfWeaponEffects.cpp:570-571]",
+            "damage": "finalDamage = min(cMORTALLY_WOUNDED(1.0), initialDamage + damageIncrement)  [WsfWeaponEffects.cpp:482-535]"
+          },
+          "max_effective_radius_rule": "非 2D offset 效应表默认 max effective radius = 1.2 × 效应表最大半径（WsfGraduatedLethality.cpp:99-111）；本场景 SAM=96 m、AGM=72 m。IsVulnerable 在该半径外返回 false（WsfExplicitWeaponEffects.cpp:133-158），直接 WeaponMissed（WsfWeaponEffects.cpp:784-787），不调用 CalcInterceptPk / ApplyEffectTo / SetResult。",
+          "result_branches": {
+            "KILLED": "Pk_Constraint>0 且 Pk_Drawn < Pk_Constraint → damageIncrement=1.0 → finalDamage>=1.0；观测到的 HIT 全为该分支",
+            "DAMAGED": "0 < damageIncrement 且 finalDamage < 1.0；AFSIM cDAMAGED 本场景五局 0 次（注意：JSON 的 bridge-derived DAMAGED 不是该分支，见 BR-01）",
+            "MISSED": "Pk_Constraint=0（不抽签）或抽签未过 → damageIncrement=0；若进入 ApplyEffectTo 则 SetResult(cMISSED)；若 IsVulnerable=false 则 Result 保持 cINVALID→.evt UNKNOWN"
+          },
+          "severity_monotonic": "SetTargetResult 只允许结果严重度上升（cMISSED < cDAMAGED < cKILLED）[WsfWeaponEffects.cpp:834-840]。",
+          "evidence": [
+            "AFSIM 2.9 WsfWeaponEffects.hpp:150",
+            "AFSIM 2.9 WsfWeaponEffects.cpp:482-535, 549-582, 653-657, 400-413, 834-840, 784-787",
+            "AFSIM 2.9 WsfGraduatedLethality.cpp:95-115, 183-229, 373-458",
+            "AFSIM 2.9 WsfExplicitWeaponEffects.cpp:133-158",
+            "五局 .evt / events.jsonl 交叉核对"
+          ]
+        },
+        "applicable_scope": {
+          "used_by_models": ["DEAD_SAM (DEAD_SAM_EFFECT)", "DEAD_AGM (DEAD_AGM_EFFECT)"],
+          "not_used_by": ["AR_UAV_IMPACT（AwImpact 走 DeletePlatform，无 Pk）"],
+          "effect_type_in_scenario": "WSF_GRADUATED_LETHALITY（DEAD_SAM_EFFECT 80 m / 0.9；DEAD_AGM_EFFECT 60 m / 0.95）",
+          "random_source": "AFSIM 全局仿真随机数流。五局 summary.json 的 random_seed 字段均写『未配置（v1.1 现状快照口径）』，场景文件也没有 random_seed 命令；AFSIM 2.9 源码 WsfScenario.cpp:142 默认 mInitialSeed(0)，WsfSimulation.cpp:123-124 以 aScenario.GetRandomSeed(aRunNumber) 初始化 mRandom / mScriptRandom（默认隐式 seed=0）。外部控制 / LLM / 墙钟时序不同仍使五局不可复算；详见 CD-04。"
+        },
+        "data_validation": [
+          "观测到的 HIT 全部 Damage_Factor=1、Result=KILLED；未观察到 cDAMAGED。",
+          "五局 Pk=0 的 WEAPON_MISSED 共 23 条：按 run1/2/4/5/6 为 4/4/5/4/6；其中 4 条 Result=MISSED（Miss_Distance 84.9272–91.6228 m，位于 (80,96]），19 条 Result=UNKNOWN（96.1285–153.567 m，均 >96 m）。",
+          "run5 Eng6 hit：Pk=0.9、Pk_Drawn=0.535633 < 0.9 → Damage_Factor=1 / Result=KILLED；run5 Eng1：Pk=0、Miss_Distance=151.642 m > 96 → .evt UNKNOWN。"
+        ]
+      },
+      "pending_confirmation_items": [
+        {
+          "id": "NB-01",
+          "topic": "AFSIM 精确构建信息：版本/构建时间已记录，仍缺 git commit 与 summary 层面的二进制哈希",
+          "status": "待确认（仅缺 git commit 与 summary 层面 hash）",
+          "origin": "non_bridge_source",
+          "summary": "五局 logs/mission.stdout.log:2-6 已记录 WSF Version 2.9.0 02-25-2022、Built Aug 31 2024 21:06:24、Plugin API 2.9、Compiler win_1929_64bit_release-hwe；mission.exe ProductVersion=2.9.0 02-25-2022、SHA-256=337da2c9...；仍缺 AFSIM 源码 git commit 与 summary.json 层面的二进制哈希。"
+        }
+      ]
+    },
+    {
+      "model_id": "WSF_GROUND_TARGET_FUSE",
+      "display_name": "AFSIM 2.9 地面目标引信（WSF_GROUND_TARGET_FUSE / WsfWeaponFuse）",
+      "category": "fuse_model",
+      "model_version": "WSF_GROUND_TARGET_FUSE@afsim:2.9",
+      "has_pending_confirmation_items": false,
+      "verified_items": {
+        "binding": {
+          "status": "已核实",
+          "summary": "DEAD_AGM_BASE 与 DEAD_SAM_MISSILE 的 platform_type 均挂 processor fuse WSF_GROUND_TARGET_FUSE。",
+          "evidence": [
+            "afsim/xio/data/cluster_sead_aw/sead_weapons.txt:73-82（DEAD_AGM_BASE fuse）",
+            "afsim/xio/data/cluster_sead_aw/sead_weapons.txt:120-128（DEAD_SAM_MISSILE fuse）"
+          ]
+        },
+        "behavior_and_defaults": {
+          "status": "已核实（AFSIM 2.9 源码）",
+          "air_to_ground_mode": "WsfGroundTargetFuse 构造 SetAirToGroundMode(true)：下降穿过 0 AGL 或当前目标高度时强制起爆（WsfGroundTargetFuse.cpp:16-22；WsfWeaponFuse.cpp:268-288, 1031-1055）",
+          "use_current_target": true,
+          "gross_proximity_range_m": 500.0,
+          "target_loss_option": "cCOAST（默认）",
+          "coast_time_s": 2.0,
+          "termination": "引信满足条件后设置 Extended_Result 并调用 engagementPtr->Terminate(aSimTime, result)（WsfWeaponFuse.cpp:903-925, 939），随后进入 WsfWeaponEffects 裁决",
+          "proximity_screen": "ComputeGrossProximityRange = max(3.0 s × maxClosingSpeed, 500 m, 100 m)（WsfWeaponFuse.cpp:1314-1326）",
+          "evidence": [
+            "AFSIM 2.9 WsfGroundTargetFuse.cpp:16-22",
+            "AFSIM 2.9 WsfWeaponFuse.cpp:69-89, 268-288, 903-925, 939, 1031-1055, 1182-1187, 1206-1227, 1314-1326, 1383-1413"
+          ]
+        },
+        "observed_extended_result": {
+          "status": "数据实证",
+          "values": [
+            "Target_proximity（五局 .evt 均见）",
+            "AGL_limit_encountered（五局 .evt 均见）",
+            "Coast_time_exceeded（run1 / run2 / run4 / run6 各 1 条；run5 0 条）"
+          ],
+          "evidence": [
+            "五局 cluster_sead_aw_events.evt 的 WEAPON_HIT / WEAPON_MISSED / WEAPON_TERMINATED 记录"
+          ]
+        },
+        "applicable_scope": {
+          "used_by_models": ["DEAD_SAM", "DEAD_AGM"],
+          "role": "决定何时终止 / 起爆；不直接决定 Pk；终止后由 WsfWeaponEffects 进行 Pk 抽签与毁伤。"
+        }
+      },
+      "pending_confirmation_items": []
+    }
+  ],
+  "related_non_afsim_logic": [
+    {
+      "component": "AeroWeaver 行为树（Fire / Assess / Impact）",
+      "role": "消费侧决策与 BDA，不产生 AFSIM Pk / Damage_Factor / Result。",
+      "parameters": {
+        "BDA_WINDOW_SIM_S": 150.0,
+        "MAX_RESTRIKES": 3,
+        "FIRE_RANGE_KM": 32.0,
+        "FIRING_STANDOFF_KM": 26.0,
+        "ARM_IMPACT_RANGE_KM": 3.0
+      },
+      "evidence": [
+        "backend/sead/doctrine.py:257-263",
+        "backend/sead/behavior_tree.py:397-399（3 km 撞击门限判断）、585-709（Fire / Assess / Impact）、822-841（build_striker_strike / Retry）"
+      ]
+    },
+    {
+      "component": "AeroWeaver 黑板 / 适配器摧毁判定",
+      "role": "将 AFSIM 事件与状态流映射为 task 层 node_alive / destroyed_by；不等同于 AFSIM 裁决。",
+      "mechanism": "BridgeState.ingest: weapon_event KILLED → killed 集合；kinematics 缺帧 → removed 集合；AfsimSeadAdapter._watch_loop: _node_destroyed = was_killed(node) OR (was_removed(node) AND node ∈ mission.arm_impact)；_destroyed_by 优先扫描最后一条带 firing_platform_name 的 weapon_event，再回退 arm_impact。",
+      "evidence": [
+        "backend/adapters/aei_bridge.py:180-245",
+        "backend/adapters/afsim_adapter.py:883-983",
+        "backend/sead/mission.py:208-219, 408-430"
+      ]
+    }
+  ],
+  "verified_items_summary": {
+    "verified_model_ids": [
+      "DEAD_SAM",
+      "DEAD_AGM",
+      "AR_UAV_IMPACT",
+      "AFSIM_WSF_WEAPON_EFFECTS",
+      "WSF_GROUND_TARGET_FUSE"
+    ],
+    "key_verified_parameters": {
+      "DEAD_SAM_EFFECT": {"type": "WSF_GRADUATED_LETHALITY", "radius_m": 80.0, "pk": 0.9, "max_effective_radius_m": 96.0},
+      "DEAD_AGM_EFFECT": {"type": "WSF_GRADUATED_LETHALITY", "radius_m": 60.0, "pk": 0.95, "max_effective_radius_m": 72.0},
+      "DEAD_SAM_fire_control_range_m": 42000.0,
+      "AwFire_track_range_m": 40000.0,
+      "behavior_tree_FIRE_RANGE_KM": 32.0,
+      "ARM_IMPACT_RANGE_KM": 3.0,
+      "fuse_coast_time_s": 2.0,
+      "fuse_gross_proximity_range_m": 500.0
+    },
+    "observed_launch_envelope_slant_range_km": {
+      "note": "五局 .evt WEAPON_FIRED Truth: Slant_Range 的试验观测范围，不是弹体最大射程（见 NB-02）",
+      "DEAD_SAM": {"shots": 45, "min_km": 8.69, "max_km": 41.96},
+      "DEAD_AGM": {"shots": 14, "min_km": 29.51, "max_km": 32.29}
+    },
+    "separation_rule": "只有能追溯到场景/武器/桥配置、AeroWeaver 代码或 AFSIM 2.9 源码的事实才进入 verified_items；无法从现有材料确认的事实进入本文件 pending_confirmation_items（按 origin 区分 bridge_source_missing / non_bridge_source）；已确认未调用项进入 not_exercised_items（如 NB-03），不作为待确认事实。"
+  },
+  "pending_confirmation_summary": {
+    "bridge_source_ids": ["BR-01", "BR-02", "BR-03", "BR-04", "BR-05", "BR-06", "BR-07", "BR-08"],
+    "non_bridge_source_ids": ["NB-01", "NB-02"],
+    "not_exercised_ids": ["NB-03"],
+    "confirmed_discrepancy_ids": ["CD-01", "CD-02", "CD-04"],
+    "confirmed_data_limitation_ids": ["CD-05", "CD-06"]
+  },
+  "pending_confirmation_items": [
+    {
+      "id": "BR-01",
+      "topic": "JSON weapon_event DAMAGED 的源码级触发条件未证实（桥插件二进制字符串已证明 detail/result 枚举来自桥插件）",
+      "status": "待确认（源码级触发条件缺失）；桥插件二进制枚举已证实",
+      "origin": "bridge_source_missing",
+      "description": "events.jsonl 中桥派生的 event_type=DAMAGED（detail=platform_damage_changed，target_damage_factor=1）在五局均出现（run5 10 条，run1/2/4/6 各 4 条），紧邻对应 HIT 前出现（部分同刻，部分早 0.002–0.046 s）。.evt 无对应 damage 事件；AFSIM 2.9 cDAMAGED 分支五局 0 次（所有 HIT 都是 KILLED）。在桥插件二进制 aei_p6dof_control.dll（SHA-256 fb467b9796440a44f963b9f8aaffe6cdf016f799e59e215df8809e497fdab8d8）中检索到字符串 platform_damage_changed、weapon_effect_contact、weapon_effect_missed、platform_broken 以及 MISSED/DAMAGED/KILLED/IN_PROGRESS/UNKNOWN，说明这些 detail/result 枚举来自桥插件；但源码级触发条件仍缺失。",
+      "why_bridge_source": "该事件由 aei_state_bridge / 插件派生，桥与插件无源码；AeroWeaver 代码仅被动接收并落盘。",
+      "impact_on_registry": "JSON DAMAGED 不能作为 AFSIM 裁决结果（与 AFSIM cDAMAGED 不同）；Pk 证据以 .evt WEAPON_HIT 为准。",
+      "evidence": [
+        "results/snapshot_3runs/run5_20261211_135946/record/events.jsonl 第 9412 行（record_seq 8066，event_type=DAMAGED）",
+        "results/snapshot_3runs/run5_20261211_135946/cluster_sead_aw_events.evt 第 272/282/295 行（无 DAMAGED；WEAPON_HIT 为 KILLED）",
+        "runtime/xio_sead/bridge/aei_p6dof_control.dll（SHA-256 fb467b97...；strings 含上述枚举/字段名）"
+      ]
+    },
+    {
+      "id": "BR-02",
+      "topic": "JSON weapon_event KILLED 的生成规则未证实",
+      "status": "待确认",
+      "origin": "bridge_source_missing",
+      "description": "JSON KILLED（detail=platform_broken）与目标 .evt PLATFORM_BROKEN 有数据对应（run5 Eng6：JSON event_seq 9415 ↔ .evt 第 295 行 PLATFORM_BROKEN B_AR-UAV4 Type: DEAD_ARM_DRONE Side: blue Ps: 0；JSON KILLED 覆盖 5 个红方目标）。桥从平台损毁生成 KILLED 的规则无源码可查；AwImpact 的 DeletePlatform 不产生 KILLED。",
+      "why_bridge_source": "KILLED 是桥派生事件，AFSIM event_output 原生 6 类事件中没有 KILLED。",
+      "impact_on_registry": "KILLED 与目标 PLATFORM_BROKEN 的对应属数据实证。",
+      "evidence": [
+        "results/snapshot_3runs/run5_20261211_135946/record/events.jsonl 第 9415 行（KILLED B_AR-UAV4）；第 23103 行（KILLED R_G01）",
+        "results/snapshot_3runs/run5_20261211_135946/cluster_sead_aw_events.evt 第 295 行"
+      ]
+    },
+    {
+      "id": "BR-03",
+      "topic": "在线事件路径：结构路径已由桥日志/二进制证实，内部转换规则仍缺源码",
+      "status": "待确认（内部转换规则缺失）；结构路径已被日志/二进制证实",
+      "origin": "bridge_source_missing",
+      "description": "桥日志显示插件加载、XIO 连接（127.0.0.1 send_port 1234 / receive_port 1235）、A3 UDP 0.0.0.0:19002 监听、A3 P6DOF control ENABLED、A3 state IDLE、A4.3 radar control/perception、A5 weapon control（FCC + track + IFF + ammo gated）等；桥与插件二进制中存在 AeiWeaponEventPkt、AeiScriptResultPkt 包类型。完整内部转换逻辑（AFSIM 事件管道路径、字段映射）仍需桥 / 插件源码。",
+      "why_bridge_source": "链路核心为 aei_state_bridge_dead.exe 与 aei_p6dof_control.dll，均无源码。",
+      "impact_on_registry": "从『路径完全未知』缩小为『结构路径已证实，内部转换规则源码缺失』；JSON 字段到 AFSIM 事件的精确映射只能标为【数据实证】。",
+      "evidence": [
+        "afsim/xio/data/cluster_sead_aw/bridge_sead_config.txt:27-30, 52-58",
+        "results/snapshot_3runs/run5_20261211_135946/logs/bridge.stdout.log 第 1-14 行",
+        "runtime/xio_sead/bridge/aei_p6dof_control.dll / aei_state_bridge_dead.exe（二进制含 AeiWeaponEventPkt / AeiScriptResultPkt）"
+      ]
+    },
+    {
+      "id": "BR-04",
+      "topic": "JSON result 映射：映射表已数据实证确认，桥内部改写规则源码不可见",
+      "status": "待确认（仅桥内部规则）；映射表已数据实证确认",
+      "origin": "bridge_source_missing",
+      "description": "用 run5 全量 .evt 对照归纳的映射（数据实证已确认）：(1) .evt WEAPON_MISSED Result=UNKNOWN（Pk=0 超最大有效半径）→ JSON MISSED result=MISSED；(2) .evt WEAPON_TERMINATED Result=UNKNOWN（Pk=0 多数）→ JSON IN_PROGRESS；(3) .evt WEAPON_MISSED / WEAPON_TERMINATED Result=MISSED → JSON result=MISSED；(4) .evt Result=KILLED → JSON HIT / TERMINATED result=KILLED；(5) Coast_time_exceeded 样本 .evt UNKNOWN_TARGET / UNKNOWN → JSON 空目标、result=IN_PROGRESS、detail=far_away_in_air:Coast time exceeded。映射规律已充分数据实证；桥内部改写规则源码不可见。",
+      "why_bridge_source": "result 字段改写发生在桥侧。",
+      "impact_on_registry": "同一交战在 .evt 与 JSON 的 Result 字符串可能不同；引用结论时应说明使用哪一通道（本清单的 Pk 证据使用 .evt，事件消费使用 JSON）。",
+      "evidence": [
+        "run5 cluster_sead_aw_events.evt 第 112/122 行（Result: UNKNOWN）",
+        "run5 record/events.jsonl 第 7621/7622 行（result=MISSED / IN_PROGRESS）",
+        "五局 .evt 与 events.jsonl 对照"
+      ]
+    },
+    {
+      "id": "BR-05",
+      "topic": "控制租约：客户端 ttl 与日志实测已核实（7.982–8.000 s），插件内部单位 / 第二道门 / ROUTE_RESUMED 缺失原因未证实",
+      "status": "待确认（插件内部单位 / 第二道门 / ROUTE_RESUMED 缺失原因）",
+      "origin": "bridge_source_missing",
+      "description": "客户端 ttl_ms 与续租周期已核实：backend/adapters/afsim_adapter.py:39 注释『lease is 8 s of sim time』、RENEW_INTERVAL_S=0.5 s 墙钟；backend/adapters/aei_bridge.py:428-436 send_flight 默认 ttl_ms=8000，send_sensor 默认 5000，call_script 默认 5000。五局 logs/mission.stdout.log 共 372 条 Lease 记录，实际范围 7.982–8.000 s（run1 7.983–8.000；run2 7.983–8.000；run4 7.982–7.999；run5 7.982–7.999；run6 7.982–7.999）。ROUTE_RESUMED 只在 run1/2/5 出现，run4/run6 没有。仍无法从源码确认 control_timeout_s=10.0 与 8 s 的单位关系、插件第二道门的具体拒绝条件，以及 run4/run6 无 ROUTE_RESUMED 的原因。",
+      "why_bridge_source": "超时判定与插件安全包线实现位于无源码的桥/插件侧。",
+      "impact_on_registry": "控制租约与安全包线不直接进入 Pk / Damage_Factor（已核实的 AeroWeaver 侧事实），但会影响后续飞行轨迹与交战几何；本清单不把它们当作裁决模型参数。",
+      "evidence": [
+        "backend/adapters/afsim_adapter.py:39",
+        "backend/adapters/aei_bridge.py:428-436",
+        "afsim/xio/data/cluster_sead_aw/bridge_sead_config.txt:39-50",
+        "五局 logs/mission.stdout.log 的 Lease 记录（共 372 条，7.982–8.000 s）",
+        "results/snapshot_3runs/run5_20261211_135946/logs/bridge.stderr.log（5 条 A3 CONTROL FAILSAFE）"
+      ]
+    },
+    {
+      "id": "BR-06",
+      "topic": "AwImpact DeletePlatform 到状态流 removed：数据层面已观测到实体消失，桥侧内部生成规则与时延未证实",
+      "status": "待确认（内部生成规则与时延）；数据层面已观测到删除后实体消失",
+      "origin": "bridge_source_missing",
+      "description": "场景 script AwImpact 调 WsfSimulation.DeletePlatform(target) 与 DeletePlatform(self)，不产生 .evt KILLED / 目标 PLATFORM_BROKEN，也不产生 JSON KILLED。数据实证：run1 AwImpact ack 时间 303.812 / 308.012 / 398.963 s，对应平台最后一次 telemetry 出现时间 303.651 / 307.851 / 398.851 s；summary.json destroyed 时间 305.7 / 309.9 / 401.9 s，说明删除后平台从实体流消失。AeroWeaver 侧 BridgeState.ingest 的 removed 计算与 AfsimSeadAdapter._node_destroyed 的 arm_impact 门已核实；桥 / 插件内部生成规则与时延仍缺源码。",
+      "why_bridge_source": "实体发布与删除在桥/插件侧；场景脚本行可核实，桥侧发布机制不可核实。",
+      "impact_on_registry": "AR_UAV_IMPACT 的『删除即结果』已核实；以 removed 作为 BDA 证据依赖桥行为（但已有五局数据实证）。",
+      "evidence": [
+        "afsim/xio/data/cluster_sead_aw/cluster_sead_aw_scenario.txt:569-592",
+        "backend/adapters/aei_bridge.py:180-245",
+        "backend/adapters/afsim_adapter.py:953-964",
+        "run1 record/events.jsonl（AwImpact script_ack）与 record/telemetry.csv、summary.json；run1/2/4/6 每局 3 个 AwImpact 命令"
+      ]
+    },
+    {
+      "id": "BR-07",
+      "topic": "JSON weapon_event 字段裁剪事实已核实；桥内部读取/改写规则未证实",
+      "status": "待确认（仅桥内部改写规则）；字段裁剪事实已核实",
+      "origin": "bridge_source_missing",
+      "description": "五局 events.jsonl 的 weapon_event 字段实际为 command_id / detail / engagement_serial / event_type / firing_* / result / schema / sequence / sim_time_s / target_* / weapon_*，确实没有 Pk / Pk_Degrade / Pk_Drawn / Miss_Distance / Extended_Result 原字段；Extended_Result 被压缩进 detail（如 target_proximity_air_burst:Target proximity、far_away_in_air:Coast time exceeded）。『字段被裁剪』已提升为已验证事实；仅桥内部读取/改写规则保留待确认。",
+      "why_bridge_source": "字段裁剪由桥侧 JSON 生成逻辑决定。",
+      "impact_on_registry": "Pk / Miss_Distance / Extended_Result 证据必须引用 .evt；本清单的 Pk 参数均来自 .evt、配置与 AFSIM 源码，而非 JSON weapon_event。",
+      "evidence": [
+        "results/snapshot_3runs/run5_20261211_135946/cluster_sead_aw_events.evt 第 272 行（含 Pk / Pk_Drawn / Miss_Distance）",
+        "results/snapshot_3runs/run5_20261211_135946/record/events.jsonl 第 9413 行（无这些字段）",
+        "五局 events.jsonl 字段集"
+      ]
+    },
+    {
+      "id": "BR-08",
+      "topic": "桥/插件无人类可读版本号，源码 commit 缺失；已以二进制 SHA-256 + PE COFF 时间标识构建",
+        "status": "待确认（无版本号 / 源码 commit）；二进制构建标识见 version_catalog.bridge_runtime",
+      "origin": "bridge_source_missing",
+      "description": "run_sead_aw.ps1:32 实际使用 runtime/xio_sead/bridge/aei_state_bridge_dead.exe（SHA-256 d74a88fe26d2c471ea1bc601605bbe3b611c4a56ae53fe5ed8d3f3c35c453161，PE COFF 时间 2026-12-01T08:02:23Z）；插件 runtime/xio_sead/bridge/aei_p6dof_control.dll（SHA-256 fb467b9796440a44f963b9f8aaffe6cdf016f799e59e215df8809e497fdab8d8，PE COFF 时间 2026-11-24T04:11:22Z；与 runtime/xio_sead/wsf_plugins/aei_p6dof_control.dll 哈希一致）。无人类可读版本号，仅有 WsfPluginVersion 符号；以二进制 SHA-256 + PE 时间替代『完全缺失』，仍缺版本号/源码 commit。",
+      "why_bridge_source": "桥本身为闭源二进制，版本元数据不在现有产物中。",
+        "impact_on_registry": "version_catalog.bridge_runtime 记录二进制哈希与 PE 时间；桥构建身份可与交付所列二进制绑定，但无法绑定源码 commit。",
+      "evidence": [
+        "run_sead_aw.ps1:32",
+        "runtime/xio_sead/bridge/aei_state_bridge_dead.exe（SHA-256 d74a88fe...；PE 2026-12-01T08:02:23Z）",
+        "runtime/xio_sead/bridge/aei_p6dof_control.dll（SHA-256 fb467b97...；PE 2026-11-24T04:11:22Z；含 WsfPluginVersion 符号）"
+      ]
+    },
+    {
+      "id": "NB-01",
+      "topic": "AFSIM 版本/构建信息：版本、构建时间、编译器与 mission.exe SHA-256 已记录；仍缺 git commit 与 summary 层面二进制哈希",
+      "status": "待确认（仅缺 git commit 与 summary 层面 hash）",
+      "origin": "non_bridge_source",
+      "description": "五局 logs/mission.stdout.log:2-6 均记录：WSF Version: 2.9.0 02-25-2022；Built: Aug 31 2024 21:06:24；Plugin API version info: Version: 2.9；Compiler: win_1929_64bit_release-hwe。mission.exe 的 PE ProductVersion 为 2.9.0 02-25-2022，SHA-256 337da2c9e902ffe39416f48d012bd9f478d58ebf52bd401cba839eee1373f841；run_sead_aw.ps1:30 指向 AFSIM 2.9 安装目录的 bin 子目录。仍缺 AFSIM 源码 git commit 与 summary.json 层面的二进制哈希。",
+      "impact": "版本与构建时间已有日志/PE 证据；严格复现到源码提交仍缺 git commit；运行产物层面无法从 summary.json 直接自证二进制哈希。",
+      "evidence": [
+        "五局 logs/mission.stdout.log:2-6",
+        "AFSIM 2.9 bin/mission.exe（ProductVersion 2.9.0 02-25-2022；SHA-256 337da2c9...）",
+        "run_sead_aw.ps1:30",
+        "README.md:50, 95"
+      ]
+    },
+    {
+      "id": "NB-02",
+        "topic": "DEAD_SAM / DEAD_AGM 弹体动力学最大射程未定义或未标定（仅有试验观测包线）",
+      "status": "待确认（真实动力学最大射程需专项标定）",
+      "origin": "non_bridge_source",
+      "description": "sead_weapons.txt 确实没有 max_range 字段，静态无法确认真实最大射程。已核实射程相关门槛：SAM on_update Range()<42000 m；AwFire MasterTrack Range<40000 m；行为树 FIRE_RANGE_KM=32 km；ARM_IMPACT_RANGE_KM=3 km（撞击）。五局 .evt WEAPON_FIRED 的 Truth: Slant_Range 观测包线（试验观测范围，不是最大射程）：SAM 45 发，最小 8.69 km / 最大 41.96 km；AGM 14 发，最小 29.51 km / 最大 32.29 km。",
+      "impact": "模型能力清单的『射程』应按『已核实的发射 / 火控门限 + 试验观测包线』表述，不得把 42 km / 40 km / 32 km 当作弹体物理最大射程；若需物理射程指标，应另做弹道 / 制导打靶实验。",
+      "evidence": [
+        "afsim/xio/data/cluster_sead_aw/sead_weapons.txt:35-71（AGM mover/guidance）、84-114（SAM mover/guidance）",
+        "afsim/xio/data/cluster_sead_aw/cluster_sead_aw_scenario.txt:322,347,419,444,930",
+        "backend/sead/doctrine.py:257-259",
+        "五局 cluster_sead_aw_events.evt WEAPON_FIRED 的 Truth: Slant_Range"
+      ]
+    }
+  ],
+  "not_exercised_items": [
+    {
+      "id": "NB-03",
+      "topic": "AwQuerySitrep / AwQueryStatus 未调用（已确认未覆盖 / 未实测，不属于待确认事实）",
+      "status": "已核实未调用；未实测",
+      "origin": "non_bridge_source",
+      "description": "五局 events.jsonl 中 AwQuerySitrep / AwQueryStatus 的 script_ack 为 0；全仓库后端没有调用点（只有场景脚本与 make_aw_scenario.py 定义）；aei_bridge.call_script 文档支持 return_value 但无调用方。",
+      "impact": "不影响 Pk / 武器裁决模型清单；若 I09 模型能力清单需要覆盖查询脚本，应补一次运行调用或单独脚本测试。",
+      "evidence": [
+        "afsim/xio/data/cluster_sead_aw/cluster_sead_aw_scenario.txt:497-507, 563-565, 896-908",
+        "五局 events.jsonl（script_ack 无 AwQuery* 调用）",
+        "仓库检索（仅场景脚本与 make_aw_scenario.py 定义）"
+      ]
+    }
+  ],
+  "confirmed_discrepancies": [
+    {
+      "id": "CD-01",
+      "topic": "SAM 火控距离代码为 42 km，注释 / 日志字符串仍写 48 km",
+      "status": "已核实差异",
+      "authoritative_value": "42000.0 m（42 km）",
+      "detail": "scenario.txt 中 R_S01/R_S02 on_update 的目标距离判断为 t.Range() < 42000.0（第 322、347、419、444 行）；注释与 SAM_HOLD 日志字符串为 range_lt_48km（第 366、463 行）。使用时应以代码 42 km 作为模型实际门槛，并建议把日志/注释同步修正。",
+      "evidence": [
+        "afsim/xio/data/cluster_sead_aw/cluster_sead_aw_scenario.txt:322,347,366,419,444,463"
+      ]
+    },
+    {
+      "id": "CD-02",
+      "topic": ".evt Result 与 JSON result 的语义差异（数据实证）",
+      "status": "已核实差异",
+      "detail": "同一交战在两条记录通道中的 Result 语义不同（数据实证）：.evt WEAPON_MISSED Result=UNKNOWN（Pk=0 且脱靶距离超过最大有效半径）↔ JSON result=MISSED；.evt WEAPON_TERMINATED Result=UNKNOWN ↔ JSON IN_PROGRESS；.evt Result=MISSED ↔ JSON MISSED；.evt Result=KILLED ↔ JSON KILLED；Coast 样本 .evt UNKNOWN_TARGET/UNKNOWN ↔ JSON 空目标 / IN_PROGRESS + detail=far_away_in_air:Coast time exceeded。桥内部映射规则本身见 BR-04。",
+      "evidence": [
+        "run5 Eng1：.evt 第 112/122 行 Result UNKNOWN vs JSON 第 7621/7622 行 MISSED / IN_PROGRESS",
+        "五局 .evt / events.jsonl 对照"
+      ]
+    },
+    {
+      "id": "CD-04",
+      "topic": "random_seed 未显式配置：summary 写『未配置』，AFSIM 2.9 默认隐式 seed 0",
+      "status": "已核实差异 / 现状缺口",
+      "detail": "五局 summary.json 的 random_seed 字段均为『未配置（v1.1 现状快照口径）』，场景文件也没有 random_seed 命令。AFSIM 2.9 源码 WsfScenario.cpp:142 默认 mInitialSeed(0)；WsfSimulation.cpp:123-124 以 aScenario.GetRandomSeed(aRunNumber) 初始化 mRandom / mScriptRandom（GetRandomSeed 默认返回 0）。因此默认 seed 并非『无种子』，而是隐式 0；外部控制 / LLM / 墙钟时序不同仍会使五局不可复算。建议显式配置 random_seed 并在 summary.json 记录实际 seed。",
+      "evidence": [
+        "results/snapshot_3runs/run5_20261211_135946/summary.json（random_seed）",
+        "AFSIM 2.9 WsfScenario.cpp:142, 1067-1068",
+        "AFSIM 2.9 WsfSimulation.cpp:123-124"
+      ]
+    }
+  ],
+  "confirmed_data_limitations": [
+    {
+      "id": "CD-05",
+      "topic": "JSON DAMAGED 与 AFSIM cDAMAGED 不是同一事件",
+      "status": "已核实",
+      "detail": "AFSIM cDAMAGED 是 WsfWeaponEffects 在 0<finalDamage<1 时的裁决分支（五局 0 次）；JSON event_type=DAMAGED 是桥派生事件（detail=platform_damage_changed，target_damage_factor=1），来源见 BR-01。两者不能互替或互相归因。",
+      "evidence": [
+        "五局 .evt 无 DAMAGED；JSON DAMAGED 五局均见",
+        "AFSIM 2.9 WsfWeaponEffects.cpp:482-535"
+      ]
+    },
+    {
+      "id": "CD-06",
+      "topic": "run3 已作废，不纳入模型验证统计",
+      "status": "已核实",
+      "detail": "2026-12-11 批次中 run3（_discarded_run3_20261211_133827）已作废；本清单使用 run1/2/4/5/6 五局有效运行。",
+      "evidence": [
+        "results/snapshot_3runs/_discarded_run3_20261211_133827"
+      ]
+    }
+  ],
+  "file_hash_manifest": {
+      "note": "SHA-256 依据交付时锁定的源文件计算；AeroWeaver 文件以仓库相对路径列出，AFSIM 源码文件取自 AFSIM 2.9 源码包。",
+    "files": [
+      {"path": "afsim/xio/data/cluster_sead_aw/cluster_sead_aw_scenario.txt", "sha256": "b7e583395aa4a106c07e72d1688e871b3a1eb2279d1852077b22daa163f94d8a"},
+      {"path": "afsim/xio/data/cluster_sead_aw/sead_weapons.txt", "sha256": "31d41cfff1485388e2de73ae3cb7a3b2900c73bfa97238f43bdd82110b8121cd"},
+      {"path": "afsim/xio/data/cluster_sead_aw/bridge_sead_config.txt", "sha256": "1afccf59907bbbd17933c6bfedd4135641277bef63879aed8ffc252c2b4186f5"},
+      {"path": "backend/sead/doctrine.py", "sha256": "809eda663394d8a0019ab1b2f4d8f90f2957b56e4fc8eaa4b2a933e765a669c4"},
+      {"path": "backend/sead/behavior_tree.py", "sha256": "6236a074da6726607ab0abcc37f15d9851338ee4c214eb88861568d99b004c5e"},
+      {"path": "backend/sead/mission.py", "sha256": "7c87d76c0c0866df038c17e877845cda4664c1999a0ac9d4b3529e995dc64e49"},
+      {"path": "backend/adapters/aei_bridge.py", "sha256": "14adbdefc5268c6caa7105b9940328ffc790f50595b074815c522a0947a40911"},
+      {"path": "backend/adapters/afsim_adapter.py", "sha256": "d6c47081d9789f0d104616f6ba8e1e8b069b5cfc6d1c38b55c23870caa5d9e2a"},
+      {"path": "core/wsf_mil/source/weapon/WsfWeaponEffects.hpp", "sha256": "72d88326386348c386162871afdc0be6dbbe17ff7cbcc4f2a419d7ea33297774"},
+      {"path": "core/wsf_mil/source/weapon/WsfWeaponEffects.cpp", "sha256": "965762eb888045f81441bd4716cf90fee3a3cdced95358bda42ef35c07dfa994"},
+      {"path": "core/wsf_mil/source/weapon/WsfGraduatedLethality.cpp", "sha256": "91b7e7754b89f716d20ffff4c47db2cca1cad014bd51bba00d62a2e586963b08"},
+      {"path": "core/wsf_mil/source/weapon/WsfExplicitWeaponEffects.cpp", "sha256": "e4091fa3fb29cada28acee864c1ad1e145f5fdd8827d71039cf9c14ec3484077"},
+      {"path": "core/wsf_mil/source/processor/WsfGroundTargetFuse.cpp", "sha256": "6cb71e44aa3ca5955c4a8c4390d6db7889ee6fb511819205fcd3c72afcc4f1d3"},
+      {"path": "core/wsf_mil/source/processor/WsfWeaponFuse.cpp", "sha256": "8f3fe8b8dd79b901cbdf2eee348058971649edbd5426f0274b071412f92b97d2"},
+      {"path": "core/wsf/source/WsfScenario.cpp", "sha256": "4b5fdedc34d156631111d19057ab5ea4de54240986939db34f4f1335de811c71"},
+      {"path": "core/wsf/source/WsfSimulation.cpp", "sha256": "38ca00e8218a4d767347c4ada4d491cf36115702fa3a74146411152f19e13d8d"},
+        {"path": "AFSIM 2.9/bin/mission.exe", "sha256": "337da2c9e902ffe39416f48d012bd9f478d58ebf52bd401cba839eee1373f841"},
+      {"path": "runtime/xio_sead/bridge/aei_state_bridge_dead.exe", "sha256": "d74a88fe26d2c471ea1bc601605bbe3b611c4a56ae53fe5ed8d3f3c35c453161"},
+      {"path": "runtime/xio_sead/bridge/aei_p6dof_control.dll", "sha256": "fb467b9796440a44f963b9f8aaffe6cdf016f799e59e215df8809e497fdab8d8"}
+    ]
+  },
+  "i09_completion_check": {
+    "deliverable_1_model_capability_registry": {
+      "status": "completed",
+      "file": "model_capability_registry.json",
+      "models_covered": ["DEAD_SAM", "DEAD_AGM", "AR_UAV_IMPACT", "AFSIM_WSF_WEAPON_EFFECTS", "WSF_GROUND_TARGET_FUSE"],
+      "each_model_has": ["model_version", "verified_items（关键参数 / 裁决方式 / 适用范围 / 证据）", "pending_confirmation_items"],
+      "verified_vs_pending_separated": true,
+      "self_contained": true,
+      "uncertainty_sections": ["pending_confirmation_items", "not_exercised_items", "confirmed_discrepancies", "confirmed_data_limitations"]
+    }
+  }
+}

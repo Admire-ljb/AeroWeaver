@@ -1,0 +1,66 @@
+{
+  "schema": "aeroweaver.afsim_recording.manifest.v1",
+  "run_id": "20261222T045926.162776Z_6a7b85f1",
+  "mission_id": "mission-1797915588421-0147ec",
+  "status": "closed",
+  "started_wall_utc": "2026-12-22T04:59:26.162Z",
+  "closed_wall_utc": "2026-12-22T05:02:40.569Z",
+  "source": {
+    "host": "127.0.0.1",
+    "state_port": 19001,
+    "command_port": 19002
+  },
+  "files": {
+    "telemetry_csv": "telemetry.csv",
+    "events_jsonl": "events.jsonl",
+    "telemetry_csv_encoding": "utf-8-sig",
+    "files_closed": true
+  },
+  "messages_received": 8174,
+  "telemetry_frames": 6,
+  "telemetry_rows": 56,
+  "event_records": 58,
+  "embedded_control_results": 0,
+  "embedded_control_results_seen": 3612,
+  "dedup_dropped_rows": 3612,
+  "unique_control_results": 2989,
+  "dropped_messages": 0,
+  "write_errors": 0,
+  "finalization_errors": 0,
+  "schemas": {
+    "aei.afsim.control_result.v1": 2989,
+    "aei.afsim.flight_command_ack.v1": 1486,
+    "aei.afsim.kinematics.v1": 1820,
+    "aei.afsim.radar.v2": 1821,
+    "aei.afsim.script_ack.v1": 10,
+    "aei.afsim.sensor_command_ack.v1": 1,
+    "aei.afsim.sensor_control_result.v1": 2,
+    "aei.afsim.weapon_event.v1": 45
+  },
+  "platforms": {
+    "B_AR-UAV1": 686,
+    "B_AR-UAV2": 819,
+    "B_AR-UAV3": 746,
+    "B_AR-UAV4": 683,
+    "B_AR-UAV5": 627,
+    "B_ISR1": 1820,
+    "B_TRK1": 1820,
+    "B_TRK2": 1820,
+    "R_C01": 1820,
+    "R_F01": 1820,
+    "R_G01": 1820,
+    "R_S01": 1820,
+    "R_S02": 819
+  },
+  "weapon_event_types": {
+    "DAMAGED": 8,
+    "FIRED": 10,
+    "HIT": 8,
+    "KILLED": 8,
+    "MISSED": 1,
+    "TERMINATED": 10
+  },
+  "first_sim_time_s": 34.8125195999979,
+  "last_sim_time_s": 762.912519600103,
+  "last_received_wall_utc": "2026-12-22T05:02:40.307Z"
+}
