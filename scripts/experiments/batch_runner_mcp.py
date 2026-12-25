@@ -12,10 +12,37 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Any, AsyncIterator, Callable
 
 DEFAULT_URL = "http://127.0.0.1:5001/mcp/"
+
+
+def _load_repo_dotenv() -> None:
+    """读取仓库根目录 .env；不覆盖已存在的进程环境变量。"""
+    env_file = Path(__file__).resolve().parents[2] / ".env"
+    if not env_file.is_file():
+        return
+    try:
+        from dotenv import load_dotenv
+
+        load_dotenv(env_file)
+        return
+    except ImportError:
+        pass
+    for line in env_file.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, _, value = line.partition("=")
+        key, value = key.strip(), value.strip()
+        if key and key not in os.environ:
+            os.environ[key] = value
+
+
+_load_repo_dotenv()
 
 #: 指挥侧工具组（第一批 commander_* 八个 + 第三批 sim_get_status）。
 COMMANDER_TOOLS = (
@@ -29,7 +56,21 @@ COMMANDER_TOOLS = (
     "commander_recall_robot",
 )
 SIM_TOOLS = ("sim_get_status",)
+A04_TOOLS = ("query_entity_state", "query_request_receipt", "sim_get_status")
+A04_TOKEN_ENV = "AEROWEAVER_A04_TOKEN"
 EXPECTED_TOOLS = COMMANDER_TOOLS + SIM_TOOLS
+
+
+def default_a04_token() -> str:
+    """批处理 Token：优先 AEROWEAVER_A04_TOKEN，否则取服务端白名单第一个。"""
+    token = os.getenv(A04_TOKEN_ENV, "").strip()
+    if token:
+        return token
+    for item in os.getenv("AEROWEAVER_A04_TOKENS", "").split(","):
+        item = item.strip()
+        if item:
+            return item
+    return ""
 
 
 class McpToolError(RuntimeError):
@@ -84,9 +125,19 @@ async def open_session(url: str | None = None, *, timeout: float = 20.0) -> Asyn
 
 async def call_tool(session: Any, name: str, arguments: dict | None = None,
                     *, timeout: float = 30.0) -> dict:
-    """调用一个工具并返回 dict；超时/协议错误都抛异常，由调用方记账。"""
+    """调用一个工具并返回 dict；超时/协议错误都抛异常，由调用方记账。
+
+    A04 查询工具要求 Token。老脚本没有把 Token 写进每个调用参数，这里
+    优先用 AEROWEAVER_A04_TOKEN，否则取 AEROWEAVER_A04_TOKENS 白名单的第一个；
+    显式传了 token 时以调用方为准。
+    """
+    args = dict(arguments or {})
+    if name in A04_TOOLS and "token" not in args:
+        token = default_a04_token()
+        if token:
+            args["token"] = token
     result = await asyncio.wait_for(
-        session.call_tool(name, arguments or {}), timeout=max(0.5, float(timeout)),
+        session.call_tool(name, args), timeout=max(0.5, float(timeout)),
     )
     return tool_payload(result)
 

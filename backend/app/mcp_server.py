@@ -4,6 +4,7 @@
   commander_*  大模型应用侧：看态势 + 下命令（本批 8 个）
   platform_*   AFSIM 侧：飞机状态 / 几何 / 传感器 / 裁决 —— 全部只读（后续批次）
   sim_*        仿真侧：仿真时间状态；回放为待建新能力（后续批次）
+  query_*      A04 只读查询：实体/分组状态、指令回执（内核 app/a04_query_service.py）
   ue_*         UE 侧：图像数据（包装 sensors.py 中继；条件成熟后入组）
 
 三条铁律（与设计文档第十章一致）：
@@ -23,6 +24,8 @@ import threading
 from typing import Any
 
 from mcp.server.fastmcp import FastMCP
+
+from app import a04_query_service
 
 mcp = FastMCP(
     "aeroweaver",
@@ -163,42 +166,56 @@ def commander_recall_robot(robot_id: str) -> dict:
             "note": "返航航路已下发，态势页任务卡同步显示返航状态。"}
 
 
+# ══ A04 query_*：只读查询（内核在 app/a04_query_service.py，这里只做薄封装）══
+
+
+@mcp.tool()
+def query_entity_state(
+    run_id: str,
+    entity_id: str | None = None,
+    group_id: str | None = None,
+    version: str = "latest",
+    token: str = "",
+) -> dict:
+    """查某个 run 里单实体或分组的位姿状态。entity_id / group_id 二选一；
+    version 支持 latest、v1、v2 或 t=58.8。只读，不修改任何文件。"""
+    _source_log("query_entity_state", f"run_id={run_id} version={version}")
+    return a04_query_service.query_entity_state(
+        run_id,
+        entity_id=entity_id,
+        group_id=group_id,
+        version=version,
+        token=token,
+    )
+
+
+@mcp.tool()
+def query_request_receipt(
+    run_id: str,
+    request_id: str,
+    include_heartbeat: bool = False,
+    token: str = "",
+) -> dict:
+    """查一条指令的回执终态与状态轨迹；include_heartbeat=False 时过滤 LEASE_RENEWED。只读。"""
+    _source_log("query_request_receipt", f"run_id={run_id} request_id={request_id}")
+    return a04_query_service.query_request_receipt(
+        run_id,
+        request_id,
+        include_heartbeat=include_heartbeat,
+        token=token,
+    )
+
+
 # ══ sim_*：仿真侧（第三批，先落地状态查询）══════════════════════════════════
 
 
 @mcp.tool()
-def sim_get_status() -> dict:
+def sim_get_status(run_id: str | None = None, token: str = "") -> dict:
     """仿真时钟与任务状态：sim_time_s / sim_rate / ended / alive / mission_id /
-    mission_phase / mission_active。只读；批处理与指标采集靠它判断"仿真结束/任务在跑"。"""
-    _source_log("sim_get_status")
-    from app.state import state
-    snapshot = state.get_world_snapshot() or {}
-    sim = snapshot.get("sim") or {}
-    adapter = None
-    try:
-        from adapters.adapter_manager import get_primary_adapter
-        adapter = get_primary_adapter()
-    except Exception:
-        adapter = None
-    alive = False
-    if adapter is not None:
-        try:
-            alive = bool(adapter.sim_alive())
-        except Exception:
-            alive = False
-    mission = getattr(adapter, "mission", None) if adapter is not None else None
-    phase = str(getattr(mission, "phase", "") or "")
-    mission_id = str(getattr(mission, "mission_id", "") or "")
-    return {
-        "ok": True,
-        "sim_time_s": sim.get("sim_time_s"),
-        "sim_rate": sim.get("sim_rate"),
-        "ended": bool(sim.get("ended")),
-        "alive": alive,
-        "mission_id": mission_id,
-        "mission_phase": phase,
-        "mission_active": bool(mission_id) and phase not in ("", "idle", "complete", "timeout", "cancelled"),
-    }
+    mission_phase / mission_active。run_id 为空或等于当前录制 run 时读当前在线仿真；
+    其它 run_id 读离线 fixture/raw。只读；批处理与指标采集靠它判断"仿真结束/任务在跑"。"""
+    _source_log("sim_get_status", f"run_id={run_id or ''}")
+    return a04_query_service.sim_get_status(run_id=run_id, token=token)
 
 
 # ══ 后续批次占位（骨架，不注册工具）═════════════════════════════════════════
