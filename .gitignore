@@ -8,6 +8,7 @@ build/
 venv/
 .venv/
 .env
+.env.local.ps1
 
 # Keep the reviewed, self-contained AFSIM integration data, not AFSIM itself.
 !afsim/
