@@ -2,8 +2,7 @@
 
 [← Project overview](../README.md) · [中文指南](USAGE_CN.md)
 
-Setup, configuration, and examples for the AeroWeaver runtime. For task definitions,
-reward functions, and evaluation details, see the [paper appendix](PAPER_APPENDIX.md).
+Setup, configuration, and examples for the AeroWeaver runtime.
 Run commands from the repository root unless a step changes directories.
 
 - [Mock setup, including Windows](#quick-start-with-mock-vehicles)

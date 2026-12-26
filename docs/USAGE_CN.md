@@ -2,8 +2,7 @@
 
 [← 项目概览](README_CN.md) · [English guide](USAGE.md)
 
-本文保留运行模式、仿真器与模型配置、技能参数示例及开发说明。
-任务定义、奖励函数和实验细节见[论文附录](PAPER_APPENDIX.md)。除步骤中明确切换目录外，命令均在仓库根目录执行。
+本文保留运行模式、仿真器与模型配置、技能参数示例及开发说明。除步骤中明确切换目录外，命令均在仓库根目录执行。
 
 - [Mock 快速启动](#mock-快速启动)
 - [两种运行模式](#两种运行模式)
@@ -163,8 +162,7 @@ OLLAMA_MODEL=qwen2.5:7b
 相同任务和角色的已观测奖励用于调整技能选择，无需更新模型权重。网页 Memory 工作区可查看轨迹记录。
 默认数据库为 `backend/data/swarm_experience/trajectories.sqlite3`，可通过 `AEROWEAVER_EXPERIENCE_PATH` 修改路径。
 
-可选 MPE2 适配器的安装命令、场景列表和 API 见[英文指南](USAGE.md#role-centric-experience-and-mpe2-scenarios)；
-论文所用任务与奖励定义见[论文附录](PAPER_APPENDIX.md#task-specifications)。
+可选 MPE2 适配器的安装命令、场景列表和 API 见[英文指南](USAGE.md#role-centric-experience-and-mpe2-scenarios)。
 
 ## PX4/Gazebo 与 Docker
 
