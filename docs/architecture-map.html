@@ -255,13 +255,13 @@
     <button class="f-btn active" data-filter="all">全部模块</button>
     <button class="f-btn" data-filter="base"><span class="dot" style="background:#22c55e;"></span>基线稳态</button>
     <button class="f-btn" data-filter="clean"><span class="dot" style="background:#f59e0b;"></span>基线瘦身 (3793ffb)</button>
-    <button class="f-btn" data-filter="pr2"><span class="dot" style="background:#a78bfa;"></span>PR #2 已合入 (187ccb4)</button>
-    <button class="f-btn" data-filter="plan"><span class="dot" style="background:#38bdf8;"></span>后续规划 (A09/A03/A04)</button>
+    <button class="f-btn" data-filter="pr2"><span class="dot" style="background:#a78bfa;"></span>PR #2 / #3 已合入</button>
+    <button class="f-btn" data-filter="plan"><span class="dot" style="background:#38bdf8;"></span>后续规划 (A09/A04)</button>
   </div>
 
   <div class="meta-right">
-    <span class="pill">pytest 433/433 全绿</span>
-    <span>563 files · afsim_aei</span>
+    <span class="pill">pytest 461 全绿</span>
+    <span>afsim_aei · 2026-12-26</span>
   </div>
 </header>
 
@@ -279,7 +279,7 @@
 
 <footer>
   <span>💡 后续每次 PR 合并后，只需更新本文件顶部的 <code>ARCH_DATA</code> JSON 中对应节点的 <code>status</code> 与 <code>changelog</code>，即可在 GitHub PR Diff 和本图上同步高亮最新演进！</span>
-  <span>更新日期：2026-12-22 · 基线：origin/afsim_aei (d2f8aa2)</span>
+  <span>更新日期：2026-12-26 · 基线：origin/afsim_aei (dfa2e03)</span>
 </footer>
 
 <script>
@@ -290,19 +290,19 @@
 const ARCH_DATA = {
   id: "root",
   title: "AeroWeaver · afsim_aei",
-  sub: "563 文件 · 方案 C 多轮稳定 + 日志分级基线",
+  sub: "A03 显控升级 + PR #3 I09/R04 评测 + 一键贯通脚本基线",
   status: "pr2",
-  badge: "d2f8aa2",
+  badge: "dfa2e03",
   paths: [".", "origin/afsim_aei"],
-  summary: "新质无人装备数字孪生 DEAD 多机协同主干分支。已完成方案 B 瘦身（3793ffb）、PR #2 合入（187ccb4）、方案 C 多轮重启根治（ac0d599）与显控日志告警/错误分级规范落地（d2f8aa2），全量 pytest 433/433 全绿。",
+  summary: "新质无人装备数字孪生 DEAD 多机协同主干分支。已完成方案 B 瘦身（3793ffb）、PR #2 自动化采集（187ccb4）、方案 C 多轮稳定与日志分级（ac0d599 / d2f8aa2）、A03/A04 显控升级（3df8671）、PR #3 I09/R04 离线评测与批次汇总（c0dd8de）以及一键采集评测流水线（dfa2e03）。",
   changelog: [
+    "2026-12-26 (dfa2e03)：新增 scripts/experiments/run_batch_and_eval.ps1 一键贯通「上游跑批采集 → 下游离线评测汇总」，支持 .env.local.ps1（已入 .gitignore）零硬编码运行。",
+    "2026-12-25 (c0dd8de / PR #3)：Squash 合入周昊博 PR #3（I09 模型能力清单与正反溯源样例、R04 离线评测 task_evaluator.py 单轮 + --batch 批次汇总 JSON/CSV、4 组瘦身夹具 < 1 MB 与 26 项 pytest）。",
+    "2026-12-24 (3df8671 / db857da)：完成 A03/A04 显控升级（接入页签实时 10Hz/历史回放时间轴、全中文服务清单与回执对账台、指挥通信真实战况清场审批、同伴链路实时断链、日志常规航路折叠）并更新 README 与截图。",
     "2026-12-22 (d2f8aa2)：显控日志分级修正（战术未命中/单机看门狗降级改为 warning，停链期 bridge client not started 静默）。",
-    "2026-12-22 (ac0d599)：方案 C 根治多轮重启竞态（stop-old + adapter_restarting 防旧引用复活 + 序号继承兜底 + 修正 sim_ctl 启停顺序，2/2 轮实测 0 duplicate / 0 WinError 10048 / 0 timeout）。",
+    "2026-12-22 (ac0d599)：方案 C 根治多轮重启竞态（stop-old + adapter_restarting 防旧引用复活 + 序号继承兜底 + 修正 sim_ctl 启停顺序）。",
     "2026-12-21 (187ccb4)：Squash 合入 PR #2（自动化采样、主键去重录制、4 大类行为指标采集、/api/adapter/reconnect 多轮修复、sim_get_status）。",
-    "2026-12-18 (577e9de)：新增交互式架构思维导图 docs/architecture-map.html。",
-    "2026-12-18 (3793ffb)：移出 AeroWeaver启动命令.txt、删 frontend-v2 / backend/legacy / start-local.*，消除 3 个 .ps1 硬编码。",
-    "2026-12-17 (acf2b93 / 65448b2)：上线台湾离线地形底图 + 修复 CI README 契约。",
-    "2026-12-14 (9a4c4b8)：接入 Kimi (kimi-3.1p) 通道并修复温度/token 适配。"
+    "2026-12-18 (3793ffb)：移出 AeroWeaver启动命令.txt、删 frontend-v2 / backend/legacy / start-local.*，消除 3 个 .ps1 硬编码。"
   ],
   branches: [
     {
@@ -338,13 +338,21 @@ const ARCH_DATA = {
         },
         {
           id: "n-ui-hdd",
-          title: "按需 11 页 HDD 抽屉 + A03 联动",
-          sub: "原型已定稿 · 待 Step 3 回写",
-          status: "plan",
-          badge: "规划 A03",
-          paths: ["综合显控系统开发/数字孪生综合显控系统-原型-1920x1080.html"],
-          summary: "主界面保持指挥官视角，按需从右侧滑出飞行智能体 11 页 HDD 下视显示器；并接入历史回放时间轴、外部智能体回执与容器管理入口。",
-          changelog: ["2026-12-15：1920×1080 指挥官主控 + 按需 HDD 抽屉原型定稿。"]
+          title: "A03/A04 接入溯源、清场审批与回执台",
+          sub: "EntityTraceCard · AgentAccessPanel · ExternalAgentDecisionCard",
+          status: "pr2",
+          badge: "A03 已实装",
+          paths: [
+            "frontend/src/components/EntityTraceCard.jsx",
+            "frontend/src/components/AgentAccessPanel.jsx",
+            "frontend/src/components/ExternalAgentDecisionCard.jsx",
+            "backend/app/routers/a03_console.py"
+          ],
+          summary: "已完成 A03 核心前端解耦组件与薄 REST 接口：支持全 8 机 10Hz 实时运行 / 历史回放时间轴（缺帧显式告警）、全中文外部智能体服务清单、两步式查询回执对账台（防逆序串位 + 自动去重），以及真实战况双条件触发的跨页签清场审批条。",
+          changelog: [
+            "2026-12-24 (3df8671)：接入页签实装全 8 机 10Hz 实时遥测与历史回放时间轴、全中文能力标签、真实战况请示清场、同伴链路实时断链与日志正常航路折叠。",
+            "2026-12-15：1920×1080 指挥官主控 + 按需 HDD 抽屉原型定稿（待上级拍板皮肤风格）。"
+          ]
         }
       ]
     },
@@ -510,28 +518,52 @@ const ARCH_DATA = {
         {
           id: "n-ops-ci",
           title: "单元测试与 GitHub CI",
-          sub: "tests/ (433 passed) · ci.yml",
+          sub: "tests/ (461 passed) · ci.yml",
           status: "pr2",
-          badge: "433 全绿",
+          badge: "461 全绿",
           paths: ["tests/", ".github/workflows/ci.yml"],
-          summary: "每次 push 和 PR 自动运行全量 pytest（含多轮重启与日志分级专项 6 例、MCP 契约、AfsimRecorder 去重、行为树、Doctrine、API 路由测试）；d2f8aa2 基线实测 433 passed, 0 failed。",
+          summary: "每次 push 和 PR 自动运行全量 pytest（含 A03 薄接口 3 例、R04 离线评测与批次汇总 25/26 例、多轮重启与日志分级 6 例、MCP 契约、AfsimRecorder 去重、行为树、Doctrine、API 路由测试）。",
           changelog: [
-            "2026-12-22 (ac0d599 / d2f8aa2)：新增 tests/test_multi_round_restart.py（6 用例），全量 pytest 433 passed，0 failed。",
-            "2026-12-21 (187ccb4 / PR #2)：合入后全量 pytest 427 passed，0 failed。",
-            "3793ffb 验收：381 passed，0 failed。"
+            "2026-12-25 (c0dd8de / PR #3)：新增 tests/test_task_evaluator.py（25 离线 + 1 十轮批次回归）与瘦身 r04_cases 夹具（< 1 MB）。",
+            "2026-12-24 (3df8671)：新增 tests/test_a03_console_api.py（3 用例），全量 436 passed。",
+            "2026-12-22 (ac0d599 / d2f8aa2)：新增 tests/test_multi_round_restart.py（6 用例），全量 433 passed。",
+            "2026-12-21 (187ccb4 / PR #2)：合入后全量 427 passed。"
           ]
         },
         {
           id: "n-ops-batch",
-          title: "自动化跑批与指标采集流水线",
-          sub: "scripts/experiments/ (PR #2 归位)",
+          title: "自动化跑批与一键采集评测流水线",
+          sub: "scripts/experiments/ (PR #2 + 一键脚本)",
           status: "pr2",
-          badge: "PR #2 整理",
-          paths: ["scripts/experiments/batch_runner.py", "scripts/experiments/metrics_extractor.py", "scripts/experiments/sim_ctl.ps1"],
-          summary: "桑晨晰开发的无人干预跑批 + 4 大类行为指标提取脚本；已归位 scripts/experiments/，sim_ctl.ps1 移入该目录并改用 AFSIM_BIN / AEROWEAVER_PYTHON / AEROWEAVER_RUNTIME_DIR 等环境变量；每轮 restart-sim 后重建 AFSIM 适配器，后端进程保持运行。",
+          badge: "已贯通",
+          paths: [
+            "scripts/experiments/run_batch_and_eval.ps1",
+            "scripts/experiments/batch_runner.py",
+            "scripts/experiments/metrics_extractor.py",
+            "scripts/experiments/sim_ctl.ps1"
+          ],
+          summary: "桑晨晰开发的无人干预跑批 + 4 大类行为指标提取脚本，已通过 run_batch_and_eval.ps1 与周昊博 R04 离线评测一键贯通；支持 .env.local.ps1（gitignored）免手敲环境变量，结果按批次隔离落盘至 batch_*/eval/。",
           changelog: [
-            "PR #2（2026-12-18）：Review 更新：6 个跑批/指标脚本与 sim_ctl.ps1 统一归位 scripts/experiments/，去掉本机硬编码；uav_1~8 路由拆分到单独 PR。",
-            "PR #2（2026-12-21）：第二轮 P6DOF 崩溃修复：sim_ctl restart-sim 重启 AFSIM/桥后调用 POST /api/adapter/reconnect，重建 AFSIM 适配器与录制器，避免上一轮租约/桥状态残留；不重启 AeroWeaver 后端。"
+            "2026-12-26 (dfa2e03)：新增 run_batch_and_eval.ps1 一键贯通上游采集与下游批次评测汇总（支持 -Rounds / -BatchDir / -OpenCsv）。",
+            "PR #2（2026-12-21）：sim_ctl restart-sim 重启 AFSIM/桥后调用 POST /api/adapter/reconnect，重建 AFSIM 适配器与录制器，不重启后端。",
+            "PR #2（2026-12-18）：跑批/指标脚本与 sim_ctl.ps1 统一归位 scripts/experiments/，去掉本机硬编码。"
+          ]
+        },
+        {
+          id: "n-ops-eval",
+          title: "I09 裁决溯源与 R04 离线任务评测",
+          sub: "scripts/eval/ · docs/i09/ (PR #3 合入)",
+          status: "pr2",
+          badge: "PR #3 已合入",
+          paths: [
+            "scripts/eval/task_evaluator.py",
+            "scripts/eval/verify_engagement_samples.py",
+            "docs/i09/model_capability_registry.json",
+            "docs/r04-dead-eval-metrics.md"
+          ],
+          summary: "周昊博开发的 I09 模型能力版本清单（SHA-256 锁定）+ 正反交战溯源核对，以及纯标准库 R04 离线任务评测器（拆分 process_finished 与 mission_achieved 四态判定、6 项作战指标、全套 evidence_refs 证据链，支持单轮与 --batch 批次 JSON/CSV 汇总且逐字节可复算）。",
+          changelog: [
+            "PR #3（2026-12-25 / c0dd8de）：合入 I09 清单与样例、R04 评测脚本（含 --batch 批次汇总 JSON/CSV）、瘦身测试夹具（52 MB → 895 KB）及 26 项 pytest 回归全绿。"
           ]
         }
       ]
@@ -542,7 +574,7 @@ const ARCH_DATA = {
 const STATUS_META = {
   base:  { label: "基线稳态", cls: "st-base", color: "#22c55e" },
   clean: { label: "基线瘦身 (3793ffb)", cls: "st-clean", color: "#f59e0b" },
-  pr2:   { label: "PR #2 已合入 (187ccb4)", cls: "st-pr2", color: "#a78bfa" },
+  pr2:   { label: "PR #2 / #3 已合入", cls: "st-pr2", color: "#a78bfa" },
   plan:  { label: "后续规划", cls: "st-plan", color: "#38bdf8" }
 };
 
