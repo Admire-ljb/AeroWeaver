@@ -9,7 +9,7 @@
 - **仿真层**：AeroWeaver → UDP/JSON 集成桥（XIO）→ AFSIM/Warlock（P6DOF），状态流 10Hz 回传。
 - **可信态势**：ISR 标记仅来自真实 `B_ISR1/geo` 几何航迹（高度 ≤3500 m、距冻结几何 ≤15 km、新鲜度 ≤8 s 三道门）；战果、战损、拒收与清场反馈均以仿真与桥端事实为准。
 - **任务区域底图（新增）**：战术图内置任务所在地区的离线暗色地形底图（山地晕渲 + 海岸线 + 城市标注），与 AFSIM 场景原点（WGS84 经纬度）配准，平台位置与真实地理自动对齐，可在"图层"弹窗开关；比例尺/测距按场景单位（km）真实读数。
-- **综合显控 A03/A04 升级（2026-12-24 新增）**：面向全中文显控体验重构「接入 / 指挥通信 / 态势 / 日志」四大核心视图，新增 `● 实时运行 / ⏪ 历史回放` 仿真时间轴与缺帧显式告警、外部 MCP 智能体中文能力清单与两步式查询回执对账台（防逆序串位 + 自动去重）、基于真实战况双条件触发的跨页签清场审批条、同伴链路随战损实时断链及常规航路日志默认折叠。
+- **综合显控 A03/A04 与外部 MCP 智能体闭环（2026-12-28 更新）**：全中文重构「接入 / 指挥通信 / 态势 / 日志」四大核心视图，对接 A04 只读查询内核（`a04_query_service.py`）与 11 个 MCP 工具（`8 commander_* + 3 A04/sim_*`），支持独立外部重型机智能体脚本（`scripts/demos/external_strike_agent.py`）通过 `/mcp` 实时查态势、自主下发清场并自动同步 `:5002` 审批状态。完整版本迭代与 PR 记录见 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 运行界面
 
@@ -69,7 +69,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "start-ui-v2.ps1" -FastDebug
 powershell -NoProfile -ExecutionPolicy Bypass -File "stop-ui-v2.ps1"
 ```
 
-可选参数：`-Record` 记录任务数据到 `results\afsim_runs`；`-SimMinutes N` 调整仿真上限（默认 45，钳 5~240）。
+可选参数：`-Record` 记录任务数据到 `results\afsim_runs`；`-SimMinutes N` 调整仿真上限（默认 45，钳 5~240）。若需演示「外部重型机 MCP 智能体自主清场」，可在另一终端加载 A04 Token 后运行 `python scripts/demos/external_strike_agent.py`（详见 [CHANGELOG.md](CHANGELOG.md) 与 [docs/a04-mcp-query-api.md](docs/a04-mcp-query-api.md)）。
 
 交互流程：在页面底部输入框（选中 **AI智能参谋**）下发全局任务 → 在指挥通信页审阅参谋方案并〔确认执行〕→ 观察集群东进编队与 ISR 标记 → 下发"清场"释放重型战斗机 → 需要回收时下发"返航"（全体）或逐机选中（UAV-x）下发"返航"。任务进行中的"暂停 / 汇报战况"等命令同样是即时生效的确定性规则。
 

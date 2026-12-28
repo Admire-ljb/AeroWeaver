@@ -292,10 +292,11 @@ const ARCH_DATA = {
   title: "AeroWeaver · afsim_aei",
   sub: "A03 显控 + PR #3 评测 + PR #4 A04 MCP 只读查询内核基线",
   status: "pr2",
-  badge: "e88a321",
+  badge: "afsim_aei 最新",
   paths: [".", "origin/afsim_aei"],
-  summary: "新质无人装备数字孪生 DEAD 多机协同主干分支。已完成方案 B 瘦身（3793ffb）、PR #2 自动化采集（187ccb4）、方案 C 多轮稳定与日志分级（ac0d599 / d2f8aa2）、A03 显控升级（3df8671）、PR #3 I09/R04 离线评测与批次汇总（c0dd8de）、一键采集评测流水线（dfa2e03）以及 PR #4 A04 只读查询内核与 MCP 工具（e88a321）。",
+  summary: "新质无人装备数字孪生 DEAD 多机协同主干分支。已完成方案 B 瘦身（3793ffb）、PR #2 自动化采集（187ccb4）、方案 C 多轮稳定与日志分级（ac0d599 / d2f8aa2）、A03 显控升级（3df8671）、PR #3 I09/R04 离线评测与批次汇总（c0dd8de）、一键采集评测流水线（dfa2e03）、PR #4 A04 只读查询内核与 11 个 MCP 工具（e88a321）以及外部重型机 MCP 自主清场闭环（external_strike_agent.py + A03 自动同步）。",
   changelog: [
+    "2026-12-28 (a99c887 / e60dece)：新增外部重型机 MCP 消费脚本 scripts/demos/external_strike_agent.py 跑通 5 阶段闭环；:5002 清场卡片支持外部 MCP 自主清场自动同步与悬浮溯源气泡；收紧反辐射撞击触发距离 ARM_IMPACT_RANGE_KM=1.0 km；建立 CHANGELOG.md 敏捷迭代存档。",
     "2026-12-28 (e88a321 / PR #4)：Squash 合入桑晨晰 PR #4（A04 只读查询内核 a04_query_service.py、3 个 MCP 只读工具、Token 鉴权与四态码、离线夹具与真实 raw 双模式），并打通 a03_console.py 直连 A04 内核。",
     "2026-12-26 (d901e97)：docs/ 瘦身清理 12 个冗余/原论文附录文件（-3.3 MB）。",
     "2026-12-26 (dfa2e03)：新增 scripts/experiments/run_batch_and_eval.ps1 一键贯通「上游跑批采集 → 下游离线评测汇总」，支持 .env.local.ps1（已入 .gitignore）零硬编码运行。",
@@ -384,13 +385,17 @@ const ARCH_DATA = {
         },
         {
           id: "n-app-mcp",
-          title: "MCP Server 对外门面 (/mcp)",
-          sub: "8 commander_* + sim_get_status (已合入)",
+          title: "MCP Server 对外门面 (/mcp) + A04 查询内核",
+          sub: "11 工具（8 commander_* + 3 A04/sim_*）· PR #4 已合入",
           status: "pr2",
-          badge: "PR #2 已合入",
-          paths: ["backend/app/mcp_server.py", "tests/test_mcp_server.py"],
-          summary: "FastMCP streamable-HTTP 单端点。已有 8 个 commander_* 工具，PR #2 (187ccb4) 已合入只读工具 sim_get_status()；下一阶段 Stage 1 (A04) 将构建 a04_query_service.py 只读查询内核，补齐实体版本查询、请求回执查询与 Token 鉴权。",
-          changelog: ["2026-12-21 (187ccb4 / PR #2)：正式合入只读工具 sim_get_status()。"]
+          badge: "PR #4 已合入",
+          paths: ["backend/app/mcp_server.py", "backend/app/a04_query_service.py", "scripts/demos/external_strike_agent.py", "tests/test_a04_mcp_query.py"],
+          summary: "FastMCP streamable-HTTP 单端点，现已提供 11 个工具（8 commander_* + query_entity_state / query_request_receipt / sim_get_status），A04/sim 工具强制 Token 白名单鉴权并显式返回四态码；已通过独立外部重型机脚本 external_strike_agent.py 跑通在线消费闭环。",
+          changelog: [
+            "2026-12-28 (9c88455)：新增独立外部重型机 MCP 客户端 scripts/demos/external_strike_agent.py，完成门禁拦截 → 2s 轮询态势 → 自主清场 → A04 溯源复盘全链路实测。",
+            "2026-12-28 (e88a321 / PR #4)：合入 a04_query_service.py 只读查询内核、3 个 A04/sim MCP 工具、Token 鉴权与 69 项回归测试。",
+            "2026-12-21 (187ccb4 / PR #2)：合入首版只读工具 sim_get_status()。"
+          ]
         },
         {
           id: "n-app-a09",
