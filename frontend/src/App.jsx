@@ -3447,6 +3447,50 @@ ${areaContext}` : text
     }
   }, [taskActive, worldState, uavs, buildExternalClearanceRequest])
 
+  // 自动同步：当外部 MCP 智能体自主下发清场（UAV-7/UAV-8 已开始受领打击或交战），
+  // 或指挥官通过输入框/快捷按钮已批准清场时，卡片与顶部提醒条自动切换为绿色已生效态。
+  useEffect(() => {
+    if (!externalClearance || externalClearance.isDemo || externalClearance.status !== 'pending') return
+
+    const engagements = Array.isArray(worldState?.engagements) ? worldState.engagements : []
+    const strikerEngaging = engagements.some((item) => {
+      const robot = String(item?.robot || '')
+      return robot === 'UAV_7' || robot === 'UAV_8'
+    })
+
+    let since = 0
+    for (const row of (chatHistory || [])) {
+      if (row.role === 'assistant' && row.intent === 'COMMAND') since = Math.max(since, row.ts || 0)
+      if (row.role === 'user' && !SEAD_QUICK_ORDERS.includes(String(row.content || '').trim())) {
+        since = Math.max(since, row.ts || 0)
+      }
+    }
+    const strikerStartedByMsg = (agentMessages || []).some((row) => {
+      if ((row.ts || 0) < since) return false
+      const content = String(row.content || '')
+      const agent = String(row.agent || row.sender || '')
+      const isStriker = agent === 'UAV_7' || agent === 'UAV_8' || content.startsWith('UAV_7') || content.startsWith('UAV_8')
+      return isStriker && (
+        content.includes('受领打击任务')
+        || content.includes('继续打击残余红方目标')
+        || content.includes('发射滑翔弹')
+      )
+    })
+
+    if (!seadClearance.granted && !strikerEngaging && !strikerStartedByMsg) return
+
+    const timeText = new Date().toLocaleTimeString('zh-CN', { hour12: false })
+    const isAutoMcp = !seadClearance.granted
+    setExternalClearance((prev) => (prev && prev.status === 'pending' ? {
+      ...prev,
+      status: isAutoMcp ? 'auto_approved' : 'approved',
+      decidedAt: timeText,
+      receiptText: isAutoMcp
+        ? '外部重型机智能体已通过 MCP 自主下发「清场」指令并生效，UAV-7 / UAV-8 已转入残余目标打击。'
+        : '指挥官已通过指令通道下发「清场」并生效，重型战斗机已转入残余目标打击。',
+    } : prev))
+  }, [externalClearance, seadClearance.granted, worldState, chatHistory, agentMessages])
+
   const openSensorMenu = (uav) => {
     activateUav(uav || selectedUav || uavs[0], true)
   }

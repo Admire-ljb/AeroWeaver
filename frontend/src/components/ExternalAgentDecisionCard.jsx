@@ -48,8 +48,10 @@ export default function ExternalAgentDecisionCard({
   const statusMeta = {
     pending: { label: '待指挥官审批', tone: 'warn' },
     approved: { label: '已批准 · 已生效', tone: 'ok' },
+    auto_approved: { label: '已由外部智能体（MCP）自主清场 · 已生效', tone: 'ok' },
     deferred: { label: '已暂缓 · 继续待机', tone: 'info' },
   }[request.status] || { label: '待审批', tone: 'warn' }
+  const isEffective = request.status === 'approved' || request.status === 'auto_approved'
 
   return (
     <div className="a03-mcp-card">
@@ -78,7 +80,7 @@ export default function ExternalAgentDecisionCard({
           <span className="a03-mcp-tag">请示决策</span>
           <span>{request.proposalText}</span>
         </div>
-        {request.status === 'approved' && (
+        {isEffective && (
           <div className="a03-mcp-step ack">
             <span className="a03-mcp-tag">核验回执</span>
             <span>
@@ -104,9 +106,11 @@ export default function ExternalAgentDecisionCard({
         ) : (
           <>
             <span className="a03-sub">
-              {request.status === 'approved'
-                ? `已于 ${request.decidedAt || '刚刚'} 批准执行 · run_id: ${request.runId}`
-                : `已于 ${request.decidedAt || '刚刚'} 暂缓，保持防区外待机`}
+              {request.status === 'auto_approved'
+                ? `已于 ${request.decidedAt || '刚刚'} 由外部智能体（MCP）自主生效`
+                : request.status === 'approved'
+                  ? `已于 ${request.decidedAt || '刚刚'} 批准执行 · run_id: ${request.runId}`
+                  : `已于 ${request.decidedAt || '刚刚'} 暂缓，保持防区外待机`}
             </span>
             {onResetDemo && (
               <button type="button" className="a03-btn" onClick={onResetDemo}>
