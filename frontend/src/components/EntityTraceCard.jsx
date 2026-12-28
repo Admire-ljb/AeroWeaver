@@ -194,11 +194,11 @@ export default function EntityTraceCard({
       <div className="a03-hdr">
         <div>
           <strong>实体状态溯源与图像查验（A03 / A04）</strong>
-          <div className="a03-sub">
-            {useLiveTelemetry
-              ? '当前实时仿真（WebSocket 10Hz · 切至「历史回放」查归档包）'
-              : `${manifest?.source_mode === 'a04_raw_root' ? '归档运行包（模式 ②）· ' : ''}run_id: ${runId || '--'}`}
-          </div>
+          {!useLiveTelemetry && (
+            <div className="a03-sub">
+              {`${manifest?.source_mode === 'a04_raw_root' ? '归档运行包（模式 ②）· ' : ''}run_id: ${runId || '--'}`}
+            </div>
+          )}
         </div>
         <div className="a03-row">
           <button

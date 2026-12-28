@@ -419,9 +419,6 @@ export default function AgentAccessPanel({ apiBase = '', worldState = null, uavs
               </div>
             )
           })}
-          {!rows.length && (
-            <div className="a03-sub">暂无查询记录，请在上方选择智能体与查询事项后点击「提交查询」。</div>
-          )}
         </div>
       </div>
     </div>
