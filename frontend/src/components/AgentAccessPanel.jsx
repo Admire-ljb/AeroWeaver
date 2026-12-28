@@ -391,14 +391,15 @@ export default function AgentAccessPanel({ apiBase = '', worldState = null, uavs
               ? row.history.map((h) => `${STATUS_LABELS[h.status] || h.status} (${h.sim_time_s}s)`).join(' → ')
               : ''
             return (
-              <div key={row.clientQueryId} className="a03-receipt-item">
+              <div key={row.clientQueryId} className="a03-receipt-item a03-receipt-hoverable">
                 <div className="a03-hdr">
-                  <span title={row.request_id ? `请求号：${row.request_id}` : ''}>
-                    <b>{row.label}</b>
-                  </span>
-                  <span className={`a03-badge ${badgeTone(row.code, row.status)}`}>
-                    {stText}
-                  </span>
+                  <span><b>{row.label}</b></span>
+                  <div className="a03-row" style={{ gap: 6 }}>
+                    <span className="a03-trace-hint">溯源 ⓘ</span>
+                    <span className={`a03-badge ${badgeTone(row.code, row.status)}`}>
+                      {stText}
+                    </span>
+                  </div>
                 </div>
                 {(answerText || progressText) && (
                   <div className="a03-sub" style={{ color: '#e2e8f0' }}>
@@ -407,11 +408,13 @@ export default function AgentAccessPanel({ apiBase = '', worldState = null, uavs
                     {progressText ? `进度：${progressText}` : ''}
                   </div>
                 )}
-                <div className="a03-sub">
-                  run_id: {row.run_id || '--'}
-                  {row.source_ref?.file ? ` ｜ 来源：${row.source_ref.file} · 第 ${row.source_ref.record_seq} 条` : ''}
-                  {row.request_id ? ` ｜ 请求号：${shortRequestId(row.request_id)}` : ''}
-                  {row.duplicateSuppressed ? ` ｜ 已自动去重 ${row.duplicateSuppressed} 次` : ''}
+                <div className="a03-trace-popover" role="tooltip">
+                  <div><span>run_id</span><code>{row.run_id || '--'}</code></div>
+                  <div><span>数据来源</span><code>{row.source_ref?.file ? `${row.source_ref.file} · 第 ${row.source_ref.record_seq} 条` : '--'}</code></div>
+                  <div><span>请求号</span><code>{row.request_id || '--'}</code></div>
+                  {row.duplicateSuppressed ? (
+                    <div><span>去重统计</span><code>已自动去重 {row.duplicateSuppressed} 次</code></div>
+                  ) : null}
                 </div>
               </div>
             )

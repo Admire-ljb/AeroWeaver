@@ -361,3 +361,52 @@
   flex-direction: column;
   gap: 5px;
 }
+
+.a03-receipt-hoverable {
+  position: relative;
+}
+
+.a03-trace-hint {
+  font-size: 11.5px;
+  color: #7dd3fc;
+  opacity: 0.78;
+  cursor: help;
+}
+
+.a03-trace-popover {
+  display: none;
+  margin-top: 4px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: rgba(7, 18, 32, 0.96);
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45);
+  font-size: 12px;
+  line-height: 1.6;
+  color: #cbd5e1;
+}
+
+.a03-receipt-hoverable:hover .a03-trace-popover,
+.a03-receipt-hoverable:focus-within .a03-trace-popover {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.a03-trace-popover > div {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.a03-trace-popover span {
+  flex-shrink: 0;
+  width: 58px;
+  color: #94a3b8;
+}
+
+.a03-trace-popover code {
+  color: #e0f2fe;
+  font-family: Consolas, monospace;
+  word-break: break-all;
+}
