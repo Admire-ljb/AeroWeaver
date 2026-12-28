@@ -1,0 +1,388 @@
+{
+  "schema": "aeroweaver.a04.fixture.v1",
+  "description": "A04 离线验收夹具（v1-v2，13 节点）；数值参考真实 run，但仅用于测试。",
+  "tokens": {
+    "valid": [
+      "tok_ext_agent"
+    ],
+    "invalid": [
+      "tok_denied"
+    ]
+  },
+  "runs": {
+    "20261217T062035.317336Z_eec0cea5": {
+      "mission_id": "fixture-mission-a04",
+      "versions": {
+        "v1": {
+          "sim_time_s": 58.8,
+          "committed": true,
+          "source_ref": {
+            "file": "raw/telemetry.csv",
+            "record_seq": 133
+          }
+        },
+        "v2": {
+          "sim_time_s": 450.0,
+          "committed": true,
+          "source_ref": {
+            "file": "raw/telemetry.csv",
+            "record_seq": 4945
+          }
+        }
+      },
+      "entities": {
+        "UAV_1": {
+          "platform": "B_ISR1",
+          "group_id": "ISR_GROUP"
+        },
+        "UAV_2": {
+          "platform": "B_AR-UAV1",
+          "group_id": "AR_GROUP"
+        },
+        "UAV_3": {
+          "platform": "B_AR-UAV2",
+          "group_id": "AR_GROUP"
+        },
+        "UAV_4": {
+          "platform": "B_AR-UAV3",
+          "group_id": "AR_GROUP"
+        },
+        "UAV_5": {
+          "platform": "B_AR-UAV4",
+          "group_id": "AR_GROUP"
+        },
+        "UAV_6": {
+          "platform": "B_AR-UAV5",
+          "group_id": "AR_GROUP"
+        },
+        "UAV_7": {
+          "platform": "B_TRK1",
+          "group_id": "STRIKER"
+        },
+        "UAV_8": {
+          "platform": "B_TRK2",
+          "group_id": "STRIKER"
+        },
+        "R_G01": {
+          "platform": "R_G01",
+          "group_id": "RED_IADS"
+        },
+        "R_F01": {
+          "platform": "R_F01",
+          "group_id": "RED_IADS"
+        },
+        "R_C01": {
+          "platform": "R_C01",
+          "group_id": "RED_IADS"
+        },
+        "R_S01": {
+          "platform": "R_S01",
+          "group_id": "RED_IADS"
+        },
+        "R_S02": {
+          "platform": "R_S02",
+          "group_id": "RED_IADS"
+        }
+      },
+      "groups": {
+        "AR_GROUP": [
+          "UAV_3",
+          "UAV_4",
+          "UAV_6"
+        ],
+        "ISR_GROUP": [
+          "UAV_1"
+        ],
+        "STRIKER": [
+          "UAV_7",
+          "UAV_8"
+        ],
+        "RED_IADS": [
+          "R_G01",
+          "R_F01",
+          "R_C01",
+          "R_S01",
+          "R_S02"
+        ],
+        "DESTROYED_RED": [],
+        "DESTROYED_BLUE": [
+          "UAV_2",
+          "UAV_5"
+        ]
+      },
+      "destroyed": {
+        "DESTROYED_BLUE": {
+          "UAV_2": {
+            "sim_time_s": 40.0,
+            "source_ref": {
+              "file": "raw/events.jsonl",
+              "record_seq": 900
+            }
+          },
+          "UAV_5": {
+            "sim_time_s": 42.0,
+            "source_ref": {
+              "file": "raw/events.jsonl",
+              "record_seq": 901
+            }
+          }
+        }
+      },
+      "states": {
+        "v1": {
+          "UAV_1": {
+            "group_id": "ISR_GROUP",
+            "lat_deg": 24.44137073226576,
+            "lon_deg": 120.91668221430386,
+            "alt_m": 9994.14070179779,
+            "speed_mps": 205.73162813469196
+          },
+          "UAV_2": {
+            "group_id": "AR_GROUP",
+            "lat_deg": 24.45776191223367,
+            "lon_deg": 120.93332729518403,
+            "alt_m": 5000.53664293699,
+            "speed_mps": 205.84064897102047
+          },
+          "UAV_3": {
+            "group_id": "AR_GROUP",
+            "lat_deg": 24.446837622843628,
+            "lon_deg": 120.93334147071337,
+            "alt_m": 5000.52518131956,
+            "speed_mps": 205.79503078945683
+          },
+          "UAV_4": {
+            "group_id": "AR_GROUP",
+            "lat_deg": 24.43600410247617,
+            "lon_deg": 120.93333049675704,
+            "alt_m": 5000.52196643688,
+            "speed_mps": 205.80265385469008
+          },
+          "UAV_5": {
+            "group_id": "AR_GROUP",
+            "lat_deg": 24.4423020080029,
+            "lon_deg": 120.99999169133226,
+            "alt_m": 5000.54444168508,
+            "speed_mps": 205.83437364001247
+          },
+          "UAV_6": {
+            "group_id": "AR_GROUP",
+            "lat_deg": 24.467302412821898,
+            "lon_deg": 120.99999521800378,
+            "alt_m": 5000.52265396435,
+            "speed_mps": 205.82736070096502
+          },
+          "UAV_7": {
+            "group_id": "STRIKER",
+            "lat_deg": 24.469966318763937,
+            "lon_deg": 120.70000895167283,
+            "alt_m": 5000.52338063251,
+            "speed_mps": 205.78590289819425
+          },
+          "UAV_8": {
+            "group_id": "STRIKER",
+            "lat_deg": 24.42256490665097,
+            "lon_deg": 120.69999765274054,
+            "alt_m": 5000.53885351308,
+            "speed_mps": 205.78899417487114
+          },
+          "R_G01": {
+            "group_id": "RED_IADS",
+            "lat_deg": 24.33333333333319,
+            "lon_deg": 121.66666666666681,
+            "alt_m": 799.999999992549,
+            "speed_mps": 0.0
+          },
+          "R_F01": {
+            "group_id": "RED_IADS",
+            "lat_deg": 24.349999999999874,
+            "lon_deg": 121.68333333333314,
+            "alt_m": 899.999999993481,
+            "speed_mps": 0.0
+          },
+          "R_C01": {
+            "group_id": "RED_IADS",
+            "lat_deg": 24.324999999999847,
+            "lon_deg": 121.67499999999997,
+            "alt_m": 699.999999992549,
+            "speed_mps": 0.0
+          },
+          "R_S01": {
+            "group_id": "RED_IADS",
+            "lat_deg": 24.29999999999988,
+            "lon_deg": 121.63333333333354,
+            "alt_m": 599.999999993481,
+            "speed_mps": 0.0
+          },
+          "R_S02": {
+            "group_id": "RED_IADS",
+            "lat_deg": 24.3666666666665,
+            "lon_deg": 121.70000000000006,
+            "alt_m": 599.999999993481,
+            "speed_mps": 0.0
+          }
+        },
+        "v2": {
+          "UAV_1": {
+            "group_id": "ISR_GROUP",
+            "lat_deg": 24.04897126562391,
+            "lon_deg": 121.17365714085913,
+            "alt_m": 9414.11217049789,
+            "speed_mps": 200.12208363554075
+          },
+          "UAV_2": {
+            "group_id": "AR_GROUP",
+            "lat_deg": 24.33679516792394,
+            "lon_deg": 121.49408800046854,
+            "alt_m": 7000.45786314271,
+            "speed_mps": 298.8261611849947
+          },
+          "UAV_3": {
+            "group_id": "AR_GROUP",
+            "lat_deg": 24.390705007644947,
+            "lon_deg": 121.55379743268996,
+            "alt_m": 7000.41855261941,
+            "speed_mps": 298.79696318216486
+          },
+          "UAV_4": {
+            "group_id": "AR_GROUP",
+            "lat_deg": 24.380353644613955,
+            "lon_deg": 121.50351529989022,
+            "alt_m": 7000.52993404493,
+            "speed_mps": 298.610694037661
+          },
+          "UAV_5": {
+            "group_id": "AR_GROUP",
+            "lat_deg": 24.37196255436364,
+            "lon_deg": 121.48094756171935,
+            "alt_m": 7000.47443548962,
+            "speed_mps": 298.8123622012223
+          },
+          "UAV_6": {
+            "group_id": "AR_GROUP",
+            "lat_deg": 24.30725880576018,
+            "lon_deg": 121.61037079303223,
+            "alt_m": 7000.40190742351,
+            "speed_mps": 298.81740392071544
+          },
+          "UAV_7": {
+            "group_id": "STRIKER",
+            "lat_deg": 24.281615635405558,
+            "lon_deg": 121.27329064214452,
+            "alt_m": 5005.02911428828,
+            "speed_mps": 189.96053336442765
+          },
+          "UAV_8": {
+            "group_id": "STRIKER",
+            "lat_deg": 24.273715853129207,
+            "lon_deg": 121.28064490503921,
+            "alt_m": 5004.24154944345,
+            "speed_mps": 190.00124479026192
+          },
+          "R_G01": {
+            "group_id": "RED_IADS",
+            "lat_deg": 24.33333333333319,
+            "lon_deg": 121.66666666666681,
+            "alt_m": 799.999999992549,
+            "speed_mps": 0.0
+          },
+          "R_F01": {
+            "group_id": "RED_IADS",
+            "lat_deg": 24.349999999999874,
+            "lon_deg": 121.68333333333314,
+            "alt_m": 899.999999993481,
+            "speed_mps": 0.0
+          },
+          "R_C01": {
+            "group_id": "RED_IADS",
+            "lat_deg": 24.324999999999847,
+            "lon_deg": 121.67499999999997,
+            "alt_m": 699.999999992549,
+            "speed_mps": 0.0
+          },
+          "R_S01": {
+            "group_id": "RED_IADS",
+            "lat_deg": 24.29999999999988,
+            "lon_deg": 121.63333333333354,
+            "alt_m": 599.999999993481,
+            "speed_mps": 0.0
+          },
+          "R_S02": {
+            "group_id": "RED_IADS",
+            "lat_deg": 24.3666666666665,
+            "lon_deg": 121.70000000000006,
+            "alt_m": 599.999999993481,
+            "speed_mps": 0.0
+          }
+        }
+      },
+      "requests": {
+        "a168a3d3-7d3a-420f-880c-4ce3e3a995b7": {
+          "events": [
+            {
+              "schema": "aei.afsim.control_result.v1",
+              "command_id": "a168a3d3-7d3a-420f-880c-4ce3e3a995b7",
+              "seq": 0,
+              "status": "RECEIVED",
+              "sim_time_s": 61.7290099999971,
+              "reason": "command_received_by_plugin",
+              "record_seq": 149,
+              "source_ref": {
+                "file": "raw/events.jsonl",
+                "record_seq": 149
+              }
+            },
+            {
+              "schema": "aei.afsim.control_result.v1",
+              "command_id": "a168a3d3-7d3a-420f-880c-4ce3e3a995b7",
+              "seq": 1,
+              "status": "APPLIED",
+              "sim_time_s": 61.7290099999971,
+              "reason": "temporary_route_applied",
+              "record_seq": 150,
+              "source_ref": {
+                "file": "raw/events.jsonl",
+                "record_seq": 150
+              }
+            },
+            {
+              "schema": "aei.afsim.control_result.v1",
+              "command_id": "a168a3d3-7d3a-420f-880c-4ce3e3a995b7",
+              "seq": 2,
+              "status": "RECEIVED",
+              "sim_time_s": 63.1711096000047,
+              "reason": "command_received_by_plugin",
+              "record_seq": 158,
+              "source_ref": {
+                "file": "raw/events.jsonl",
+                "record_seq": 158
+              }
+            },
+            {
+              "schema": "aei.afsim.control_result.v1",
+              "command_id": "a168a3d3-7d3a-420f-880c-4ce3e3a995b7",
+              "seq": 3,
+              "status": "LEASE_RENEWED",
+              "sim_time_s": 63.1711096000047,
+              "reason": "command_lease_renewed",
+              "record_seq": 159,
+              "source_ref": {
+                "file": "raw/events.jsonl",
+                "record_seq": 159
+              }
+            }
+          ]
+        }
+      },
+      "sim_status": {
+        "sim_time_s": 450.0,
+        "sim_rate": 4.0,
+        "ended": false,
+        "alive": false,
+        "mission_id": "fixture-mission-a04",
+        "mission_phase": "executing",
+        "mission_active": true
+      }
+    }
+  }
+}

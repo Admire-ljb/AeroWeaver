@@ -8,8 +8,8 @@
   * 熔断 / 退出码 / 轮间仿真门 / 录制对齐。
 
 跑法（验收两条命令之一）：
-    D:\\conda\\envs\\afsim_aeroweaver\\python.exe -m pytest tests/test_batch_runner.py -q --no-header
-    D:\\conda\\envs\\afsim_aeroweaver\\python.exe tests/test_batch_runner.py --demo <输出目录>
+    python -m pytest tests/test_batch_runner.py -q --no-header
+    python tests/test_batch_runner.py --demo <输出目录>
 """
 
 from __future__ import annotations
@@ -19,10 +19,12 @@ import contextlib
 import csv
 import io
 import json
+import os
 import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 from pathlib import Path
 
 from mcp.server.fastmcp import FastMCP
@@ -258,7 +260,7 @@ def make_fake_mcp(*, with_events=True, plan_never_ready=False, sim_ends_after_mi
         return {"ok": True, "order": word}
 
     @fake.tool()
-    def sim_get_status() -> dict:
+    def sim_get_status(token: str = "") -> dict:
         complete = state["confirmed"] and done()
         return {
             "ok": True,
@@ -474,9 +476,26 @@ class BatchRunnerTests(unittest.TestCase):
         self.assertEqual(options.condition, "script-baseline")
         self.assertEqual(options.event_limit, 120)
         self.assertEqual(options.max_consecutive_errors, 3)
+        args = batch_runner.build_parser().parse_args(["--a04-token", "tok_cli"])
+        self.assertEqual(batch_runner.options_from_args(args).a04_token, "tok_cli")
         with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(SystemExit) as caught:
             batch_runner.main(["--help"])
         self.assertEqual(caught.exception.code, 0)
+
+    def test_safe_injects_a04_token_for_status(self):
+        async def fake_call(session, name, args=None):
+            return {"name": name, "args": args}
+
+        runner = batch_runner.BatchRunner(
+            batch_runner.BatchOptions(a04_token="tok_test"),
+        )
+        with mock.patch.object(batch_runner, "call_tool", fake_call):
+            auto = asyncio.run(runner._safe(object(), "sim_get_status"))
+            explicit = asyncio.run(
+                runner._safe(object(), "sim_get_status", {"token": "tok_explicit"})
+            )
+        self.assertEqual(auto["args"], {"token": "tok_test"})
+        self.assertEqual(explicit["args"], {"token": "tok_explicit"})
 
     def test_recording_alignment_flags_shared_directory(self):
         runs = self.root / "runs"
@@ -533,6 +552,23 @@ class HelperContractTests(unittest.TestCase):
             self.assertEqual(Path(found["dir"]), run)
             self.assertEqual(alignment.shared_recordings([str(run), str(run), ""]),
                              {str(run): [1, 2]})
+
+    def test_default_a04_token_prefers_token_then_whitelist(self):
+        with mock.patch.dict(os.environ, {
+            "AEROWEAVER_A04_TOKEN": "tok_client",
+            "AEROWEAVER_A04_TOKENS": "tok_a,tok_b",
+        }, clear=False):
+            self.assertEqual(batch_runner_mcp.default_a04_token(), "tok_client")
+        with mock.patch.dict(os.environ, {
+            "AEROWEAVER_A04_TOKEN": "",
+            "AEROWEAVER_A04_TOKENS": "tok_a,tok_b",
+        }, clear=False):
+            self.assertEqual(batch_runner_mcp.default_a04_token(), "tok_a")
+        with mock.patch.dict(os.environ, {
+            "AEROWEAVER_A04_TOKEN": "",
+            "AEROWEAVER_A04_TOKENS": "",
+        }, clear=False):
+            self.assertEqual(batch_runner_mcp.default_a04_token(), "")
 
     def test_mcp_url_normalization_and_payload(self):
         self.assertEqual(batch_runner_mcp.normalize_url("http://127.0.0.1:5001/mcp"),

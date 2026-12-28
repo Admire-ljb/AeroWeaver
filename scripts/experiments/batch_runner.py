@@ -58,8 +58,10 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from batch_runner_mcp import (  # noqa: E402  (脚本同目录直跑)
+    A04_TOOLS,
     DEFAULT_URL,
     call_tool,
+    default_a04_token,
     normalize_url,
     open_session,
 )
@@ -359,6 +361,7 @@ class EventCollector:
 @dataclass
 class BatchOptions:
     url: str = DEFAULT_URL
+    a04_token: str = ""                       # 默认取 AEROWEAVER_A04_TOKEN；否则白名单第一个
     mission_text: str = DEFAULT_MISSION_TEXT
     rounds: int = DEFAULT_ROUNDS
     start_round: int = 1                       # 续跑：从第几轮开始（1=从头）
@@ -844,8 +847,11 @@ class BatchRunner:
         return snapshot
 
     async def _safe(self, session: Any, name: str, args: dict | None = None) -> dict:
+        call_args = dict(args or {})
+        if name in A04_TOOLS and "token" not in call_args and self.options.a04_token:
+            call_args["token"] = self.options.a04_token
         try:
-            return await call_tool(session, name, args)
+            return await call_tool(session, name, call_args)
         except Exception as exc:                              # noqa: BLE001
             hits = self._tool_failures.get(name, 0) + 1
             self._tool_failures[name] = hits
@@ -1283,6 +1289,9 @@ def build_parser() -> argparse.ArgumentParser:
         description="实验一：DEAD 任务全自动跑批（默认 20 轮，每轮一个文件夹，全部经 /mcp 工具）",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter)
     parser.add_argument("--url", default=DEFAULT_URL)
+    parser.add_argument("--a04-token", default=default_a04_token(),
+                        dest="a04_token",
+                        help="可选：覆盖批处理 A04 Token（默认取 AEROWEAVER_A04_TOKEN，否则白名单第一个）")
     parser.add_argument("--rounds", type=int, default=DEFAULT_ROUNDS)
     parser.add_argument("--start-round", type=int, default=1, dest="start_round",
                         help="续跑：从第几轮开始（默认 1=从头）")
@@ -1335,7 +1344,9 @@ def options_from_args(args: argparse.Namespace) -> BatchOptions:
     if args.mission_text_file:
         mission_text = Path(args.mission_text_file).read_text(encoding="utf-8").strip()
     return BatchOptions(
-        url=args.url, mission_text=mission_text, rounds=max(1, int(args.rounds)),
+        url=args.url,
+        a04_token=str(getattr(args, "a04_token", "") or "").strip(),
+        mission_text=mission_text, rounds=max(1, int(args.rounds)),
         start_round=max(1, int(getattr(args, "start_round", 1) or 1)),
         resume_dir=(Path(args.resume_dir) if getattr(args, "resume_dir", "") else None),
         condition=str(getattr(args, "condition", "") or ""),
