@@ -51,8 +51,48 @@ def _first_a04_token() -> str:
     return ""
 
 
+_PLATFORM_TO_UAV = {
+    "B_ISR1": "UAV_1",
+    "B_AR-UAV1": "UAV_2",
+    "B_AR-UAV2": "UAV_3",
+    "B_AR-UAV3": "UAV_4",
+    "B_AR-UAV4": "UAV_5",
+    "B_AR-UAV5": "UAV_6",
+    "B_TRK1": "UAV_7",
+    "B_TRK2": "UAV_8",
+}
+
+
+def _platform_index_map(raw_dir: Path) -> dict[int, str]:
+    """Read initial telemetry.csv rows to map platform_index -> UAV_x."""
+    mapping: dict[int, str] = {}
+    telem = raw_dir / "telemetry.csv"
+    if not telem.is_file():
+        return mapping
+    try:
+        import csv
+        with telem.open("r", encoding="utf-8-sig", newline="") as fh:
+            reader = csv.DictReader(fh)
+            for idx, row in enumerate(reader):
+                if idx > 80 or len(mapping) >= 13:
+                    break
+                pidx_raw = row.get("platform_index")
+                pname = str(row.get("platform_name") or "").strip()
+                if pidx_raw is None or not pname:
+                    continue
+                try:
+                    pidx = int(pidx_raw)
+                except ValueError:
+                    continue
+                if pidx not in mapping:
+                    mapping[pidx] = _PLATFORM_TO_UAV.get(pname, pname)
+    except Exception:
+        pass
+    return mapping
+
+
 def _discover_latest_raw_run(raw_root_str: str) -> tuple[str, list[dict[str, Any]]]:
-    """Find the newest run_id and up to 5 sample control_result receipt options under raw_root."""
+    """Find the newest run_id and up to 8 valid control_result receipt options under raw_root."""
     root = Path(raw_root_str)
     if not root.is_absolute():
         root = (_REPO_ROOT / root).resolve()
@@ -72,6 +112,7 @@ def _discover_latest_raw_run(raw_root_str: str) -> tuple[str, list[dict[str, Any
         run_id = str(meta.get("run_id") or "").strip()
         if not run_id:
             continue
+        pidx_map = _platform_index_map(mf.parent)
         receipt_options: list[dict[str, Any]] = []
         events_file = mf.parent / "events.jsonl"
         if events_file.is_file():
@@ -79,11 +120,13 @@ def _discover_latest_raw_run(raw_root_str: str) -> tuple[str, list[dict[str, Any
             try:
                 with events_file.open("r", encoding="utf-8") as fh:
                     for line in fh:
-                        if len(receipt_options) >= 5:
+                        if len(receipt_options) >= 8:
                             break
-                        if "control_result" not in line:
+                        if '"aei.afsim.control_result.v1"' not in line:
                             continue
                         row = json.loads(line)
+                        if row.get("schema") != "aei.afsim.control_result.v1":
+                            continue
                         payload = row.get("payload") if isinstance(row.get("payload"), dict) else row
                         cid = str(payload.get("command_id") or payload.get("request_id") or "").strip()
                         if not cid or cid in seen_ids:
@@ -92,12 +135,19 @@ def _discover_latest_raw_run(raw_root_str: str) -> tuple[str, list[dict[str, Any
                         if status == "LEASE_RENEWED":
                             continue
                         seen_ids.add(cid)
+                        pidx = payload.get("platform_index")
+                        entity_id = (
+                            pidx_map.get(int(pidx))
+                            if pidx is not None and str(pidx).isdigit()
+                            else None
+                        ) or str(payload.get("robot_id") or payload.get("entity_id") or "UAV_7")
+                        sim_t = row.get("sim_time_s")
                         receipt_options.append({
                             "request_id": cid,
-                            "entity_id": str(payload.get("robot_id") or payload.get("entity_id") or "UAV_7"),
-                            "action": "WAYPOINT",
+                            "entity_id": entity_id,
+                            "action": str(payload.get("mode") or "WAYPOINT"),
                             "status": status or "APPLIED",
-                            "effective_sim_time_s": row.get("sim_time_s"),
+                            "effective_sim_time_s": round(float(sim_t), 1) if sim_t is not None else None,
                         })
             except Exception:
                 pass

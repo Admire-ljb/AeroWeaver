@@ -4,8 +4,8 @@ import { applyQueryResponse, upsertPendingQuery } from '../a03/receiptStore'
 import './a03Panels.css'
 
 const ACTION_LABELS = {
-  WAYPOINT: '突击任务',
-  ROUTE_PLAN: '航路规划任务',
+  WAYPOINT: '航路控制',
+  ROUTE_PLAN: '航路规划',
   CLEARANCE_QUERY: '红方雷达毁伤与清场条件',
   CLEARANCE: '清场指令',
   RTB: '返航指令',
@@ -25,7 +25,9 @@ const STATUS_LABELS = {
 }
 
 const REASON_LABELS = {
-  temporary_route_applied: '重型战斗机突击任务已下发并由飞控接管生效',
+  temporary_route_applied: '航路控制指令已下发并由飞控接管生效',
+  accepted_for_p6dof_autopilot: '航路控制指令已被 P6DOF 飞控接管生效',
+  command_received_by_plugin: '指令已送达 AFSIM 插件并受理',
   upstream_query_timeout_5000ms: '等待外部智能体清场条件评估超时（超过 5 秒无响应）',
   simulated_query_timeout: '查询超时：未在规定时间内收到外部智能体答复',
 }
@@ -50,7 +52,8 @@ function formatQueryTaskLabel(opt) {
   }
   const eid = String(opt?.entity_id || '系统').replace('_', '-')
   const act = ACTION_LABELS[opt?.action] || opt?.action || '控制请求'
-  return `核查 ${eid} ${act}回执`
+  const simSuffix = opt?.effective_sim_time_s != null ? `（T=${opt.effective_sim_time_s}s）` : ''
+  return `核查 ${eid} ${act}回执${simSuffix}`
 }
 
 function formatReasonText(reason, message) {
