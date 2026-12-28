@@ -255,13 +255,13 @@
     <button class="f-btn active" data-filter="all">全部模块</button>
     <button class="f-btn" data-filter="base"><span class="dot" style="background:#22c55e;"></span>基线稳态</button>
     <button class="f-btn" data-filter="clean"><span class="dot" style="background:#f59e0b;"></span>基线瘦身 (3793ffb)</button>
-    <button class="f-btn" data-filter="pr2"><span class="dot" style="background:#a78bfa;"></span>PR #2 / #3 已合入</button>
-    <button class="f-btn" data-filter="plan"><span class="dot" style="background:#38bdf8;"></span>后续规划 (A09/A04)</button>
+    <button class="f-btn" data-filter="pr2"><span class="dot" style="background:#a78bfa;"></span>PR #2 / #3 / #4 已合入</button>
+    <button class="f-btn" data-filter="plan"><span class="dot" style="background:#38bdf8;"></span>后续规划 (A09)</button>
   </div>
 
   <div class="meta-right">
-    <span class="pill">pytest 461 全绿</span>
-    <span>afsim_aei · 2026-12-26</span>
+    <span class="pill">pytest 500+ 全绿</span>
+    <span>afsim_aei · 2026-12-28</span>
   </div>
 </header>
 
@@ -279,7 +279,7 @@
 
 <footer>
   <span>💡 后续每次 PR 合并后，只需更新本文件顶部的 <code>ARCH_DATA</code> JSON 中对应节点的 <code>status</code> 与 <code>changelog</code>，即可在 GitHub PR Diff 和本图上同步高亮最新演进！</span>
-  <span>更新日期：2026-12-26 · 基线：origin/afsim_aei (dfa2e03)</span>
+  <span>更新日期：2026-12-28 · 基线：origin/afsim_aei (e88a321)</span>
 </footer>
 
 <script>
@@ -290,12 +290,14 @@
 const ARCH_DATA = {
   id: "root",
   title: "AeroWeaver · afsim_aei",
-  sub: "A03 显控升级 + PR #3 I09/R04 评测 + 一键贯通脚本基线",
+  sub: "A03 显控 + PR #3 评测 + PR #4 A04 MCP 只读查询内核基线",
   status: "pr2",
-  badge: "dfa2e03",
+  badge: "e88a321",
   paths: [".", "origin/afsim_aei"],
-  summary: "新质无人装备数字孪生 DEAD 多机协同主干分支。已完成方案 B 瘦身（3793ffb）、PR #2 自动化采集（187ccb4）、方案 C 多轮稳定与日志分级（ac0d599 / d2f8aa2）、A03/A04 显控升级（3df8671）、PR #3 I09/R04 离线评测与批次汇总（c0dd8de）以及一键采集评测流水线（dfa2e03）。",
+  summary: "新质无人装备数字孪生 DEAD 多机协同主干分支。已完成方案 B 瘦身（3793ffb）、PR #2 自动化采集（187ccb4）、方案 C 多轮稳定与日志分级（ac0d599 / d2f8aa2）、A03 显控升级（3df8671）、PR #3 I09/R04 离线评测与批次汇总（c0dd8de）、一键采集评测流水线（dfa2e03）以及 PR #4 A04 只读查询内核与 MCP 工具（e88a321）。",
   changelog: [
+    "2026-12-28 (e88a321 / PR #4)：Squash 合入桑晨晰 PR #4（A04 只读查询内核 a04_query_service.py、3 个 MCP 只读工具、Token 鉴权与四态码、离线夹具与真实 raw 双模式），并打通 a03_console.py 直连 A04 内核。",
+    "2026-12-26 (d901e97)：docs/ 瘦身清理 12 个冗余/原论文附录文件（-3.3 MB）。",
     "2026-12-26 (dfa2e03)：新增 scripts/experiments/run_batch_and_eval.ps1 一键贯通「上游跑批采集 → 下游离线评测汇总」，支持 .env.local.ps1（已入 .gitignore）零硬编码运行。",
     "2026-12-25 (c0dd8de / PR #3)：Squash 合入周昊博 PR #3（I09 模型能力清单与正反溯源样例、R04 离线评测 task_evaluator.py 单轮 + --batch 批次汇总 JSON/CSV、4 组瘦身夹具 < 1 MB 与 26 项 pytest）。",
     "2026-12-24 (3df8671 / db857da)：完成 A03/A04 显控升级（接入页签实时 10Hz/历史回放时间轴、全中文服务清单与回执对账台、指挥通信真实战况清场审批、同伴链路实时断链、日志常规航路折叠）并更新 README 与截图。",

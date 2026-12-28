@@ -237,7 +237,12 @@ export default function AgentAccessPanel({ apiBase = '', worldState = null, uavs
         <div className="a03-hdr">
           <strong>外部智能体服务清单（MCP / A04）</strong>
           <span className="a03-sub">
-            数据源：{manifest?.source_mode === 'offline_fixture' ? '离线样包' : (manifest?.source_mode || '加载中')}
+            数据源：{
+              manifest?.source_mode === 'a04_raw_root' ? 'A04 真实运行包'
+                : manifest?.source_mode === 'a04_fixture' ? 'A04 离线夹具'
+                  : manifest?.source_mode === 'offline_fixture' ? '离线样包'
+                    : (manifest?.source_mode || '加载中')
+            }
           </span>
         </div>
         {agents.map((agent) => {

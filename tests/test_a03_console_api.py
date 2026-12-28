@@ -78,3 +78,31 @@ def test_a03_receipt_heartbeat_filter_and_timeout_injection():
     assert r_to.status_code == 200
     assert r_to.json()["code"] == "TIMEOUT"
     assert r_to.json()["status"] == "TIMEOUT"
+
+
+def test_a03_console_delegates_to_a04_query_service_when_configured(monkeypatch):
+    monkeypatch.setenv("AEROWEAVER_A04_FIXTURE", "tests/fixtures/a04_offline_sample.json")
+    monkeypatch.delenv("AEROWEAVER_A04_RAW_ROOT", raising=False)
+    monkeypatch.setenv("AEROWEAVER_A04_TOKENS", "tok_ext_agent")
+
+    client = _client()
+    manifest = client.get("/api/a03/manifest").json()
+    assert manifest["source_mode"] == "a04_fixture"
+    assert manifest["default_token"] == "tok_ext_agent"
+
+    # Authorized query goes through Sang Chenxi's a04_query_service
+    r_ok = client.get(
+        "/api/a03/entity-state?run_id=20261217T062035.317336Z_eec0cea5"
+        "&entity_id=UAV_7&version=v1&token=tok_ext_agent"
+    )
+    assert r_ok.status_code == 200
+    assert r_ok.json()["code"] == "OK"
+    assert r_ok.json()["data"]["entity_id"] == "UAV_7"
+
+    # Unauthorized token rejected with 403 UNAUTHORIZED by A04 kernel
+    r_deny = client.get(
+        "/api/a03/entity-state?run_id=20261217T062035.317336Z_eec0cea5"
+        "&entity_id=UAV_7&version=v1&token=wrong_tok"
+    )
+    assert r_deny.status_code == 403
+    assert r_deny.json()["code"] == "UNAUTHORIZED"

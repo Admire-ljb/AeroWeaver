@@ -1,8 +1,10 @@
 """A03 综合显控与外部智能体接入薄 REST 接口。
 
-先基于离线自测样包（tests/fixtures/a03_console_sample.json）提供四态查询、
-缺帧显式标记、回放/容器运行号联动与请求回执查询；待 A04 查询内核
-（backend/app/a04_query_service.py）合入后，仅需切换数据源即可无缝复用。
+优先复用 A04 只读查询内核（backend/app/a04_query_service.py）：
+- 当配置了 AEROWEAVER_A04_RAW_ROOT 或 AEROWEAVER_A04_FIXTURE（及 AEROWEAVER_A04_TOKENS）时，
+  /api/a03/entity-state 与 /api/a03/receipt 直接转发至 a04_query_service；
+- 未配置 A04 环境变量时自动回退至离线自测样包（tests/fixtures/a03_console_sample.json），
+  确保零配置开箱可演示、契约单测 100% 通过。
 """
 
 from __future__ import annotations
@@ -15,6 +17,7 @@ from typing import Any
 
 from fastapi import APIRouter
 
+from app import a04_query_service
 from app.routers.common import jsonify
 
 router = APIRouter()
@@ -26,6 +29,80 @@ _DEFAULT_FIXTURE = _REPO_ROOT / "tests" / "fixtures" / "a03_console_sample.json"
 def _fixture_path() -> Path:
     override = os.getenv("AEROWEAVER_A03_SAMPLE_PATH", "").strip()
     return Path(override) if override else _DEFAULT_FIXTURE
+
+
+def _a04_mode() -> str | None:
+    """Return active A04 kernel mode ('a04_raw_root' | 'a04_fixture') or None for offline fallback."""
+    tokens = os.getenv("AEROWEAVER_A04_TOKENS", "").strip()
+    if not tokens:
+        return None
+    if os.getenv("AEROWEAVER_A04_RAW_ROOT", "").strip():
+        return "a04_raw_root"
+    if os.getenv("AEROWEAVER_A04_FIXTURE", "").strip():
+        return "a04_fixture"
+    return None
+
+
+def _first_a04_token() -> str:
+    for item in os.getenv("AEROWEAVER_A04_TOKENS", "").split(","):
+        tok = item.strip()
+        if tok:
+            return tok
+    return ""
+
+
+def _discover_latest_raw_run(raw_root_str: str) -> tuple[str, list[dict[str, Any]]]:
+    """Find the newest run_id and up to 5 sample control_result receipt options under raw_root."""
+    root = Path(raw_root_str)
+    if not root.is_absolute():
+        root = (_REPO_ROOT / root).resolve()
+    if not root.is_dir():
+        return "", []
+
+    manifests = sorted(
+        root.rglob("manifest.json"),
+        key=lambda p: p.stat().st_mtime,
+        reverse=True,
+    )
+    for mf in manifests:
+        try:
+            meta = json.loads(mf.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        run_id = str(meta.get("run_id") or "").strip()
+        if not run_id:
+            continue
+        receipt_options: list[dict[str, Any]] = []
+        events_file = mf.parent / "events.jsonl"
+        if events_file.is_file():
+            seen_ids: set[str] = set()
+            try:
+                with events_file.open("r", encoding="utf-8") as fh:
+                    for line in fh:
+                        if len(receipt_options) >= 5:
+                            break
+                        if "control_result" not in line:
+                            continue
+                        row = json.loads(line)
+                        payload = row.get("payload") if isinstance(row.get("payload"), dict) else row
+                        cid = str(payload.get("command_id") or payload.get("request_id") or "").strip()
+                        if not cid or cid in seen_ids:
+                            continue
+                        status = str(payload.get("status") or "").upper()
+                        if status == "LEASE_RENEWED":
+                            continue
+                        seen_ids.add(cid)
+                        receipt_options.append({
+                            "request_id": cid,
+                            "entity_id": str(payload.get("robot_id") or payload.get("entity_id") or "UAV_7"),
+                            "action": "WAYPOINT",
+                            "status": status or "APPLIED",
+                            "effective_sim_time_s": row.get("sim_time_s"),
+                        })
+            except Exception:
+                pass
+        return run_id, receipt_options
+    return "", []
 
 
 def _load_sample() -> dict[str, Any]:
@@ -59,6 +136,7 @@ def _check_token(sample: dict[str, Any], token: str) -> dict[str, Any] | None:
 def api_a03_manifest():
     """Return run metadata, cross-module link templates, and external MCP agent roster."""
     sample = _load_sample()
+    a04_mode = _a04_mode()
     entities = []
     for eid, entry in (sample.get("entities") or {}).items():
         versions = list((entry.get("versions") or {}).keys())
@@ -80,19 +158,33 @@ def api_a03_manifest():
             "status": rec.get("status", ""),
             "effective_sim_time_s": rec.get("effective_sim_time_s"),
         })
+
+    run_id = sample.get("run_id", "")
+    default_token = (sample.get("tokens") or {}).get("authorized", "")
+    if a04_mode:
+        default_token = _first_a04_token() or default_token
+        if a04_mode == "a04_raw_root":
+            discovered_run, discovered_receipts = _discover_latest_raw_run(
+                os.getenv("AEROWEAVER_A04_RAW_ROOT", "")
+            )
+            if discovered_run:
+                run_id = discovered_run
+            if discovered_receipts:
+                receipt_options = discovered_receipts
+
     return jsonify({
         "ok": True,
         "code": "OK",
-        "source_mode": "offline_fixture",
-        "run_id": sample.get("run_id", ""),
+        "source_mode": a04_mode or "offline_fixture",
+        "run_id": run_id,
         "scenario_id": sample.get("scenario_id", ""),
         "links": sample.get("links") or {},
         "external_agents": sample.get("external_agents") or [],
         "entities": entities,
         "groups": list((sample.get("groups") or {}).keys()),
-        "receipt_ids": list((sample.get("receipts") or {}).keys()),
+        "receipt_ids": [opt["request_id"] for opt in receipt_options],
         "receipt_options": receipt_options,
-        "default_token": (sample.get("tokens") or {}).get("authorized", ""),
+        "default_token": default_token,
         "unauthorized_token": (sample.get("tokens") or {}).get("unauthorized", ""),
     })
 
@@ -105,7 +197,21 @@ def api_a03_entity_state(
     version: str = "latest",
     token: str = "",
 ):
-    """Query one entity or group state (with image, units, source_ref, and explicit missing-frame)."""
+    """Query one entity or group state (delegates to A04 kernel when configured)."""
+    if _a04_mode():
+        target_run = str(run_id or "").strip()
+        if not target_run and _a04_mode() == "a04_raw_root":
+            target_run, _ = _discover_latest_raw_run(os.getenv("AEROWEAVER_A04_RAW_ROOT", ""))
+        result = a04_query_service.query_entity_state(
+            target_run,
+            entity_id=entity_id,
+            group_id=group_id,
+            version=version,
+            token=token,
+        )
+        status_code = 403 if result.get("code") == "UNAUTHORIZED" else 200
+        return jsonify(result, status_code)
+
     sample = _load_sample()
     denied = _check_token(sample, token)
     if denied is not None:
@@ -211,17 +317,44 @@ def api_a03_receipt(
     delay_ms: int = 0,
     simulate_timeout: bool = False,
 ):
-    """Query command/request receipt by request_id with optional self-test delay/timeout."""
+    """Query command/request receipt by request_id (delegates to A04 kernel when configured)."""
+    if delay_ms > 0:
+        time.sleep(min(int(delay_ms), 2000) / 1000.0)
+
+    rid = str(request_id or "").strip()
+
+    if _a04_mode():
+        target_run = str(run_id or "").strip()
+        if not target_run and _a04_mode() == "a04_raw_root":
+            target_run, _ = _discover_latest_raw_run(os.getenv("AEROWEAVER_A04_RAW_ROOT", ""))
+        if simulate_timeout:
+            return jsonify({
+                "ok": False,
+                "code": "TIMEOUT",
+                "run_id": target_run,
+                "request_id": rid or "req-timeout-injected",
+                "status": "TIMEOUT",
+                "effective_sim_time_s": None,
+                "reason": "simulated_query_timeout",
+                "history": [],
+                "source_ref": None,
+                "message": "查询超时：未在规定时间内收到上游回执",
+            })
+        result = a04_query_service.query_request_receipt(
+            target_run,
+            rid,
+            include_heartbeat=include_heartbeat,
+            token=token,
+        )
+        status_code = 403 if result.get("code") == "UNAUTHORIZED" else 200
+        return jsonify(result, status_code)
+
     sample = _load_sample()
     denied = _check_token(sample, token)
     if denied is not None:
         return jsonify(denied, 403)
 
-    if delay_ms > 0:
-        time.sleep(min(int(delay_ms), 2000) / 1000.0)
-
     target_run = str(run_id or sample.get("run_id") or "")
-    rid = str(request_id or "").strip()
 
     if simulate_timeout:
         return jsonify({
