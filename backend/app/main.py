@@ -38,7 +38,7 @@ _BACKEND_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 fast_app = FastAPI(
     title="AeroWeaver API",
-    description="AeroWeaver 控制台后端（FastAPI 迁移版）",
+    description="AeroWeaver 数字孪生综合显控与试验应用层后端接口",
     docs_url="/docs",
     openapi_url="/openapi.json",
 )

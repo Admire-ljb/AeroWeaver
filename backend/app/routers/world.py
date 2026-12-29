@@ -14,8 +14,13 @@ from app.routers.common import jsonify
 router = APIRouter()
 
 
-@router.get("/api/world")
+@router.get(
+    "/api/world",
+    tags=["系统状态与实时态势"],
+    summary="获取当前战场实时世界快照（机队 + 红方目标 + 交战状态）",
+)
 def api_world():
+    """返回全体无人机实时经纬高/航向/存活状态、红方防空节点毁伤状态及当前交战投影。"""
     return jsonify(state.get_world_snapshot())
 
 
@@ -25,7 +30,11 @@ def api_skills(robot: Optional[str] = Query(default=None)):
     return jsonify(_get_skill_catalog(robot))
 
 
-@router.get("/api/agents/context")
+@router.get(
+    "/api/agents/context",
+    tags=["系统状态与实时态势"],
+    summary="获取每架无人机的技能计划与执行上下文",
+)
 def api_agents_context():
     """SEAD 每机智能体视图：机体角色 + 本机技能表 + 本次任务选择上下文 + 执行状态。
 

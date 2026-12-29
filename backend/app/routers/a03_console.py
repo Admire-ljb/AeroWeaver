@@ -182,9 +182,13 @@ def _check_token(sample: dict[str, Any], token: str) -> dict[str, Any] | None:
     return None
 
 
-@router.get("/api/a03/manifest")
+@router.get(
+    "/api/a03/manifest",
+    tags=["A03 / A04 综合显控与查询"],
+    summary="获取当前运行清单与外部智能体服务列表",
+)
 def api_a03_manifest():
-    """Return run metadata, cross-module link templates, and external MCP agent roster."""
+    """返回当前 run_id、数据源模式（真实运行包/离线样包）、外部 MCP 智能体清单、可选实体/回执列表及跨模块外链模板。"""
     sample = _load_sample()
     a04_mode = _a04_mode()
     entities = []
@@ -239,7 +243,11 @@ def api_a03_manifest():
     })
 
 
-@router.get("/api/a03/entity-state")
+@router.get(
+    "/api/a03/entity-state",
+    tags=["A03 / A04 综合显控与查询"],
+    summary="查询单机或编组的版本化状态与图像溯源",
+)
 def api_a03_entity_state(
     run_id: str = "",
     entity_id: str | None = None,
@@ -247,7 +255,7 @@ def api_a03_entity_state(
     version: str = "latest",
     token: str = "",
 ):
-    """Query one entity or group state (delegates to A04 kernel when configured)."""
+    """按运行号 + 实体编号（entity_id）或编组（group_id，二选一）查询经纬高、航速、关联图像及原始行号溯源；配置 A04 内核时自动透传查询。"""
     if _a04_mode():
         target_run = str(run_id or "").strip()
         if not target_run and _a04_mode() == "a04_raw_root":
@@ -358,7 +366,11 @@ def api_a03_entity_state(
     })
 
 
-@router.get("/api/a03/receipt")
+@router.get(
+    "/api/a03/receipt",
+    tags=["A03 / A04 综合显控与查询"],
+    summary="按请求号查询外部智能体与指令回执",
+)
 def api_a03_receipt(
     run_id: str = "",
     request_id: str = "",
@@ -367,7 +379,7 @@ def api_a03_receipt(
     delay_ms: int = 0,
     simulate_timeout: bool = False,
 ):
-    """Query command/request receipt by request_id (delegates to A04 kernel when configured)."""
+    """按 run_id 与 request_id 查询指令受理/生效/拒收/超时回执及原始记录行号（默认过滤心跳）；delay_ms 与 simulate_timeout 专用于 A03 逆序与超时验收自测。"""
     if delay_ms > 0:
         time.sleep(min(int(delay_ms), 2000) / 1000.0)
 

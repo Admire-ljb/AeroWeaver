@@ -34,8 +34,13 @@ def api_init():
     return jsonify({"ok": True, "msg": "初始化中，请监听 WebSocket log 事件"})
 
 
-@router.get("/api/status")
+@router.get(
+    "/api/status",
+    tags=["系统状态与实时态势"],
+    summary="查询后端初始化状态、运行模式与仿真适配器",
+)
 def api_status():
+    """返回系统是否已初始化、当前控制模式（ai/manual）、仿真适配器（afsim/mock）及正在执行的无人机列表。"""
     return jsonify(_get_system_status())
 
 
