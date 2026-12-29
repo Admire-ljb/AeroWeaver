@@ -154,6 +154,6 @@ def test_readme_documents_the_afsim_one_click_launch():
     # The pair of launch scripts referenced by the README must ship on the branch.
     assert Path("stop-ui-v2.ps1").exists()
     # Both runtime screenshots the landing page embeds must ship as well.
-    for image in ["docs/images/sead-aw-ui-v2.png", "docs/images/sead-aw-warlock.png"]:
+    for image in ["docs/images/sead-aw-ui-access-a03.png", "docs/images/sead-aw-warlock.png"]:
         assert Path(image).exists()
         assert image in readme
