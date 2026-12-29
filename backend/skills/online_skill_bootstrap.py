@@ -349,17 +349,23 @@ def _install_agent_guards() -> None:
     )
 
 
+try:
+    from pydantic import BaseModel as _PydanticBaseModel
+except ImportError:  # pragma: no cover - non-web unit test environments
+    _PydanticBaseModel = object  # type: ignore[assignment]
+
+
+class CompositeGenerateRequest(_PydanticBaseModel):
+    name: str = ""
+    requirement: str = ""
+
+
 def _build_router():
     """复合技能 REST 路由（旧版 _install_routes 动态注册的等价 APIRouter）。"""
     from fastapi import APIRouter, Body  # collection POST 保留 dict（definition 透传语义）
-    from pydantic import BaseModel
 
     from app.routers.common import jsonify
     from skills.composite_skill_manager import get_composite_skill_manager
-
-    class CompositeGenerateRequest(BaseModel):
-        name: str = ""
-        requirement: str = ""
 
     router = APIRouter()
 
